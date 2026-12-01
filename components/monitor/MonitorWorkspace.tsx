@@ -1,9 +1,18 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { interpolateTenantMessage } from "@/lib/tenantI18n/interpolate";
-import { presentElapsed } from "@/lib/monitor/monitorWorkspaceModel";
+import {
+  monitorResultsSearchParams,
+  presentElapsed,
+  presentEmptyResults,
+  resolveDisplayedMinimum,
+  resultsPageForRequest,
+  selectResultsExecution,
+  showsPotentialBestsellerSignal,
+  snapshotMinimumOf,
+} from "@/lib/monitor/monitorWorkspaceModel";
 import type { MonitorCustomerCategory, MonitorHistoricalChange, MonitorProgressView, MonitorResultCard } from "@/lib/monitor/monitorWorkspaceModel";
 import type { TenantMessages } from "@/lib/tenantI18n/types";
 import type { MonitorComparison } from "@/services/monitor/monitorComparison";
@@ -134,10 +143,13 @@ export function MonitorWorkspace({
   const [websiteFilter, setWebsiteFilter] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("");
   const [minVariations, setMinVariations] = useState("");
+  const [appliedMinimum, setAppliedMinimum] = useState<number | null>(null);
+  const [resultTotal, setResultTotal] = useState(0);
   const [maxPrice, setMaxPrice] = useState("");
   const [changeFilter, setChangeFilter] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const resultsRequest = useRef(0);
 
   const activeJobs = useMemo(
     () => jobs.filter((job) => job.status === "queued" || job.status === "processing"),
@@ -320,45 +332,135 @@ export function MonitorWorkspace({
     await loadJobs(null);
   }
 
-  async function openResults(jobId: string, nextPage = page) {
-    const params = new URLSearchParams({ page: String(nextPage), sort });
-    if (websiteFilter) params.set("website", websiteFilter);
-    if (categoryFilter) params.set("category", categoryFilter);
-    if (minVariations) params.set("minVariations", minVariations);
-    if (maxPrice) params.set("maxPrice", maxPrice);
-    if (changeFilter) params.set("change", changeFilter);
-    if (baselineJobId) params.set("baselineJobId", baselineJobId);
+  function rememberJob(job: JobSummary) {
+    setJobs((current) => {
+      const index = current.findIndex((item) => item.id === job.id);
+      if (index === -1) return [job, ...current];
+      const next = current.slice();
+      next[index] = job;
+      return next;
+    });
+  }
+
+  async function fetchJobSummary(jobId: string, requestId: number): Promise<JobSummary | null> {
+    const response = await fetch(`/api/monitor/jobs/${jobId}`, { cache: "no-store" });
+    const payload = await readPayload(response);
+    if (requestId !== resultsRequest.current) return null;
+    if (!response.ok || payload.ok !== true) {
+      setError(errorLabel(copy, String((payload.error as { code?: string } | undefined)?.code ?? "")));
+      return null;
+    }
+    const job = payload.job as JobSummary;
+    rememberJob(job);
+    return job;
+  }
+
+  async function loadResults(jobId: string, nextPage: number, minimum: number | null, requestId: number) {
+    const requestedPage = resultsPageForRequest({
+      requestedPage: nextPage,
+      executionChanged: selectedJobId !== jobId,
+      filterChanged: selectedJobId === jobId && appliedMinimum !== minimum,
+    });
+    const params = monitorResultsSearchParams({
+      page: requestedPage,
+      sort,
+      website: websiteFilter,
+      category: categoryFilter,
+      minimum,
+      maxPrice,
+      change: changeFilter,
+      baselineJobId,
+    });
     const response = await fetch(`/api/monitor/jobs/${jobId}/results?${params.toString()}`, {
       cache: "no-store",
     });
     const payload = await readPayload(response);
+    if (requestId !== resultsRequest.current) return;
     if (!response.ok || payload.ok !== true) {
       setError(errorLabel(copy, String((payload.error as { code?: string } | undefined)?.code ?? "")));
       return;
     }
+    if (typeof payload.networkRequests === "number" && payload.networkRequests !== 0) {
+      setError(copy.errors.generic);
+      return;
+    }
+    const job = payload.job as JobSummary | undefined;
+    if (job?.id) rememberJob(job);
+    setError(null);
     setSelectedJobId(jobId);
+    setAppliedMinimum(minimum);
+    setMinVariations(minimum == null ? "" : String(minimum));
     setResults((payload.results as MonitorResultCard[]) ?? []);
     setMissing((payload.missing as typeof missing) ?? []);
     setComparison((payload.comparison as MonitorComparison | null) ?? null);
     setPage(Number(payload.page ?? 1));
     setPageCount(Number(payload.pageCount ?? 1));
+    setResultTotal(Number(payload.total ?? 0));
     setSection("results");
   }
 
-  async function refilter() {
-    if (!selectedJobId) return;
-    const response = await fetch(`/api/monitor/jobs/${selectedJobId}/refilter`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ minimum: draft.minimum }),
+  async function openExecutionResults(jobId: string) {
+    const requestId = ++resultsRequest.current;
+    const known = jobs.find((job) => job.id === jobId) ?? (await fetchJobSummary(jobId, requestId));
+    if (requestId !== resultsRequest.current || !known) return;
+    const decision = resolveDisplayedMinimum({
+      intent: "execution",
+      snapshotMinimum: snapshotMinimumOf(known),
+      appliedMinimum,
+      fieldValue: minVariations,
     });
-    const payload = await readPayload(response);
-    if (!response.ok || payload.ok !== true || payload.networkRequests !== 0) {
-      setError(copy.errors.generic);
+    if (!decision.ok) return;
+    await loadResults(known.id, 1, decision.minimum, requestId);
+  }
+
+  async function openResultsIntent(
+    intent: "selected" | "latest" | "historical",
+    historicalJobId?: string,
+  ) {
+    const anchorId = intent === "historical" ? historicalJobId ?? null : selectedJobId;
+    const anchor = anchorId ? jobs.find((job) => job.id === anchorId) ?? null : null;
+    const monitorId = anchor?.monitorId ?? selectedMonitorId;
+    const monitor = monitorId ? monitors.find((item) => item.id === monitorId) ?? null : null;
+    const jobId = selectResultsExecution({
+      intent,
+      selectedJobId,
+      historicalJobId: historicalJobId ?? null,
+      lastSuccessfulJobId: monitor?.lastSuccessfulJobId ?? null,
+    });
+    if (!jobId) {
+      setSection("results");
       return;
     }
-    setResults((payload.results as MonitorResultCard[]) ?? []);
-    setSection("results");
+    await openExecutionResults(jobId);
+  }
+
+  async function openAppliedPage(nextPage: number) {
+    if (!selectedJobId) return;
+    const decision = resolveDisplayedMinimum({
+      intent: "page",
+      snapshotMinimum: snapshotMinimumOf(selectedJob),
+      appliedMinimum,
+      fieldValue: minVariations,
+    });
+    if (!decision.ok) return;
+    const requestId = ++resultsRequest.current;
+    await loadResults(selectedJobId, nextPage, decision.minimum, requestId);
+  }
+
+  async function applyResultsFilter() {
+    if (!selectedJobId) return;
+    const decision = resolveDisplayedMinimum({
+      intent: "refilter",
+      snapshotMinimum: snapshotMinimumOf(selectedJob),
+      appliedMinimum,
+      fieldValue: minVariations,
+    });
+    if (!decision.ok) {
+      setError(copy.errors.invalid);
+      return;
+    }
+    const requestId = ++resultsRequest.current;
+    await loadResults(selectedJobId, 1, decision.minimum, requestId);
   }
 
   async function cancelActive(jobId: string) {
@@ -410,6 +512,13 @@ export function MonitorWorkspace({
 
   const ready = configuration() != null;
   const partial = selectedJob != null && !selectedJob.progress.catalogComplete && selectedJob.progress.terminal;
+  const familiesAnalyzed = selectedJob?.progress.familiesAnalyzed ?? 0;
+  const emptyPresentation = presentEmptyResults({
+    resultCount: Math.max(resultTotal, results.length),
+    familiesAnalyzed,
+    effectiveMinimum: appliedMinimum,
+    narrowedByOtherFilters: Boolean(websiteFilter || categoryFilter || maxPrice || changeFilter),
+  });
 
   return (
     <div data-monitor-workspace data-monitor-layout="responsive" className="min-w-0">
@@ -428,7 +537,13 @@ export function MonitorWorkspace({
             role="tab"
             aria-selected={section === key}
             className={section === key ? primaryClass : secondaryClass}
-            onClick={() => setSection(key)}
+            onClick={() => {
+              if (key === "results") {
+                void openResultsIntent("selected");
+                return;
+              }
+              setSection(key);
+            }}
           >
             {label}
           </button>
@@ -671,7 +786,7 @@ export function MonitorWorkspace({
                     {copy.history.analyzed}: {job.progress.familiesAnalyzed} · {copy.history.matching}: {job.progress.familiesMatching} · {copy.history.fresh}: {job.progress.familiesExtracted} · {copy.history.reused}: {job.progress.familiesReused}
                   </p>
                   <div className="mt-3 flex flex-wrap gap-2">
-                    <button type="button" className={secondaryClass} onClick={() => void openResults(job.id, 1)}>
+                    <button type="button" className={secondaryClass} onClick={() => void openResultsIntent("historical", job.id)}>
                       {copy.actions.openHistory}
                     </button>
                     <button type="button" className={secondaryClass} onClick={() => setBaselineJobId(job.id)}>
@@ -730,17 +845,17 @@ export function MonitorWorkspace({
             </label>
           </div>
           <div className="mb-4 flex flex-wrap gap-2">
-            <button type="button" className={secondaryClass} disabled={!selectedJobId} onClick={() => selectedJobId && void openResults(selectedJobId, 1)}>
+            <button type="button" className={secondaryClass} disabled={!selectedJobId} onClick={() => void openResultsIntent("latest")}>
               {copy.actions.latest}
             </button>
-            <button type="button" className={secondaryClass} disabled={!selectedJobId} onClick={() => void refilter()}>
+            <button type="button" className={secondaryClass} disabled={!selectedJobId} onClick={() => void applyResultsFilter()}>
               {copy.actions.refilter}
             </button>
             <button
               type="button"
               className={secondaryClass}
               disabled={!baselineJobId || !selectedJobId}
-              onClick={() => selectedJobId && void openResults(selectedJobId, 1)}
+              onClick={() => void openAppliedPage(1)}
             >
               {copy.actions.compare}
             </button>
@@ -751,7 +866,14 @@ export function MonitorWorkspace({
           {results.length === 0 ? (
             <div className="rounded-[24px] border border-white/10 p-6">
               <h2 className="text-lg font-semibold">{copy.states.emptyResultsTitle}</h2>
-              <p className="mt-2 text-sm text-white/55">{copy.states.emptyResultsBody}</p>
+              <p className="mt-2 text-sm text-white/55">
+                {emptyPresentation === "qualified"
+                  ? interpolateTenantMessage(copy.states.emptyQualifiedResults, {
+                      analyzed: String(familiesAnalyzed),
+                      minimum: String(appliedMinimum ?? ""),
+                    })
+                  : copy.states.emptyResultsBody}
+              </p>
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
@@ -772,7 +894,9 @@ export function MonitorWorkspace({
                     <p>{copy.results.category}: {card.category ?? "—"}</p>
                     <p>{copy.results.price}: {card.priceAmount ?? "—"} {card.currency ?? ""}</p>
                     <p>{copy.results.variationCount}: {card.distinctVariationCount ?? "—"}</p>
-                    <p className="text-white/70">{copy.states.potentialSignal}</p>
+                    {showsPotentialBestsellerSignal(card.distinctVariationCount, appliedMinimum) ? (
+                      <p className="text-white/70">{copy.states.potentialSignal}</p>
+                    ) : null}
                     <p className="text-white/55">{copy.states.assortmentSignal}</p>
                     {card.colorPatternNames.length > 0 ? (
                       <p>{copy.results.variations}: {card.colorPatternNames.join(", ")}</p>
@@ -806,11 +930,11 @@ export function MonitorWorkspace({
             </div>
           ) : null}
           <div className="mt-4 flex items-center gap-3 text-sm">
-            <button type="button" className={secondaryClass} disabled={page <= 1 || !selectedJobId} onClick={() => selectedJobId && void openResults(selectedJobId, page - 1)}>
+            <button type="button" className={secondaryClass} disabled={page <= 1 || !selectedJobId} onClick={() => void openAppliedPage(page - 1)}>
               {copy.results.previous}
             </button>
             <span>{interpolateTenantMessage(copy.results.page, { page: String(page), pages: String(pageCount) })}</span>
-            <button type="button" className={secondaryClass} disabled={page >= pageCount || !selectedJobId} onClick={() => selectedJobId && void openResults(selectedJobId, page + 1)}>
+            <button type="button" className={secondaryClass} disabled={page >= pageCount || !selectedJobId} onClick={() => void openAppliedPage(page + 1)}>
               {copy.results.next}
             </button>
           </div>

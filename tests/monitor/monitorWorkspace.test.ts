@@ -16,10 +16,18 @@ import {
 import { applyMonitorPlanNav } from "../../lib/organization/monitorPlanNav";
 import {
   MONITOR_RESULTS_PAGE_SIZE,
+  monitorResultsSearchParams,
   pageMonitorCards,
+  presentEmptyResults,
   presentMonitorProgress,
+  resolveDisplayedMinimum,
+  resultsPageForRequest,
+  selectResultsExecution,
   shouldPollMonitorJob,
+  showsPotentialBestsellerSignal,
+  snapshotMinimumOf,
 } from "../../lib/monitor/monitorWorkspaceModel";
+import { interpolateTenantMessage } from "../../lib/tenantI18n/interpolate";
 import { de } from "../../lib/tenantI18n/messages/de";
 import { en } from "../../lib/tenantI18n/messages/en";
 import { es } from "../../lib/tenantI18n/messages/es";
@@ -503,5 +511,367 @@ describe("Monitor customer workspace", () => {
     assert.match(pm2, /dist\/worker\/athenaMonitorWorker.js/);
     assert.doesNotMatch(pm2, /SUPABASE|SERVICE_ROLE|SECRET/);
     assert.equal((read("ecosystem.config.cjs").match(/name:/g) ?? []).length, 2);
+  });
+
+  it("selects the execution snapshot, refilters without acquisition, and labels signals conditionally", async () => {
+    const latest = "job-latest";
+    const historical = "job-historical";
+    assert.equal(
+      selectResultsExecution({
+        intent: "selected",
+        selectedJobId: historical,
+        historicalJobId: historical,
+        lastSuccessfulJobId: latest,
+      }),
+      historical,
+    );
+    assert.equal(
+      selectResultsExecution({
+        intent: "latest",
+        selectedJobId: historical,
+        historicalJobId: historical,
+        lastSuccessfulJobId: latest,
+      }),
+      latest,
+    );
+    assert.equal(
+      selectResultsExecution({
+        intent: "historical",
+        selectedJobId: latest,
+        historicalJobId: historical,
+        lastSuccessfulJobId: latest,
+      }),
+      historical,
+    );
+    assert.equal(
+      selectResultsExecution({
+        intent: "selected",
+        selectedJobId: null,
+        lastSuccessfulJobId: latest,
+      }),
+      latest,
+    );
+    assert.equal(
+      selectResultsExecution({
+        intent: "historical",
+        selectedJobId: latest,
+        historicalJobId: null,
+        lastSuccessfulJobId: latest,
+      }),
+      null,
+    );
+    assert.equal(snapshotMinimumOf({ configurationSnapshot: { criterion: { minimum: 4 } } }), 4);
+    assert.equal(snapshotMinimumOf({ configurationSnapshot: { criterion: { minimum: 2 } } }), 2);
+
+    const opened = resolveDisplayedMinimum({
+      intent: "execution",
+      snapshotMinimum: 4,
+      appliedMinimum: 2,
+      fieldValue: "9",
+    });
+    assert.equal(opened.ok, true);
+    if (opened.ok) {
+      assert.equal(opened.minimum, 4);
+      assert.equal(opened.display, "4");
+      assert.equal(opened.resetPage, true);
+    }
+    const historicalMinimum = resolveDisplayedMinimum({
+      intent: "execution",
+      snapshotMinimum: 2,
+      appliedMinimum: 4,
+      fieldValue: "9",
+    });
+    assert.equal(historicalMinimum.ok && historicalMinimum.minimum, 2);
+    const paged = resolveDisplayedMinimum({
+      intent: "page",
+      snapshotMinimum: 4,
+      appliedMinimum: 2,
+      fieldValue: "9",
+    });
+    assert.equal(paged.ok, true);
+    if (paged.ok) {
+      assert.equal(paged.minimum, 2);
+      assert.equal(paged.display, "2");
+      assert.equal(paged.resetPage, false);
+    }
+    const refiltered = resolveDisplayedMinimum({
+      intent: "refilter",
+      snapshotMinimum: 4,
+      appliedMinimum: 4,
+      fieldValue: "3",
+    });
+    assert.equal(refiltered.ok && refiltered.minimum, 3);
+    const allObservations = resolveDisplayedMinimum({
+      intent: "refilter",
+      snapshotMinimum: 4,
+      appliedMinimum: 3,
+      fieldValue: " ",
+    });
+    assert.equal(allObservations.ok && allObservations.minimum, null);
+    assert.equal(
+      resolveDisplayedMinimum({
+        intent: "refilter",
+        snapshotMinimum: 4,
+        appliedMinimum: 4,
+        fieldValue: "0",
+      }).ok,
+      false,
+    );
+    assert.equal(resultsPageForRequest({ requestedPage: 3, executionChanged: true, filterChanged: false }), 1);
+    assert.equal(resultsPageForRequest({ requestedPage: 3, executionChanged: false, filterChanged: true }), 1);
+    assert.equal(resultsPageForRequest({ requestedPage: 3, executionChanged: false, filterChanged: false }), 3);
+    const secondPage = monitorResultsSearchParams({ page: 2, sort: "observed", minimum: 2 });
+    assert.equal(secondPage.get("page"), "2");
+    assert.equal(secondPage.get("minVariations"), "2");
+    assert.equal(monitorResultsSearchParams({ page: 3, sort: "observed", minimum: null }).has("minVariations"), false);
+
+    assert.equal(showsPotentialBestsellerSignal(3, 4), false);
+    assert.equal(showsPotentialBestsellerSignal(3, 3), true);
+    assert.equal(showsPotentialBestsellerSignal(2, 2), true);
+    assert.equal(showsPotentialBestsellerSignal(1, 1), true);
+    assert.equal(showsPotentialBestsellerSignal(3, null), false);
+    assert.equal(showsPotentialBestsellerSignal(null, 1), false);
+    assert.equal(
+      presentEmptyResults({
+        resultCount: 0,
+        familiesAnalyzed: 123,
+        effectiveMinimum: 4,
+        narrowedByOtherFilters: false,
+      }),
+      "qualified",
+    );
+    assert.equal(
+      presentEmptyResults({
+        resultCount: 0,
+        familiesAnalyzed: 0,
+        effectiveMinimum: 4,
+        narrowedByOtherFilters: false,
+      }),
+      "generic",
+    );
+    assert.equal(
+      presentEmptyResults({
+        resultCount: 123,
+        familiesAnalyzed: 123,
+        effectiveMinimum: null,
+        narrowedByOtherFilters: false,
+      }),
+      "hidden",
+    );
+    assert.equal(
+      interpolateTenantMessage(en.monitor.states.emptyQualifiedResults, { analyzed: 123, minimum: 4 }),
+      "123 product families analyzed. No models meet the minimum of 4 distinct colors or patterns.",
+    );
+    for (const messages of [fr, es, itMessages, de, pt]) {
+      const template = messages.monitor.states.emptyQualifiedResults;
+      assert.match(template, /\{analyzed\}/);
+      assert.match(template, /\{minimum\}/);
+      assert.notEqual(template, en.monitor.states.emptyQualifiedResults);
+    }
+
+    const workspace = read("components/monitor/MonitorWorkspace.tsx");
+    assert.match(workspace, /snapshotMinimumOf\(/);
+    assert.match(workspace, /selectResultsExecution\(/);
+    assert.match(workspace, /resolveDisplayedMinimum\(/);
+    assert.match(workspace, /showsPotentialBestsellerSignal\(/);
+    assert.match(workspace, /presentEmptyResults\(/);
+    assert.doesNotMatch(workspace, /\/refilter/);
+    assert.doesNotMatch(workspace, /JSON\.stringify\(\{\s*minimum:\s*draft\.minimum/);
+    const resultsUi = workspace.slice(workspace.indexOf('section === "results"'));
+    assert.doesNotMatch(resultsUi, /draft\.minimum/);
+
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = () => {
+      throw new Error("retailer acquisition");
+    };
+    try {
+      const { service } = fullService();
+      const monitor = await service.createMonitor({
+        organizationId: ORG_A,
+        userId: USER_A,
+        configuration: toscaneConfiguration({ name: "Toscane — Bestseller Signals", minimum: 4 }),
+      });
+      const queued = await service.enqueueMonitorJob({
+        organizationId: ORG_A,
+        monitorId: monitor.id,
+      });
+      const claimed = await service.claimNextMonitorJob();
+      assert.equal(claimed?.job.id, queued.id);
+      const drafts = [
+        ...Array.from({ length: 106 }, (_, index) => observationDraft(`one-${index}`, 1)),
+        ...Array.from({ length: 15 }, (_, index) => observationDraft(`two-${index}`, 2)),
+        ...Array.from({ length: 2 }, (_, index) => observationDraft(`three-${index}`, 3)),
+      ];
+      assert.equal(drafts.length, 123);
+      for (let offset = 0; offset < drafts.length; offset += 20) {
+        await service.persistMonitorObservations({
+          jobId: claimed!.job.id,
+          claimToken: claimed!.job.claimToken!,
+          observations: drafts.slice(offset, offset + 20),
+        });
+      }
+      const finalized = await service.finalizeMonitorJob({
+        jobId: claimed!.job.id,
+        claimToken: claimed!.job.claimToken!,
+        status: "completed",
+        sourceCoverage: completedCoverage(claimed!.job).map((source) => ({
+          ...source,
+          familiesDiscovered: 123,
+          familiesAnalyzed: 123,
+          familiesExtracted: 123,
+          familiesReused: 0,
+          familiesMatching: 0,
+          familiesFailed: 0,
+        })),
+        progress: {
+          version: 1,
+          familiesDiscovered: 123,
+          familiesAnalyzed: 123,
+          familiesPersisted: 123,
+          familiesExtracted: 123,
+          familiesReused: 0,
+          familiesMatching: 0,
+          familiesFailed: 0,
+          currentSourceId: null,
+          phase: null,
+        },
+      });
+      assert.equal(finalized.configurationSnapshot.criterion.minimum, 4);
+      assert.equal(finalized.progress.familiesMatching, 0);
+
+      const historicalMonitor = await service.createMonitor({
+        organizationId: ORG_A,
+        userId: USER_A,
+        configuration: toscaneConfiguration({ name: "Historical minimum", minimum: 2 }),
+      });
+      const historicalQueued = await service.enqueueMonitorJob({
+        organizationId: ORG_A,
+        monitorId: historicalMonitor.id,
+      });
+      const historicalClaim = await service.claimNextMonitorJob();
+      assert.equal(historicalClaim?.job.id, historicalQueued.id);
+      await service.persistMonitorObservations({
+        jobId: historicalClaim!.job.id,
+        claimToken: historicalClaim!.job.claimToken!,
+        observations: [1, 2, 3].map((count) => observationDraft(`hist-${count}`, count)),
+      });
+      await service.finalizeMonitorJob({
+        jobId: historicalClaim!.job.id,
+        claimToken: historicalClaim!.job.claimToken!,
+        status: "completed",
+        sourceCoverage: completedCoverage(historicalClaim!.job).map((source) => ({
+          ...source,
+          familiesDiscovered: 3,
+          familiesAnalyzed: 3,
+          familiesExtracted: 3,
+          familiesMatching: 2,
+          familiesFailed: 0,
+        })),
+      });
+
+      const before = await service.listMonitorObservations(ORG_A, queued.id);
+      const beforeSignature = before.map((observation) => [
+        observation.id,
+        observation.familyId,
+        observation.thresholdMatch,
+        observation.payload.distinctVariationCount,
+      ]);
+      assert.equal(before.length, 123);
+      assert.equal(before.every((observation) => observation.thresholdMatch === false), true);
+      const jobsBefore = (await service.listMonitorJobs(ORG_A)).length;
+
+      const minimum4 = await readResults(service, queued.id, new URLSearchParams({ minVariations: "4", page: "1" }));
+      const minimum3 = await readResults(service, queued.id, new URLSearchParams({ minVariations: "3" }));
+      const minimum2 = await readResults(service, queued.id, new URLSearchParams({ minVariations: "2" }));
+      const minimum1 = await readResults(service, queued.id, new URLSearchParams({ minVariations: "1" }));
+      const unrestricted = await readResults(service, queued.id, new URLSearchParams({ page: "1" }));
+      assert.equal(minimum4.total, 0);
+      assert.equal(minimum4.results.length, 0);
+      assert.equal(minimum4.networkRequests, 0);
+      assert.equal(minimum4.job.progress.familiesAnalyzed, 123);
+      assert.equal(minimum4.job.progress.familiesMatching, 0);
+      assert.equal(minimum4.job.configurationSnapshot.criterion.minimum, 4);
+      assert.equal(minimum3.total, 2);
+      assert.equal(minimum2.total, 17);
+      assert.equal(minimum1.total, 123);
+      assert.equal(unrestricted.total, 123);
+      assert.equal(
+        minimum3.results.every(
+          (card) =>
+            card.thresholdMatch === false &&
+            showsPotentialBestsellerSignal(card.distinctVariationCount, 3) &&
+            !showsPotentialBestsellerSignal(card.distinctVariationCount, null) &&
+            !showsPotentialBestsellerSignal(card.distinctVariationCount, 4),
+        ),
+        true,
+      );
+      assert.equal(
+        unrestricted.results.every((card) => !showsPotentialBestsellerSignal(card.distinctVariationCount, null)),
+        true,
+      );
+      assert.equal(
+        minimum1.results.every((card) => showsPotentialBestsellerSignal(card.distinctVariationCount, 1)),
+        true,
+      );
+
+      const keptPage = await readResults(
+        service,
+        queued.id,
+        new URLSearchParams({ page: "2", minVariations: "1", sort: "observed" }),
+      );
+      assert.equal(keptPage.page, 2);
+      assert.equal(keptPage.total, 123);
+      assert.equal(keptPage.results.length, MONITOR_RESULTS_PAGE_SIZE);
+      assert.equal(keptPage.networkRequests, 0);
+      const filteredPage = await readResults(
+        service,
+        queued.id,
+        new URLSearchParams({ page: "2", minVariations: "2" }),
+      );
+      assert.equal(filteredPage.total, 17);
+      assert.equal(filteredPage.results.length, 17);
+
+      for (const minimum of [4, 3, 2, 1]) {
+        const filtered = await refilterJob(service, queued.id, { minimum });
+        assert.equal(filtered.networkRequests, 0);
+        assert.equal(filtered.criterionMinimum, minimum);
+        assert.equal(filtered.total, minimum === 4 ? 0 : minimum === 3 ? 2 : minimum === 2 ? 17 : 123);
+      }
+
+      const historicalDefault = await readResults(
+        service,
+        historicalQueued.id,
+        new URLSearchParams({
+          minVariations: String(historicalClaim!.job.configurationSnapshot.criterion.minimum),
+        }),
+      );
+      assert.equal(historicalClaim!.job.configurationSnapshot.criterion.minimum, 2);
+      assert.equal(historicalDefault.total, 2);
+      assert.equal(historicalDefault.job.configurationSnapshot.criterion.minimum, 2);
+      const historicalDraft = await readResults(
+        service,
+        historicalQueued.id,
+        new URLSearchParams({ minVariations: "4" }),
+      );
+      assert.equal(historicalDraft.total, 0);
+
+      const after = await service.listMonitorObservations(ORG_A, queued.id);
+      assert.deepEqual(
+        after.map((observation) => [
+          observation.id,
+          observation.familyId,
+          observation.thresholdMatch,
+          observation.payload.distinctVariationCount,
+        ]),
+        beforeSignature,
+      );
+      const stored = await service.getMonitorJob(ORG_A, queued.id);
+      assert.equal(stored.configurationSnapshot.criterion.minimum, 4);
+      assert.equal(stored.progress.familiesAnalyzed, 123);
+      assert.equal(stored.progress.familiesMatching, 0);
+      assert.equal((await service.listMonitorJobs(ORG_A)).length, jobsBefore);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 });

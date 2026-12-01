@@ -5,6 +5,7 @@
  */
 
 import type { MonitorComparison } from "@/services/monitor/monitorComparison";
+import { matchMonitorCriterion } from "@/services/monitor/monitorCriterion";
 import { completedSourceIsAccounted } from "@/services/monitor/monitorExecution";
 import {
   compareMonitorResultFields,
@@ -362,6 +363,137 @@ export function pageMonitorCards<T>(items: readonly T[], page: number): {
     pageCount,
     items: items.slice(start, start + pageSize),
   };
+}
+
+export function snapshotMinimumOf(
+  job: { configurationSnapshot?: { criterion?: { minimum?: unknown } } } | null | undefined,
+): number | null {
+  const minimum = job?.configurationSnapshot?.criterion?.minimum;
+  if (typeof minimum !== "number" || !Number.isInteger(minimum) || minimum < 1 || minimum > 100) {
+    return null;
+  }
+  return minimum;
+}
+
+export function selectResultsExecution(input: {
+  intent: "selected" | "latest" | "historical";
+  selectedJobId: string | null;
+  historicalJobId?: string | null;
+  lastSuccessfulJobId?: string | null;
+}): string | null {
+  if (input.intent === "historical") return input.historicalJobId ?? null;
+  if (input.intent === "latest") return input.lastSuccessfulJobId ?? input.selectedJobId ?? null;
+  return input.selectedJobId ?? input.lastSuccessfulJobId ?? null;
+}
+
+export type DisplayedMinimum =
+  | { ok: true; minimum: number | null; display: string; resetPage: boolean }
+  | { ok: false };
+
+export function parseResultsMinimumField(value: string): DisplayedMinimum {
+  const trimmed = value.trim();
+  if (!trimmed) return { ok: true, minimum: null, display: "", resetPage: true };
+  if (!/^\d+$/.test(trimmed)) return { ok: false };
+  const minimum = Number(trimmed);
+  if (minimum < 1 || minimum > 100) return { ok: false };
+  return { ok: true, minimum, display: String(minimum), resetPage: true };
+}
+
+/**
+ * Opening an execution uses that execution's snapshot minimum.
+ * Pagination keeps the applied minimum. Refilter reads the results field.
+ * A cleared field is every persisted observation. The configuration draft is not an input.
+ */
+export function resolveDisplayedMinimum(input: {
+  intent: "execution" | "page" | "refilter";
+  snapshotMinimum: number | null;
+  appliedMinimum: number | null;
+  fieldValue: string;
+}): DisplayedMinimum {
+  if (input.intent === "execution") {
+    const minimum = input.snapshotMinimum;
+    return {
+      ok: true,
+      minimum,
+      display: minimum == null ? "" : String(minimum),
+      resetPage: true,
+    };
+  }
+  if (input.intent === "page") {
+    return {
+      ok: true,
+      minimum: input.appliedMinimum,
+      display: input.appliedMinimum == null ? "" : String(input.appliedMinimum),
+      resetPage: false,
+    };
+  }
+  return parseResultsMinimumField(input.fieldValue);
+}
+
+export function resultsPageForRequest(input: {
+  requestedPage: number;
+  executionChanged: boolean;
+  filterChanged: boolean;
+}): number {
+  if (input.executionChanged || input.filterChanged) return 1;
+  return resolveMonitorPage(input.requestedPage);
+}
+
+export function monitorResultsSearchParams(input: {
+  page: number;
+  sort: string;
+  website?: string;
+  category?: string;
+  minimum: number | null;
+  maxPrice?: string;
+  change?: string;
+  baselineJobId?: string | null;
+}): URLSearchParams {
+  const params = new URLSearchParams({
+    page: String(input.page),
+    sort: input.sort,
+  });
+  if (input.website) params.set("website", input.website);
+  if (input.category) params.set("category", input.category);
+  if (input.minimum != null) params.set("minVariations", String(input.minimum));
+  if (input.maxPrice) params.set("maxPrice", input.maxPrice);
+  if (input.change) params.set("change", input.change);
+  if (input.baselineJobId) params.set("baselineJobId", input.baselineJobId);
+  return params;
+}
+
+export function showsPotentialBestsellerSignal(
+  distinctVariationCount: number | null,
+  effectiveMinimum: number | null,
+): boolean {
+  if (effectiveMinimum == null) return false;
+  return (
+    matchMonitorCriterion(
+      {
+        id: "distinctColorPatternCount",
+        operator: "gte",
+        minimum: effectiveMinimum,
+      },
+      distinctVariationCount,
+    ) === true
+  );
+}
+
+export function presentEmptyResults(input: {
+  resultCount: number;
+  familiesAnalyzed: number;
+  effectiveMinimum: number | null;
+  narrowedByOtherFilters: boolean;
+}): "qualified" | "generic" | "hidden" {
+  if (input.resultCount > 0) return "hidden";
+  if (
+    input.familiesAnalyzed > 0 &&
+    input.effectiveMinimum != null &&
+    !input.narrowedByOtherFilters
+  ) {
+    return "qualified";
+  }
+  return "generic";
 }
 
 export function presentElapsed(seconds: number | null): { minutes: number; remainder: number } | null {

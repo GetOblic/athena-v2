@@ -65,6 +65,8 @@ export const monitorCopyEn = {
       "Create a monitor, choose a website, and confirm the color and pattern criterion.",
     emptyResultsTitle: "No matching models",
     emptyResultsBody: "This search has no models at the current color and pattern minimum.",
+    emptyQualifiedResults:
+      "{analyzed} product families analyzed. No models meet the minimum of {minimum} distinct colors or patterns.",
     emptyHistoryTitle: "No executions yet",
     emptyHistoryBody: "Saved searches appear here after you run a monitor.",
     emptyActiveTitle: "No active searches",
@@ -264,6 +266,8 @@ export const monitorCopyFr = {
       "Créez une veille, choisissez un site et confirmez le critère de couleurs et de motifs.",
     emptyResultsTitle: "Aucun modèle correspondant",
     emptyResultsBody: "Cette recherche n'a aucun modèle au minimum actuel de couleurs et de motifs.",
+    emptyQualifiedResults:
+      "{analyzed} familles de produits analysées. Aucun modèle n'atteint le minimum de {minimum} couleurs ou motifs distincts.",
     emptyHistoryTitle: "Aucune exécution pour le moment",
     emptyHistoryBody: "Les recherches enregistrées apparaissent ici après le lancement d'une veille.",
     emptyActiveTitle: "Aucune recherche en cours",
@@ -460,6 +464,8 @@ export const monitorCopyEs = {
       "Cree una monitorización, elija un sitio y confirme el criterio de color y estampado.",
     emptyResultsTitle: "Ningún modelo coincide",
     emptyResultsBody: "Esta búsqueda no tiene modelos con el mínimo actual de colores y estampados.",
+    emptyQualifiedResults:
+      "{analyzed} familias de producto analizadas. Ningún modelo alcanza el mínimo de {minimum} colores o estampados distintos.",
     emptyHistoryTitle: "Todavía no hay ejecuciones",
     emptyHistoryBody: "Las búsquedas guardadas aparecen aquí después de lanzar una monitorización.",
     emptyActiveTitle: "No hay búsquedas activas",
@@ -655,6 +661,8 @@ export const monitorCopyIt = {
       "Crei un monitoraggio, scelga un sito e confermi il criterio di colori e fantasie.",
     emptyResultsTitle: "Nessun modello corrispondente",
     emptyResultsBody: "Questa ricerca non ha modelli al minimo attuale di colori e fantasie.",
+    emptyQualifiedResults:
+      "{analyzed} famiglie di prodotto analizzate. Nessun modello raggiunge il minimo di {minimum} colori o fantasie distinte.",
     emptyHistoryTitle: "Nessuna esecuzione per ora",
     emptyHistoryBody: "Le ricerche salvate compaiono qui dopo l'avvio di un monitoraggio.",
     emptyActiveTitle: "Nessuna ricerca attiva",
@@ -850,6 +858,8 @@ export const monitorCopyDe = {
       "Legen Sie ein Monitoring an, wählen Sie eine Website und bestätigen Sie das Farb- und Musterkriterium.",
     emptyResultsTitle: "Keine passenden Modelle",
     emptyResultsBody: "Diese Suche hat keine Modelle beim aktuellen Minimum für Farben und Muster.",
+    emptyQualifiedResults:
+      "{analyzed} Produktfamilien analysiert. Kein Modell erreicht das Minimum von {minimum} unterschiedlichen Farben oder Mustern.",
     emptyHistoryTitle: "Noch keine Ausführungen",
     emptyHistoryBody: "Gespeicherte Suchen erscheinen hier, nachdem Sie ein Monitoring starten.",
     emptyActiveTitle: "Keine aktiven Suchen",
@@ -1045,6 +1055,8 @@ export const monitorCopyPt = {
       "Crie uma monitorização, escolha um sítio e confirme o critério de cores e padrões.",
     emptyResultsTitle: "Nenhum modelo correspondente",
     emptyResultsBody: "Esta pesquisa não tem modelos no mínimo atual de cores e padrões.",
+    emptyQualifiedResults:
+      "{analyzed} famílias de produto analisadas. Nenhum modelo atinge o mínimo de {minimum} cores ou padrões distintos.",
     emptyHistoryTitle: "Ainda não há execuções",
     emptyHistoryBody: "As pesquisas guardadas aparecem aqui depois de lançar uma monitorização.",
     emptyActiveTitle: "Não há pesquisas ativas",
