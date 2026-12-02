@@ -3,9 +3,6 @@
  * Does not alter Prospect conversation modules or DTOs.
  */
 
-/** Hardcoded model — same as V11 Prospect conversation. */
-export const ATHENA_CONVERSATION_MODEL = "google/gemini-2.5-flash" as const;
-
 /** Safe correlation header returned on conversation success and structured failures. */
 export const ATHENA_REQUEST_ID_HEADER = "X-Athena-Request-Id";
 

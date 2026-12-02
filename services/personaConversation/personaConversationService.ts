@@ -22,6 +22,7 @@
  */
 
 import { createHash, randomUUID } from "node:crypto";
+import { resolveInteractiveConversationModel } from "@/lib/llm/modelRouting";
 import {
   FREE_PERSONA_ASK_LIMIT,
   isFreePersonaAskMetered,
@@ -30,7 +31,6 @@ import { assemblePersonaConversationContext } from "@/services/personaConversati
 import { buildPersonaConversationPrompt } from "@/services/personaConversation/personaConversationPrompt";
 import {
   PERSONA_CONVERSATION_LIMITS,
-  PERSONA_CONVERSATION_MODEL,
   PersonaConversationError,
   type PersonaConversationResult,
   type PersonaConversationSuccessResult,
@@ -114,7 +114,7 @@ function mapOpenRouterHttpFailure(
   );
 }
 
-async function callGeminiViaOpenRouter(input: {
+export async function callGeminiViaOpenRouter(input: {
   messages: Array<{ role: "system" | "user" | "assistant"; content: string }>;
   requestId: string;
   personaId: string;
@@ -124,6 +124,7 @@ async function callGeminiViaOpenRouter(input: {
   contextHash: string;
   promptCharCount: number;
   contextCharCount: number;
+  fetchImpl?: typeof fetch;
 }): Promise<string> {
   const apiKey = process.env.OPENROUTER_API_KEY;
   if (!apiKey) {
@@ -137,6 +138,8 @@ async function callGeminiViaOpenRouter(input: {
 
   const siteUrl = process.env.OPENROUTER_SITE_URL || "http://localhost:3000";
   const appName = process.env.OPENROUTER_APP_NAME || "Athena";
+  const model = resolveInteractiveConversationModel();
+  const fetchImpl = input.fetchImpl ?? fetch;
   const controller = new AbortController();
   const timeout = setTimeout(
     () => controller.abort(),
@@ -145,7 +148,7 @@ async function callGeminiViaOpenRouter(input: {
   const startedAt = Date.now();
 
   try {
-    const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+    const response = await fetchImpl("https://openrouter.ai/api/v1/chat/completions", {
       method: "POST",
       headers: {
         Authorization: `Bearer ${apiKey}`,
@@ -154,7 +157,7 @@ async function callGeminiViaOpenRouter(input: {
         "X-Title": appName,
       },
       body: JSON.stringify({
-        model: PERSONA_CONVERSATION_MODEL,
+        model,
         messages: input.messages,
         temperature: 0.3,
         max_tokens: 4096,
@@ -172,7 +175,7 @@ async function callGeminiViaOpenRouter(input: {
           organizationId: input.organizationId,
           personaId: input.personaId,
           executiveVersionId: input.executiveVersionId,
-          model: PERSONA_CONVERSATION_MODEL,
+          model,
           status: response.status,
           durationMs,
           promptHash: input.promptHash,
@@ -202,7 +205,7 @@ async function callGeminiViaOpenRouter(input: {
         organizationId: input.organizationId,
         personaId: input.personaId,
         executiveVersionId: input.executiveVersionId,
-        model: PERSONA_CONVERSATION_MODEL,
+        model,
         status: 200,
         durationMs,
         promptHash: input.promptHash,

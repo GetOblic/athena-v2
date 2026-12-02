@@ -5,8 +5,8 @@ import {
 } from "@/services/organizationService";
 import { getPersonaDeepScrapeStatus } from "@/services/personas/personaDeepScrape";
 import {
-  formatDeepScrapeErrorMessage,
   formatDeepScrapeStatusLabel,
+  formatTenantDeepScrapeError,
 } from "@/services/websiteLearning/deepScrape/deepScrapeJobTypes";
 
 export const runtime = "nodejs";
@@ -75,11 +75,14 @@ export async function GET(
                 : null,
             completedAt: latest.completed_at,
             resultExecutiveVersionId: latest.result_executive_version_id,
-            errorCode: latest.error_code,
-            errorMessage: formatDeepScrapeErrorMessage(
+            errorCode: formatTenantDeepScrapeError(
               latest.error_code,
               latest.error_message,
-            ),
+            ).errorCode,
+            errorMessage: formatTenantDeepScrapeError(
+              latest.error_code,
+              latest.error_message,
+            ).errorMessage,
           }
         : null,
       lastDeepScrapeAt:

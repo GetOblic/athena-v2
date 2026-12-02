@@ -9,8 +9,8 @@ import {
   getLatestDeepScrapeJobForBrain,
 } from "@/services/websiteLearning/deepScrape/deepScrapeJobService";
 import {
-  formatDeepScrapeErrorMessage,
   formatDeepScrapeStatusLabel,
+  formatTenantDeepScrapeError,
 } from "@/services/websiteLearning/deepScrape/deepScrapeJobTypes";
 import { serializeInitialResearchStatus } from "@/lib/websiteLearning/initialResearchProgress";
 
@@ -93,11 +93,14 @@ export async function GET() {
                 ? latest.progress.phase
                 : null,
             completedAt: latest.completed_at,
-            errorCode: latest.error_code,
-            errorMessage: formatDeepScrapeErrorMessage(
+            errorCode: formatTenantDeepScrapeError(
               latest.error_code,
               latest.error_message,
-            ),
+            ).errorCode,
+            errorMessage: formatTenantDeepScrapeError(
+              latest.error_code,
+              latest.error_message,
+            ).errorMessage,
           }
         : null,
       lastDeepScrapeAt: identity.last_deep_scrape_at ?? latest?.completed_at ?? null,

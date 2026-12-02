@@ -7,7 +7,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import {
-  ATHENA_CONVERSATION_MODEL,
   ATHENA_REQUEST_ID_HEADER,
   AthenaConversationError,
 } from "../../services/athenaConversation/athenaConversationTypes";
@@ -251,8 +250,12 @@ describe("getting started conversation prompts", () => {
 });
 
 describe("getting started gemini + containment source contracts", () => {
-  it("uses google/gemini-2.5-flash and authenticated org context", () => {
-    assert.equal(ATHENA_CONVERSATION_MODEL, "google/gemini-2.5-flash");
+  it("keeps authenticated org context and does not hardcode Gemini 2.5 Flash", () => {
+    const provider = read(
+      "services/athenaConversation/athenaConversationProvider.ts",
+    );
+    assert.match(provider, /resolveInteractiveConversationModel/);
+    assert.doesNotMatch(provider, /gemini-2\.5-flash/);
     const route = read("app/api/getting-started/conversation/route.ts");
     assert.match(route, /requireCurrentOrganizationContext/);
     assert.match(route, /UNAUTHORIZED/);

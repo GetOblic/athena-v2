@@ -1,16 +1,16 @@
 /**
  * Contained Prospect Conversation OpenRouter invocation.
- * Uses google/gemini-2.5-flash explicitly with AbortController timeout.
+ * Uses the configured analysis model with an AbortController timeout.
  * Does not alter model routing stages or call intelligence mutation APIs.
  */
 
 import { createHash, randomUUID } from "node:crypto";
+import { resolveInteractiveConversationModel } from "@/lib/llm/modelRouting";
 import { assembleProspectConversationContext } from "@/services/prospectConversation/prospectConversationContext";
 import { mapOpenRouterHttpFailure } from "@/services/prospectConversation/prospectConversationOpenRouterErrors";
 import { buildProspectConversationPrompt } from "@/services/prospectConversation/prospectConversationPrompt";
 import {
   PROSPECT_CONVERSATION_LIMITS,
-  PROSPECT_CONVERSATION_MODEL,
   ProspectConversationError,
   type ProspectConversationResult,
   type ProspectConversationSuccessResult,
@@ -35,7 +35,7 @@ function hashStable(value: string): string {
   return createHash("sha256").update(value).digest("hex").slice(0, 16);
 }
 
-async function callGeminiViaOpenRouter(input: {
+export async function callGeminiViaOpenRouter(input: {
   messages: Array<{ role: "system" | "user" | "assistant"; content: string }>;
   requestId: string;
   prospectId: string;
@@ -45,6 +45,7 @@ async function callGeminiViaOpenRouter(input: {
   contextHash: string;
   promptCharCount: number;
   contextCharCount: number;
+  fetchImpl?: typeof fetch;
 }): Promise<string> {
   const apiKey = process.env.OPENROUTER_API_KEY;
   if (!apiKey) {
@@ -58,13 +59,15 @@ async function callGeminiViaOpenRouter(input: {
 
   const siteUrl = process.env.OPENROUTER_SITE_URL || "http://localhost:3000";
   const appName = process.env.OPENROUTER_APP_NAME || "Athena";
+  const model = resolveInteractiveConversationModel();
+  const fetchImpl = input.fetchImpl ?? fetch;
   const controller = new AbortController();
   const timeoutMs = PROSPECT_CONVERSATION_LIMITS.openRouterTimeoutMs;
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
   const startedAt = Date.now();
 
   try {
-    const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+    const response = await fetchImpl("https://openrouter.ai/api/v1/chat/completions", {
       method: "POST",
       headers: {
         Authorization: `Bearer ${apiKey}`,
@@ -73,7 +76,7 @@ async function callGeminiViaOpenRouter(input: {
         "X-Title": appName,
       },
       body: JSON.stringify({
-        model: PROSPECT_CONVERSATION_MODEL,
+        model,
         messages: input.messages,
         temperature: 0.3,
         max_tokens: 4096,
@@ -92,7 +95,7 @@ async function callGeminiViaOpenRouter(input: {
           organizationId: input.organizationId,
           prospectId: input.prospectId,
           executiveVersionId: input.executiveVersionId,
-          model: PROSPECT_CONVERSATION_MODEL,
+          model,
           status: response.status,
           durationMs,
           promptHash: input.promptHash,
@@ -126,7 +129,7 @@ async function callGeminiViaOpenRouter(input: {
         organizationId: input.organizationId,
         prospectId: input.prospectId,
         executiveVersionId: input.executiveVersionId,
-        model: PROSPECT_CONVERSATION_MODEL,
+        model,
         status: 200,
         durationMs,
         promptHash: input.promptHash,
@@ -150,7 +153,7 @@ async function callGeminiViaOpenRouter(input: {
           organizationId: input.organizationId,
           prospectId: input.prospectId,
           executiveVersionId: input.executiveVersionId,
-          model: PROSPECT_CONVERSATION_MODEL,
+          model,
           status: "timeout",
           durationMs: Date.now() - startedAt,
           promptHash: input.promptHash,

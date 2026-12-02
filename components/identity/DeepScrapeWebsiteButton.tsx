@@ -10,6 +10,7 @@ import {
 } from "@/lib/tenantI18n/deepScrapeProgress";
 import { interpolateTenantMessage } from "@/lib/tenantI18n/interpolate";
 import { parseJsonResponse } from "@/lib/safeJsonResponse";
+import { visibleDeepScrapeError } from "@/lib/websiteLearning/deepScrapeTenantError";
 import type { TenantFormattingLocale } from "@/lib/tenantI18n/format";
 
 type DeepScrapeStatusPayload = {
@@ -149,7 +150,13 @@ export function DeepScrapeWebsiteButton(props: {
         completionSound.observe(payload.job.status);
       }
       if (payload.job?.status === "failed") {
-        setError(payload.job.errorMessage?.trim() || messages.genericError);
+        setError(
+          visibleDeepScrapeError({
+            errorCode: payload.job.errorCode,
+            errorMessage: payload.job.errorMessage,
+            genericError: messages.genericError,
+          }),
+        );
       } else if (payload.job?.status === "completed") {
         setError(null);
         router.refresh();

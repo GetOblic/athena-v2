@@ -149,6 +149,85 @@ export async function getLatestGenerationJobForDiscussion(
   return data ? mapGenerationJobRow(data) : null;
 }
 
+export type PublishedGenerationRecoveryLookup =
+  | {
+      outcome: "found";
+      organizationId: string;
+      discussionId: string;
+      completedAt: string;
+      publishedVersionId: string;
+    }
+  | { outcome: "none" }
+  | { outcome: "error" };
+
+/**
+ * One scoped read for a completed generation that published an Executive
+ * Version after `completedAfter`, for this organization and discussion only.
+ * A database error is `error` and must not be treated as recovery.
+ */
+export async function findCompletedPublishedGenerationAfter(input: {
+  organizationId: string;
+  discussionId: string;
+  completedAfter: string;
+}): Promise<PublishedGenerationRecoveryLookup> {
+  const organizationId = input.organizationId.trim();
+  const discussionId = input.discussionId.trim();
+  const completedAfter = input.completedAfter.trim();
+  if (!organizationId || !discussionId || !completedAfter) {
+    return { outcome: "none" };
+  }
+
+  const { data, error } = await supabaseAdmin
+    .from("athena_generation_jobs")
+    .select(
+      "organization_id, discussion_id, status, completed_at, published_version_id",
+    )
+    .eq("organization_id", organizationId)
+    .eq("discussion_id", discussionId)
+    .eq("status", "completed")
+    .gt("completed_at", completedAfter)
+    .not("published_version_id", "is", null)
+    .order("completed_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (error) {
+    console.error("[ATHENA_JOB] Failed to load published generation recovery:", {
+      discussionId,
+      organizationId,
+      error: error.message,
+    });
+    return { outcome: "error" };
+  }
+
+  if (!data) return { outcome: "none" };
+
+  const publishedVersionId =
+    typeof data.published_version_id === "string"
+      ? data.published_version_id.trim()
+      : "";
+  const completedAt =
+    typeof data.completed_at === "string" ? data.completed_at.trim() : "";
+  const rowOrganizationId = String(data.organization_id ?? "");
+  const rowDiscussionId = String(data.discussion_id ?? "");
+  if (
+    !publishedVersionId ||
+    !completedAt ||
+    rowOrganizationId !== organizationId ||
+    rowDiscussionId !== discussionId
+  ) {
+    return { outcome: "none" };
+  }
+
+  return {
+    outcome: "found",
+    organizationId: rowOrganizationId,
+    discussionId: rowDiscussionId,
+    completedAt,
+    publishedVersionId,
+  };
+}
+
 /**
  * Earliest fallback-marked generation for one organization and discussion.
  * `none` is a successful lookup with no matching row. `error` means the

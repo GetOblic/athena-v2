@@ -7,7 +7,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import {
-  ATHENA_CONVERSATION_MODEL,
   ATHENA_REQUEST_ID_HEADER,
   AthenaConversationError,
 } from "../../services/athenaConversation/athenaConversationTypes";
@@ -286,13 +285,16 @@ describe("identity conversation session and scope keys", () => {
 });
 
 describe("identity conversation gemini + containment source contracts", () => {
-  it("uses google/gemini-2.5-flash explicitly", () => {
-    assert.equal(ATHENA_CONVERSATION_MODEL, "google/gemini-2.5-flash");
+  it("resolves the configured analysis model at request time", () => {
     const provider = read(
       "services/athenaConversation/athenaConversationProvider.ts",
     );
-    assert.match(provider, /ATHENA_CONVERSATION_MODEL/);
-    assert.match(provider, /model:\s*ATHENA_CONVERSATION_MODEL/);
+    assert.match(provider, /resolveInteractiveConversationModel/);
+    assert.match(
+      provider,
+      /const model = input\.model\?\.trim\(\) \|\| resolveInteractiveConversationModel\(\)/,
+    );
+    assert.doesNotMatch(provider, /gemini-2\.5-flash/);
     assert.match(provider, /AbortController/);
   });
 

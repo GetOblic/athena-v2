@@ -3,9 +3,6 @@
  * Client DTOs stay narrow: never include trusted asset bodies or org context.
  */
 
-/** Hardcoded model for this feature only — does not alter stage routing. */
-export const PROSPECT_CONVERSATION_MODEL = "google/gemini-2.5-flash" as const;
-
 /** Safe correlation header returned on conversation success and structured failures. */
 export const ATHENA_REQUEST_ID_HEADER = "X-Athena-Request-Id";
 

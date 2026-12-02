@@ -1,18 +1,17 @@
 import { NextResponse } from "next/server";
 import { getCurrentExecutiveVersion } from "@/services/executiveVersions/executiveVersionService";
+import { findCompletedPublishedGenerationAfter } from "@/services/generationJobs/generationJobService";
 import {
   OrganizationAccessError,
   requireCurrentOrganizationContext,
 } from "@/services/organizationService";
 import { getProspectById } from "@/services/prospects/prospectService";
+import { presentProspectDeepScrapeJobError } from "@/services/websiteLearning/deepScrape/deepScrapeErrorPresentation";
 import {
   getActiveDeepScrapeJobForProspect,
   getLatestDeepScrapeJobForProspect,
 } from "@/services/websiteLearning/deepScrape/deepScrapeJobService";
-import {
-  formatDeepScrapeErrorMessage,
-  formatDeepScrapeStatusLabel,
-} from "@/services/websiteLearning/deepScrape/deepScrapeJobTypes";
+import { formatDeepScrapeStatusLabel } from "@/services/websiteLearning/deepScrape/deepScrapeJobTypes";
 import { serializeInitialResearchStatus } from "@/lib/websiteLearning/initialResearchProgress";
 
 export const runtime = "nodejs";
@@ -69,6 +68,35 @@ export async function GET(
       "retryable",
     ]);
     const isActive = Boolean(active && activeStatuses.has(active.status));
+    const presented = latest
+      ? await presentProspectDeepScrapeJobError({
+          job: {
+            status: latest.status,
+            errorCode: latest.error_code,
+            errorMessage: latest.error_message,
+            completedAt: latest.completed_at,
+            updatedAt: latest.updated_at,
+            prospectId: latest.prospect_id ?? prospect.id,
+            organizationId: latest.organization_id,
+          },
+          prospect: {
+            id: prospect.id,
+            organizationId,
+            discussionId: prospect.linked_discussion_id,
+            websiteIntelligence:
+              (prospect.website_intelligence as Record<string, unknown> | null) ??
+              null,
+          },
+          loadGenerationRecovery: (completedAfter) =>
+            prospect.linked_discussion_id
+              ? findCompletedPublishedGenerationAfter({
+                  organizationId,
+                  discussionId: prospect.linked_discussion_id,
+                  completedAfter,
+                })
+              : Promise.resolve({ outcome: "none" }),
+        })
+      : null;
 
     return json({
       ok: true,
@@ -103,11 +131,9 @@ export async function GET(
                 : null,
             completedAt: latest.completed_at,
             resultExecutiveVersionId: latest.result_executive_version_id,
-            errorCode: latest.error_code,
-            errorMessage: formatDeepScrapeErrorMessage(
-              latest.error_code,
-              latest.error_message,
-            ),
+            errorCode: presented?.errorCode ?? null,
+            errorMessage: presented?.errorMessage ?? null,
+            errorSuperseded: presented?.errorSuperseded ?? false,
           }
         : null,
       lastDeepScrapeAt:

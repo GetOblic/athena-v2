@@ -9,7 +9,7 @@ import {
   type AthenaExtendedLLMStage,
 } from "../../lib/llm/modelRouting";
 
-const GEMINI_FLASH = "google/gemini-2.5-flash";
+const GEMINI_FLASH = "google/gemini-3.8-flash";
 const RETIRED_PREMIUM_MODEL = "anthropic/claude-sonnet-4";
 const EXPLICIT_PREMIUM_OVERRIDE = "anthropic/claude-sonnet-4";
 const EXPLICIT_BLUEPRINT_OVERRIDE = "anthropic/claude-sonnet-4.6";
@@ -19,6 +19,7 @@ const OVERRIDE_KEYS = [
   "OPENROUTER_STRATEGIC_BLUEPRINT_MODEL",
   "OPENROUTER_PREMIUM_MODEL",
   "OPENROUTER_MODEL",
+  "OPENROUTER_ANALYSIS_MODEL",
 ] as const;
 
 type OverrideKey = (typeof OVERRIDE_KEYS)[number];
@@ -76,6 +77,7 @@ function clearOverrides(): void {
     OPENROUTER_STRATEGIC_BLUEPRINT_MODEL: undefined,
     OPENROUTER_PREMIUM_MODEL: undefined,
     OPENROUTER_MODEL: undefined,
+    OPENROUTER_ANALYSIS_MODEL: undefined,
   });
 }
 
@@ -117,6 +119,7 @@ describe("premium Gemini default", () => {
       OPENROUTER_STRATEGIC_BLUEPRINT_MODEL: "   ",
       OPENROUTER_PREMIUM_MODEL: "   ",
       OPENROUTER_MODEL: "   ",
+      OPENROUTER_ANALYSIS_MODEL: "   ",
     });
 
     assert.equal(resolveOpenRouterFallbackModel(), GEMINI_FLASH);
@@ -130,6 +133,7 @@ describe("premium Gemini default", () => {
       OPENROUTER_STRATEGIC_BLUEPRINT_MODEL: undefined,
       OPENROUTER_PREMIUM_MODEL: undefined,
       OPENROUTER_MODEL: EXPLICIT_FALLBACK_OVERRIDE,
+      OPENROUTER_ANALYSIS_MODEL: undefined,
     });
 
     assert.equal(resolveOpenRouterFallbackModel(), EXPLICIT_FALLBACK_OVERRIDE);
@@ -151,6 +155,7 @@ describe("premium Gemini default", () => {
       OPENROUTER_STRATEGIC_BLUEPRINT_MODEL: undefined,
       OPENROUTER_PREMIUM_MODEL: EXPLICIT_PREMIUM_OVERRIDE,
       OPENROUTER_MODEL: EXPLICIT_FALLBACK_OVERRIDE,
+      OPENROUTER_ANALYSIS_MODEL: undefined,
     });
 
     assert.equal(resolveOpenRouterFallbackModel(), EXPLICIT_FALLBACK_OVERRIDE);
@@ -176,6 +181,7 @@ describe("premium Gemini default", () => {
       OPENROUTER_STRATEGIC_BLUEPRINT_MODEL: EXPLICIT_BLUEPRINT_OVERRIDE,
       OPENROUTER_PREMIUM_MODEL: EXPLICIT_PREMIUM_OVERRIDE,
       OPENROUTER_MODEL: EXPLICIT_FALLBACK_OVERRIDE,
+      OPENROUTER_ANALYSIS_MODEL: undefined,
     });
 
     assert.equal(
@@ -210,7 +216,7 @@ describe("premium Gemini default", () => {
     );
     assert.match(
       routing,
-      /const DEFAULT_PREMIUM_MODEL = "google\/gemini-2\.5-flash"/,
+      /const DEFAULT_PREMIUM_MODEL = "google\/gemini-3\.8-flash"/,
     );
     assert.doesNotMatch(
       routing,

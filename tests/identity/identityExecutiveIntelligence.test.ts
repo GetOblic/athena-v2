@@ -156,7 +156,7 @@ describe("Identity Executive Intelligence — prompt and routing", () => {
     const routing = read("lib/llm/modelRouting.ts");
     assert.match(routing, /identity_profile:\s*"analysis"/);
     assert.match(routing, /case "identity_profile":\s*return "identity_profile"/);
-    assert.match(routing, /DEFAULT_ANALYSIS_MODEL = "google\/gemini-2.5-flash"/);
+    assert.match(routing, /DEFAULT_ANALYSIS_MODEL = "google\/gemini-3.8-flash"/);
     assert.doesNotMatch(routing, /identity_executive_intelligence/);
   });
 });

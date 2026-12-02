@@ -28,7 +28,6 @@ import {
 import {
   ATHENA_REQUEST_ID_HEADER,
   PROSPECT_CONVERSATION_LIMITS,
-  PROSPECT_CONVERSATION_MODEL,
   ProspectConversationError,
   type ProspectConversationAssembledContext,
 } from "../../services/prospectConversation/prospectConversationTypes";
@@ -580,13 +579,14 @@ describe("prospect conversation prompt contracts", () => {
 });
 
 describe("prospect conversation gemini + containment source contracts", () => {
-  it("uses google/gemini-2.5-flash explicitly", () => {
-    assert.equal(PROSPECT_CONVERSATION_MODEL, "google/gemini-2.5-flash");
+  it("resolves the configured analysis model at request time", () => {
     const service = read(
       "services/prospectConversation/prospectConversationService.ts",
     );
-    assert.match(service, /PROSPECT_CONVERSATION_MODEL/);
-    assert.match(service, /model:\s*PROSPECT_CONVERSATION_MODEL/);
+    assert.match(service, /resolveInteractiveConversationModel/);
+    assert.match(service, /const model = resolveInteractiveConversationModel\(\)/);
+    assert.match(service, /model,/);
+    assert.doesNotMatch(service, /gemini-2\.5-flash/);
     assert.match(service, /AbortController/);
     assert.match(service, /signal:\s*controller\.signal/);
   });

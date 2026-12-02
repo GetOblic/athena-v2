@@ -4,11 +4,8 @@
 
 import {
   ATHENA_CONVERSATION_LIMITS,
-  ATHENA_CONVERSATION_MODEL,
   type AthenaConversationContextSection,
 } from "@/services/athenaConversation/athenaConversationTypes";
-
-export const GETTING_STARTED_CONVERSATION_MODEL = ATHENA_CONVERSATION_MODEL;
 
 export const GETTING_STARTED_CONVERSATION_LIMITS = {
   ...ATHENA_CONVERSATION_LIMITS,

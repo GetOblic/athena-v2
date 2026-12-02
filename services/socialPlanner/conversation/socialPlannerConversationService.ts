@@ -287,6 +287,7 @@ export async function sendSocialPlannerConversation(input: {
         requestId,
         organizationId: calendar.organization_id,
         scope: "social-planner",
+        model: route.model,
         promptHash,
         contextHash,
         promptCharCount: built.promptCharCount,

@@ -639,7 +639,7 @@ describe("SEO accompanying email generation", () => {
     assert.equal(result.record?.generation.stage, "seo_accompanying_email");
     assert.equal(
       result.record?.generation.model,
-      "google/gemini-2.5-flash",
+      "google/gemini-3.8-flash",
     );
     assert.equal(
       buildSeoAccompanyingEmailGrounding(reportPackage).includes(
@@ -1112,7 +1112,7 @@ describe("SEO accompanying email worker and routing contracts", () => {
     clearRouting();
     const defaults = resolveModelForStage("seo_accompanying_email");
     assert.equal(defaults.role, "analysis");
-    assert.equal(defaults.model, "google/gemini-2.5-flash");
+    assert.equal(defaults.model, "google/gemini-3.8-flash");
     assert.equal(
       resolveModelForStage("seo_executive_assessment").role,
       "premiumStrategicOutput",

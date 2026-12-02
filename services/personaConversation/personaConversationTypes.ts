@@ -3,8 +3,6 @@
  * Session UI may keep history in sessionStorage; no Persona chat DB table.
  */
 
-export const PERSONA_CONVERSATION_MODEL = "google/gemini-2.5-flash" as const;
-
 export const ATHENA_REQUEST_ID_HEADER = "X-Athena-Request-Id";
 
 export const PERSONA_CONVERSATION_LIMITS = {

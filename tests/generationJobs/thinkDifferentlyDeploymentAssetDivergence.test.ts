@@ -247,18 +247,41 @@ describe("Think Differently Deployment Asset divergence — prompt isolation", (
   });
 });
 
+const ROUTING_ENV = [
+  "OPENROUTER_ANALYSIS_MODEL",
+  "OPENROUTER_PREMIUM_MODEL",
+  "OPENROUTER_MODEL",
+  "OPENROUTER_STRATEGIC_BLUEPRINT_MODEL",
+] as const;
+
+function withoutRoutingEnv(run: () => void): void {
+  const saved = ROUTING_ENV.map((key) => [key, process.env[key]] as const);
+  for (const key of ROUTING_ENV) delete process.env[key];
+  try {
+    run();
+  } finally {
+    for (const [key, value] of saved) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+}
+
 describe("Think Differently Deployment Asset — model routing", () => {
   it("1. Standard DA remains on Gemini Flash analysis role", () => {
-    const route = resolveModelForStage("deployment_assets");
-    assert.equal(route.role, "analysis");
-    assert.match(route.model, /gemini-2\.5-flash|google\//);
+    withoutRoutingEnv(() => {
+      const route = resolveModelForStage("deployment_assets");
+      assert.equal(route.role, "analysis");
+      assert.equal(route.model, "google/gemini-3.8-flash");
+    });
   });
 
   it("2–3. Think Differently DA uses the premium role for generate and retries", () => {
+    withoutRoutingEnv(() => {
     const route = resolveModelForStage(THINK_DIFFERENTLY_DEPLOYMENT_ASSETS_STAGE);
     assert.equal(route.stage, "deployment_assets_think_differently");
     assert.equal(route.role, "premiumStrategicOutput");
-    assert.equal(route.model, "google/gemini-2.5-flash");
+    assert.equal(route.model, "google/gemini-3.8-flash");
 
     const blueprint = resolveModelForStage("strategic_blueprint");
     assert.equal(route.role, blueprint.role);
@@ -272,12 +295,15 @@ describe("Think Differently Deployment Asset — model routing", () => {
       daWorkflow,
       /think_differently[\s\S]*athenaStage:\s*"deployment_assets"/,
     );
+    });
   });
 
   it("12. Strategic Assets / blueprint routing remains premium", () => {
-    const route = resolveModelForStage("strategic_blueprint");
-    assert.equal(route.role, "premiumStrategicOutput");
-    assert.equal(route.model, "google/gemini-2.5-flash");
+    withoutRoutingEnv(() => {
+      const route = resolveModelForStage("strategic_blueprint");
+      assert.equal(route.role, "premiumStrategicOutput");
+      assert.equal(route.model, "google/gemini-3.8-flash");
+    });
   });
 });
 

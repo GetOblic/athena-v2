@@ -5,11 +5,8 @@
 
 import {
   ATHENA_CONVERSATION_LIMITS,
-  ATHENA_CONVERSATION_MODEL,
   type AthenaConversationHistoryMessage,
 } from "@/services/athenaConversation/athenaConversationTypes";
-
-export const SOCIAL_PLANNER_CONVERSATION_MODEL = ATHENA_CONVERSATION_MODEL;
 
 export const SOCIAL_PLANNER_CONVERSATION_LIMITS = {
   maxUserMessageLength: ATHENA_CONVERSATION_LIMITS.maxUserMessageLength,

@@ -108,10 +108,19 @@ export function mapDeepScrapeJobRow(
   };
 }
 
-export function formatDeepScrapeErrorMessage(
+/** Tenant-facing generic failure. Matches prospects.deepScrape.genericError in English. */
+export const DEEP_SCRAPE_GENERIC_FAILURE_MESSAGE =
+  "Deep website scrape failed. Please try again later.";
+
+/**
+ * Safe code returned to tenants when the persisted code is unknown or was
+ * derived from a provider response. The raw code stays in the job row.
+ */
+export const TENANT_SAFE_DEEP_SCRAPE_ERROR_CODE = "DEEP_SCRAPE_FAILED";
+
+export function knownDeepScrapeErrorMessage(
   errorCode: string | null | undefined,
-  fallback?: string | null,
-): string {
+): string | null {
   switch (String(errorCode ?? "").toUpperCase()) {
     case "PRIVATE_IP_REJECTED":
       return "The website resolved to a protected network address and could not be crawled safely.";
@@ -142,11 +151,58 @@ export function formatDeepScrapeErrorMessage(
     case "DEEP_SCRAPE_STATE_TRANSITION_INVALID":
       return "Athena stopped this Deep Scrape because its background workflow lost a valid processing state. No further requests will be made until the scrape is restarted.";
     default:
-      return (
-        fallback?.trim() ||
-        "Deep website scrape failed. Please try again later."
-      );
+      return null;
   }
+}
+
+/**
+ * Diagnostic formatter. Unknown codes may keep the stored fallback so
+ * internal job records retain their existing message. Tenant responses
+ * must use formatTenantDeepScrapeError instead.
+ */
+export function formatDeepScrapeErrorMessage(
+  errorCode: string | null | undefined,
+  fallback?: string | null,
+): string {
+  return (
+    knownDeepScrapeErrorMessage(errorCode) ??
+    (fallback?.trim() || DEEP_SCRAPE_GENERIC_FAILURE_MESSAGE)
+  );
+}
+
+const STABLE_TENANT_ERROR_CODE = /^[A-Z][A-Z0-9_]{0,63}$/;
+
+function tenantSafeErrorCode(errorCode: string | null | undefined): string {
+  const code = String(errorCode ?? "").trim().toUpperCase();
+  if (!STABLE_TENANT_ERROR_CODE.test(code)) {
+    return TENANT_SAFE_DEEP_SCRAPE_ERROR_CODE;
+  }
+  if (
+    code.includes("OPENROUTER") ||
+    code.includes("ERRORMESSAGE") ||
+    code.includes("GEMINI") ||
+    code.includes("ACCT")
+  ) {
+    return TENANT_SAFE_DEEP_SCRAPE_ERROR_CODE;
+  }
+  return code;
+}
+
+export function formatTenantDeepScrapeError(
+  errorCode: string | null | undefined,
+  _fallback?: string | null,
+): { errorCode: string; errorMessage: string } {
+  const known = knownDeepScrapeErrorMessage(errorCode);
+  if (known) {
+    return {
+      errorCode: tenantSafeErrorCode(errorCode),
+      errorMessage: known,
+    };
+  }
+  return {
+    errorCode: tenantSafeErrorCode(errorCode),
+    errorMessage: DEEP_SCRAPE_GENERIC_FAILURE_MESSAGE,
+  };
 }
 
 export function formatDeepScrapeStatusLabel(job: {

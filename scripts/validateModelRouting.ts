@@ -14,8 +14,8 @@ import {
   resolveRoleForStage,
 } from "@/lib/llm/modelRouting";
 
-const DEFAULT_ANALYSIS_MODEL = "google/gemini-2.5-flash";
-const DEFAULT_PREMIUM_MODEL = "google/gemini-2.5-flash";
+const DEFAULT_ANALYSIS_MODEL = "google/gemini-3.8-flash";
+const DEFAULT_PREMIUM_MODEL = "google/gemini-3.8-flash";
 const RETIRED_PREMIUM_MODEL = "anthropic/claude-sonnet-4";
 
 const CORE_STAGES = [
@@ -60,6 +60,7 @@ const ROUTING_OVERRIDE_KEYS = [
   "OPENROUTER_STRATEGIC_BLUEPRINT_MODEL",
   "OPENROUTER_PREMIUM_MODEL",
   "OPENROUTER_MODEL",
+  "OPENROUTER_ANALYSIS_MODEL",
 ] as const;
 
 function withoutRoutingOverrides(run: () => void): void {
@@ -338,10 +339,16 @@ if (openrouterSource.includes("reasoning=")) {
   fail("OpenRouter wrapper missing reasoning in Athena LLM routing logs");
 }
 
-if (!modelRoutingSource.includes("google/gemini-2.5-flash")) {
-  fail("modelRouting.ts missing Gemini analysis default");
+if (!modelRoutingSource.includes(`const DEFAULT_ANALYSIS_MODEL = "${DEFAULT_ANALYSIS_MODEL}"`)) {
+  fail(`modelRouting.ts missing analysis default ${DEFAULT_ANALYSIS_MODEL}`);
 } else {
-  pass("modelRouting.ts defines Gemini analysis default");
+  pass(`modelRouting.ts defines analysis default ${DEFAULT_ANALYSIS_MODEL}`);
+}
+
+if (modelRoutingSource.includes("google/gemini-2.5-flash")) {
+  fail("modelRouting.ts still references discontinued google/gemini-2.5-flash");
+} else {
+  pass("modelRouting.ts does not reference discontinued Gemini 2.5 Flash");
 }
 
 if (

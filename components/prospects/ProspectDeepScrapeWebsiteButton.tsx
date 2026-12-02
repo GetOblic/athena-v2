@@ -12,6 +12,7 @@ import {
 } from "@/lib/tenantI18n/deepScrapeProgress";
 import { interpolateTenantMessage } from "@/lib/tenantI18n/interpolate";
 import { parseJsonResponse } from "@/lib/safeJsonResponse";
+import { visibleDeepScrapeError } from "@/lib/websiteLearning/deepScrapeTenantError";
 
 type DeepScrapeStatusPayload = {
   ok?: boolean;
@@ -28,7 +29,9 @@ type DeepScrapeStatusPayload = {
     pagesRendered?: number | null;
     phase?: string | null;
     completedAt?: string | null;
+    errorCode?: string | null;
     errorMessage?: string | null;
+    errorSuperseded?: boolean;
   } | null;
   lastDeepScrapeAt?: string | null;
   lastDeepScrapePages?: number | null;
@@ -138,7 +141,17 @@ export function ProspectDeepScrapeWebsiteButton(props: {
         completionSound.observe(payload.job.status);
       }
       if (payload.job?.status === "failed") {
-        setError(payload.job.errorMessage?.trim() || messages.genericError);
+        if (payload.job.errorSuperseded) {
+          setError(null);
+        } else {
+          setError(
+            visibleDeepScrapeError({
+              errorCode: payload.job.errorCode,
+              errorMessage: payload.job.errorMessage,
+              genericError: messages.genericError,
+            }),
+          );
+        }
       } else if (payload.job?.status === "completed") {
         setError(null);
         router.refresh();

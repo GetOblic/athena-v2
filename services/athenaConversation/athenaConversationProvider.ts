@@ -1,13 +1,13 @@
 /**
- * Contained OpenRouter Gemini invocation for scoped Athena conversations.
- * Uses google/gemini-2.5-flash explicitly with AbortController timeout.
+ * Contained OpenRouter invocation for scoped Athena conversations.
+ * Uses the configured analysis model, with an optional stage model, and an AbortController timeout.
  */
 
 import { createHash } from "node:crypto";
+import { resolveInteractiveConversationModel } from "@/lib/llm/modelRouting";
 import { mapOpenRouterHttpFailure } from "@/services/athenaConversation/athenaConversationOpenRouterErrors";
 import {
   ATHENA_CONVERSATION_LIMITS,
-  ATHENA_CONVERSATION_MODEL,
   AthenaConversationError,
 } from "@/services/athenaConversation/athenaConversationTypes";
 
@@ -19,12 +19,15 @@ export async function callGeminiViaOpenRouter(input: {
   messages: Array<{ role: "system" | "user" | "assistant"; content: string }>;
   requestId: string;
   organizationId: string;
-  /** Conversational scopes only — Estimate / Social Planner use Flash, not generation stages. */
+  /** Conversational scopes only. These use the analysis model, not generation stages. */
   scope: "identity" | "getting-started" | "estimate" | "social-planner";
   promptHash: string;
   contextHash: string;
   promptCharCount: number;
   contextCharCount: number;
+  /** Stage route model. Omitted calls use the configured analysis model. */
+  model?: string;
+  fetchImpl?: typeof fetch;
 }): Promise<string> {
   const apiKey = process.env.OPENROUTER_API_KEY;
   if (!apiKey) {
@@ -38,6 +41,8 @@ export async function callGeminiViaOpenRouter(input: {
 
   const siteUrl = process.env.OPENROUTER_SITE_URL || "http://localhost:3000";
   const appName = process.env.OPENROUTER_APP_NAME || "Athena";
+  const model = input.model?.trim() || resolveInteractiveConversationModel();
+  const fetchImpl = input.fetchImpl ?? fetch;
   const controller = new AbortController();
   const timeoutMs = ATHENA_CONVERSATION_LIMITS.openRouterTimeoutMs;
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
@@ -52,7 +57,7 @@ export async function callGeminiViaOpenRouter(input: {
           : "getting_started_conversation";
 
   try {
-    const response = await fetch(
+    const response = await fetchImpl(
       "https://openrouter.ai/api/v1/chat/completions",
       {
         method: "POST",
@@ -63,7 +68,7 @@ export async function callGeminiViaOpenRouter(input: {
           "X-Title": appName,
         },
         body: JSON.stringify({
-          model: ATHENA_CONVERSATION_MODEL,
+          model,
           messages: input.messages,
           temperature: 0.3,
           max_tokens: 4096,
@@ -81,7 +86,7 @@ export async function callGeminiViaOpenRouter(input: {
           requestId: input.requestId,
           organizationId: input.organizationId,
           scope: input.scope,
-          model: ATHENA_CONVERSATION_MODEL,
+          model,
           status: response.status,
           durationMs,
           promptHash: input.promptHash,
@@ -113,7 +118,7 @@ export async function callGeminiViaOpenRouter(input: {
         requestId: input.requestId,
         organizationId: input.organizationId,
         scope: input.scope,
-        model: ATHENA_CONVERSATION_MODEL,
+        model,
         status: 200,
         durationMs,
         promptHash: input.promptHash,
@@ -136,7 +141,7 @@ export async function callGeminiViaOpenRouter(input: {
           requestId: input.requestId,
           organizationId: input.organizationId,
           scope: input.scope,
-          model: ATHENA_CONVERSATION_MODEL,
+          model,
           status: "timeout",
           durationMs: Date.now() - startedAt,
           promptHash: input.promptHash,

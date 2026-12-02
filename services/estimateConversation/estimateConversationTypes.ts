@@ -12,9 +12,6 @@ import {
 } from "@/services/estimate/athenaEstimateTypes";
 import type { AthenaEstimateMessage } from "@/services/estimate/athenaEstimateTypes";
 
-/** Conversational model — same Flash tier as Identity/Prospect Ask Athena. */
-export const ESTIMATE_CONVERSATION_MODEL = "google/gemini-2.5-flash" as const;
-
 /**
  * Canonical shared history/user limits plus Estimate conversation context budgets.
  * History numbers match ATHENA_CONVERSATION_LIMITS (20 / 8k / 40k / 100k).

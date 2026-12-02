@@ -50,8 +50,8 @@ export type ResolvedModelRoute = {
   reasoningEffort: string;
 };
 
-const DEFAULT_ANALYSIS_MODEL = "google/gemini-2.5-flash";
-const DEFAULT_PREMIUM_MODEL = "google/gemini-2.5-flash";
+const DEFAULT_ANALYSIS_MODEL = "google/gemini-3.8-flash";
+const DEFAULT_PREMIUM_MODEL = "google/gemini-3.8-flash";
 
 /**
  * Evergreen Social Planner only. OpenRouter id verified against the public
@@ -74,6 +74,14 @@ export function openRouterModelAcceptsTemperature(model: string): boolean {
 /** Fallback for calls without an explicit Athena stage (legacy / unspecified). */
 export function resolveOpenRouterFallbackModel(): string {
   return process.env.OPENROUTER_MODEL?.trim() || DEFAULT_PREMIUM_MODEL;
+}
+
+/**
+ * Interactive conversations follow the analysis role.
+ * Resolved on the server at request time so env overrides stay ahead of the default.
+ */
+export function resolveInteractiveConversationModel(): string {
+  return getLLMModelRoles().analysis.model;
 }
 
 export function getLLMModelRoles(): Record<AthenaLLMRole, LLMModelRoleConfig> {

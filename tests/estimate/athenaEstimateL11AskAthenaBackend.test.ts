@@ -37,7 +37,6 @@ import {
 import {
   boundEstimateConversationHistory,
   ESTIMATE_CONVERSATION_LIMITS,
-  ESTIMATE_CONVERSATION_MODEL,
   EstimateConversationError,
 } from "../../services/estimateConversation/estimateConversationTypes";
 import {
@@ -1028,7 +1027,8 @@ describe("Athena Estimate L11 Ask Athena backend", () => {
     );
     assert.match(provider, /scope: "identity" \| "getting-started" \| "estimate"/);
     assert.match(provider, /estimate_conversation/);
-    assert.equal(ESTIMATE_CONVERSATION_MODEL, "google/gemini-2.5-flash");
+    assert.match(provider, /resolveInteractiveConversationModel/);
+    assert.doesNotMatch(provider, /gemini-2\.5-flash/);
   });
 
   it("34/35. atomic pair; provider failure persists neither row", async () => {
