@@ -1,23 +1,56 @@
 "use strict";
 (() => {
+  // prototype/monitor/chrome-companion/src/athenaOrigin.ts
+  var PRODUCTION_ATHENA_ORIGIN = "https://athena-v2.getoblic.com";
+  var LOCAL_HOSTS = /* @__PURE__ */ new Set(["localhost", "127.0.0.1"]);
+  var COMPANION_API_PREFIX = "/api/monitor/companion/";
+  function approvedAthenaOrigin(value) {
+    let url;
+    try {
+      url = new URL(value);
+    } catch {
+      return null;
+    }
+    if (url.username !== "" || url.password !== "") return null;
+    if (url.protocol === "https:" && url.hostname === "athena-v2.getoblic.com" && url.port === "") {
+      return PRODUCTION_ATHENA_ORIGIN;
+    }
+    if ((url.protocol === "http:" || url.protocol === "https:") && LOCAL_HOSTS.has(url.hostname)) {
+      return url.origin;
+    }
+    return null;
+  }
+  function acceptCompanionPairing(input) {
+    if (typeof input.token !== "string" || !input.token.startsWith("amc_")) return null;
+    if (typeof input.athenaOrigin !== "string") return null;
+    const sender = approvedAthenaOrigin(input.senderUrl);
+    const claimed = approvedAthenaOrigin(input.athenaOrigin);
+    if (!sender || !claimed || sender !== claimed) return null;
+    return { token: input.token, athenaOrigin: claimed };
+  }
+  function companionApiDestination(athenaOrigin, path) {
+    const origin = approvedAthenaOrigin(athenaOrigin);
+    if (!origin) return null;
+    if (!path.startsWith(COMPANION_API_PREFIX)) return null;
+    if (path.includes("\\") || path.includes("\n") || path.includes("\r") || path.includes("\0")) return null;
+    let destination;
+    try {
+      destination = new URL(path, origin);
+    } catch {
+      return null;
+    }
+    if (destination.origin !== origin) return null;
+    if (!destination.pathname.startsWith(COMPANION_API_PREFIX)) return null;
+    return destination.toString();
+  }
+
   // prototype/monitor/chrome-companion/src/background.ts
   var STORAGE_KEY = "athenaCompanionCredential";
   function chromeApi() {
     return globalThis.chrome;
   }
-  function athenaOrigin(value) {
-    try {
-      const url = new URL(value);
-      if (url.protocol !== "http:" && url.protocol !== "https:") return null;
-      if (url.hostname !== "localhost" && url.hostname !== "127.0.0.1") return null;
-      return url.origin;
-    } catch {
-      return null;
-    }
-  }
-  function senderIsAthena(sender) {
-    const raw = sender.tab?.url ?? sender.url ?? "";
-    return athenaOrigin(raw) != null;
+  function senderUrl(sender) {
+    return sender.tab?.url ?? sender.url ?? "";
   }
   async function readCredential() {
     const stored = await chromeApi().storage.local.get(STORAGE_KEY);
@@ -25,16 +58,18 @@
     if (!value || typeof value !== "object") return null;
     const record = value;
     if (typeof record.token !== "string" || typeof record.athenaOrigin !== "string") return null;
-    if (!athenaOrigin(record.athenaOrigin)) return null;
-    return { token: record.token, athenaOrigin: record.athenaOrigin };
+    const origin = approvedAthenaOrigin(record.athenaOrigin);
+    if (!origin) return null;
+    return { token: record.token, athenaOrigin: origin };
   }
   async function callAthena(message) {
     const credential = await readCredential();
     if (!credential) return { ok: false, error: { code: "CREDENTIAL_REQUIRED" } };
-    const path = typeof message.path === "string" && message.path.startsWith("/api/monitor/companion/") ? message.path : "";
-    if (!path) return { ok: false, error: { code: "INVALID_REQUEST" } };
+    const path = typeof message.path === "string" ? message.path : "";
+    const destination = companionApiDestination(credential.athenaOrigin, path);
+    if (!destination) return { ok: false, error: { code: "INVALID_REQUEST" } };
     const method = message.method === "POST" ? "POST" : "GET";
-    const response = await fetch(`${credential.athenaOrigin}${path}`, {
+    const response = await fetch(destination, {
       method,
       headers: {
         Authorization: `Bearer ${credential.token}`,
@@ -46,16 +81,16 @@
   }
   chromeApi().runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (message?.type === "pair") {
-      if (!senderIsAthena(sender)) {
+      const paired = acceptCompanionPairing({
+        senderUrl: senderUrl(sender),
+        token: message.token,
+        athenaOrigin: message.athenaOrigin
+      });
+      if (!paired) {
         sendResponse({ ok: false });
         return false;
       }
-      const origin = typeof message.athenaOrigin === "string" ? athenaOrigin(message.athenaOrigin) : null;
-      if (!origin || typeof message.token !== "string" || !message.token.startsWith("amc_")) {
-        sendResponse({ ok: false });
-        return false;
-      }
-      void chromeApi().storage.local.set({ [STORAGE_KEY]: { token: message.token, athenaOrigin: origin } }).then(() => {
+      void chromeApi().storage.local.set({ [STORAGE_KEY]: paired }).then(() => {
         sendResponse({ ok: true, connected: true });
       });
       return true;

@@ -11,10 +11,18 @@
     "service_worker": "background.js"
   },
   "permissions": ["activeTab", "storage", "scripting"],
-  "host_permissions": ["http://localhost/*", "http://127.0.0.1/*"],
+  "host_permissions": [
+    "http://localhost/*",
+    "http://127.0.0.1/*",
+    "https://athena-v2.getoblic.com/*"
+  ],
   "content_scripts": [
     {
-      "matches": ["http://localhost/*", "http://127.0.0.1/*"],
+      "matches": [
+        "http://localhost/*",
+        "http://127.0.0.1/*",
+        "https://athena-v2.getoblic.com/*"
+      ],
       "js": ["bridge.js"],
       "run_at": "document_start"
     }

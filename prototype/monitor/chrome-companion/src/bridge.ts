@@ -1,7 +1,9 @@
 /**
- * Runs only on the local Athena origin.
+ * Runs only on an approved Athena origin.
  * A retailer page cannot use this bridge to supply a credential.
  */
+
+import { bridgePairingTarget } from "./athenaOrigin";
 
 const SOURCE = "athena-monitor-companion";
 
@@ -16,26 +18,27 @@ function chromeApi(): ChromeBridge {
 }
 
 window.addEventListener("message", (event) => {
-  if (event.source !== window || event.origin !== window.location.origin) return;
+  const pageOrigin = bridgePairingTarget(window.location.href, event.origin, event.source === window);
+  if (!pageOrigin) return;
   const data = event.data as { source?: string; type?: string; token?: string; athenaOrigin?: string } | null;
   if (!data || data.source !== SOURCE) return;
   if (data.type === "pair" && typeof data.token === "string") {
     void chromeApi().runtime.sendMessage({
       type: "pair",
       token: data.token,
-      athenaOrigin: window.location.origin,
+      athenaOrigin: pageOrigin,
     }).then((response) => {
-      window.postMessage({ source: SOURCE, type: "paired", connected: response?.connected === true }, window.location.origin);
+      window.postMessage({ source: SOURCE, type: "paired", connected: response?.connected === true }, pageOrigin);
     });
   }
   if (data.type === "revoke") {
     void chromeApi().runtime.sendMessage({ type: "revoke-local" }).then(() => {
-      window.postMessage({ source: SOURCE, type: "status", connected: false }, window.location.origin);
+      window.postMessage({ source: SOURCE, type: "status", connected: false }, pageOrigin);
     });
   }
   if (data.type === "status") {
     void chromeApi().runtime.sendMessage({ type: "connection-status" }).then((response) => {
-      window.postMessage({ source: SOURCE, type: "status", connected: response?.connected === true }, window.location.origin);
+      window.postMessage({ source: SOURCE, type: "status", connected: response?.connected === true }, pageOrigin);
     });
   }
 });

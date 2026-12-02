@@ -1,7 +1,10 @@
 /**
  * Holds the companion credential and calls Athena.
  * The retailer page never receives the token. Organization id is not sent.
+ * Pairing and observation payloads go only to an approved Athena origin.
  */
+
+import { acceptCompanionPairing, approvedAthenaOrigin, companionApiDestination } from "./athenaOrigin";
 
 const STORAGE_KEY = "athenaCompanionCredential";
 
@@ -40,20 +43,8 @@ function chromeApi(): {
   return (globalThis as unknown as { chrome: ReturnType<typeof chromeApi> }).chrome;
 }
 
-function athenaOrigin(value: string): string | null {
-  try {
-    const url = new URL(value);
-    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
-    if (url.hostname !== "localhost" && url.hostname !== "127.0.0.1") return null;
-    return url.origin;
-  } catch {
-    return null;
-  }
-}
-
-function senderIsAthena(sender: MessageSender): boolean {
-  const raw = sender.tab?.url ?? sender.url ?? "";
-  return athenaOrigin(raw) != null;
+function senderUrl(sender: MessageSender): string {
+  return sender.tab?.url ?? sender.url ?? "";
 }
 
 async function readCredential(): Promise<StoredCredential | null> {
@@ -62,17 +53,19 @@ async function readCredential(): Promise<StoredCredential | null> {
   if (!value || typeof value !== "object") return null;
   const record = value as Partial<StoredCredential>;
   if (typeof record.token !== "string" || typeof record.athenaOrigin !== "string") return null;
-  if (!athenaOrigin(record.athenaOrigin)) return null;
-  return { token: record.token, athenaOrigin: record.athenaOrigin };
+  const origin = approvedAthenaOrigin(record.athenaOrigin);
+  if (!origin) return null;
+  return { token: record.token, athenaOrigin: origin };
 }
 
 async function callAthena(message: ChromeMessage): Promise<unknown> {
   const credential = await readCredential();
   if (!credential) return { ok: false, error: { code: "CREDENTIAL_REQUIRED" } };
-  const path = typeof message.path === "string" && message.path.startsWith("/api/monitor/companion/") ? message.path : "";
-  if (!path) return { ok: false, error: { code: "INVALID_REQUEST" } };
+  const path = typeof message.path === "string" ? message.path : "";
+  const destination = companionApiDestination(credential.athenaOrigin, path);
+  if (!destination) return { ok: false, error: { code: "INVALID_REQUEST" } };
   const method = message.method === "POST" ? "POST" : "GET";
-  const response = await fetch(`${credential.athenaOrigin}${path}`, {
+  const response = await fetch(destination, {
     method,
     headers: {
       Authorization: `Bearer ${credential.token}`,
@@ -85,16 +78,16 @@ async function callAthena(message: ChromeMessage): Promise<unknown> {
 
 chromeApi().runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type === "pair") {
-    if (!senderIsAthena(sender)) {
+    const paired = acceptCompanionPairing({
+      senderUrl: senderUrl(sender),
+      token: message.token,
+      athenaOrigin: message.athenaOrigin,
+    });
+    if (!paired) {
       sendResponse({ ok: false });
       return false;
     }
-    const origin = typeof message.athenaOrigin === "string" ? athenaOrigin(message.athenaOrigin) : null;
-    if (!origin || typeof message.token !== "string" || !message.token.startsWith("amc_")) {
-      sendResponse({ ok: false });
-      return false;
-    }
-    void chromeApi().storage.local.set({ [STORAGE_KEY]: { token: message.token, athenaOrigin: origin } }).then(() => {
+    void chromeApi().storage.local.set({ [STORAGE_KEY]: paired }).then(() => {
       sendResponse({ ok: true, connected: true });
     });
     return true;

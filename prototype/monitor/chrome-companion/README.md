@@ -49,7 +49,7 @@ node prototype/monitor/chrome-companion/build.mjs
 
 ## Athena collection
 
-A Full Athena account connects the companion from the Monitor workspace. Athena issues a companion credential and sends it to this extension only from a local Athena page. The credential is scoped to collection, expires, and can be revoked. The extension does not receive a Supabase service key or an Athena session cookie.
+A Full Athena account connects the companion from the Monitor workspace. Athena issues a companion credential and sends it to this extension only from https://athena-v2.getoblic.com, or from localhost or 127.0.0.1 during development. The credential is scoped to collection, expires, and can be revoked. The extension does not receive a Supabase service key or an Athena session cookie.
 
 1. Create a Monitor for Bonobo, Bréal, or Cache Cache.
 2. Open the retailer in Chrome and choose **Discover categories**.
