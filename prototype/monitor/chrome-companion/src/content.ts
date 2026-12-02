@@ -24,6 +24,7 @@ import {
   type InspectResult,
 } from "./model";
 import { readSfraPatternLabels } from "./patternLabels";
+import { confirmCompanionFinish } from "./finalization";
 import { detectSfraRetailer, supportedRetailerLabelList } from "./retailers";
 
 const MARKER = "__ATHENA_MONITOR_COMPANION__";
@@ -397,6 +398,18 @@ async function discoverCategories(): Promise<{ ok: true; categories: ReturnType<
   return { ok: true, categories };
 }
 
+async function finishAssigned(jobId: string, outcome: string, categories: unknown): Promise<string | null> {
+  const confirmation = await confirmCompanionFinish({
+    send: () =>
+      extensionRequest("/api/monitor/companion/finish", "POST", {
+        jobId,
+        outcome,
+        categories,
+      }),
+  });
+  return confirmation.error;
+}
+
 async function collectAssigned(): Promise<CompanionResult> {
   const page = inspectPage();
   if (!page.retailerId) return { ok: false, error: page.unavailableReason ?? "Extraction is unavailable on this page." };
@@ -464,21 +477,14 @@ async function collectAssigned(): Promise<CompanionResult> {
     },
   });
   } catch (error) {
-    await extensionRequest("/api/monitor/companion/finish", "POST", {
-      jobId: assignment.jobId,
-      outcome: "interrupted",
-      categories: [],
-    });
+    const finishError = await finishAssigned(assignment.jobId, "interrupted", []);
     return {
       ok: false,
-      error: error instanceof Error ? error.message : "Athena rejected the observation batch.",
+      error: finishError ?? (error instanceof Error ? error.message : "Athena rejected the observation batch."),
     };
   }
-  await extensionRequest("/api/monitor/companion/finish", "POST", {
-    jobId: assignment.jobId,
-    outcome: result.stop,
-    categories: result.categories,
-  });
+  const finishError = await finishAssigned(assignment.jobId, result.stop, result.categories);
+  if (finishError) return { ok: false, error: finishError };
   const now = new Date().toISOString();
   return {
     ok: true,

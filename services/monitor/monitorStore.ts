@@ -221,6 +221,11 @@ export interface MonitorStore {
     organizationId: string;
     jobId: string;
     claimExpiresAt: string;
+    /**
+     * Present only when collection is activated.
+     * A later batch must not move the execution deadline later.
+     */
+    executionDeadlineAt?: string | null;
     progress: MonitorProgress;
     sourceCoverage: MonitorSourceCoverage[];
   }): Promise<MonitorJob | null>;

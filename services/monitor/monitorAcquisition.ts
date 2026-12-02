@@ -12,7 +12,47 @@ export const BROWSER_COMPANION_ACTOR = "browser-companion";
 
 export const SFRA_COMPANION_PARSER_VERSION = "sfra-companion-1";
 
-export const BROWSER_COMPANION_HOLD_MS = 6 * 60 * 60 * 1000;
+/** How long a companion execution may wait before the browser sends its first batch. */
+export const BROWSER_COMPANION_WAITING_MS = 30 * 60 * 1000;
+
+/** Matches the companion's existing 20-minute collection bound. */
+export const BROWSER_COMPANION_COLLECTION_MS = 20 * 60 * 1000;
+
+/** Extra time after the collection bound so a reached finish can still commit. */
+export const BROWSER_COMPANION_FINALIZATION_GRACE_MS = 2 * 60 * 1000;
+
+export function browserCompanionWaitingDeadline(now: Date): string {
+  return new Date(now.getTime() + BROWSER_COMPANION_WAITING_MS).toISOString();
+}
+
+export function browserCompanionAbsoluteCap(createdAt: string): number {
+  return (
+    Date.parse(createdAt) +
+    BROWSER_COMPANION_WAITING_MS +
+    BROWSER_COMPANION_COLLECTION_MS +
+    BROWSER_COMPANION_FINALIZATION_GRACE_MS
+  );
+}
+
+/** One collection window from the first accepted batch, never later than the absolute cap. */
+export function browserCompanionCollectionDeadline(createdAt: string, now: Date): string {
+  const proposed = now.getTime() + BROWSER_COMPANION_COLLECTION_MS + BROWSER_COMPANION_FINALIZATION_GRACE_MS;
+  return new Date(Math.min(proposed, browserCompanionAbsoluteCap(createdAt))).toISOString();
+}
+
+export function boundedBrowserCompanionDeadline(createdAt: string, requestedDeadlineAt: string): string {
+  const requested = Date.parse(requestedDeadlineAt);
+  const cap = browserCompanionAbsoluteCap(createdAt);
+  const bounded = Math.min(Number.isFinite(requested) ? requested : cap, cap);
+  return new Date(bounded).toISOString();
+}
+
+/** A claim lease may be refreshed, but it cannot move past the execution deadline. */
+export function browserCompanionLease(now: Date, executionDeadlineAt: string | null): string {
+  const proposed = browserCompanionWaitingDeadline(now);
+  if (executionDeadlineAt && proposed > executionDeadlineAt) return executionDeadlineAt;
+  return proposed;
+}
 
 export function acquisitionModeForSource(sourceId: string): MonitorAcquisitionMode | null {
   return getMonitorSource(sourceId)?.acquisitionMode ?? null;

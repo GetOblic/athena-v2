@@ -5,9 +5,7 @@
  * This adapter is not executed by the Gate 3B tests.
  */
 
-import { randomUUID } from "node:crypto";
-
-import { BROWSER_COMPANION_ACTOR } from "@/services/monitor/monitorAcquisition";
+import { BROWSER_COMPANION_ACTOR, boundedBrowserCompanionDeadline } from "@/services/monitor/monitorAcquisition";
 import type {
   CompanionCategorySuggestion,
   CompanionCredentialRecord,
@@ -232,6 +230,15 @@ export async function createSupabaseMonitorStore(client?: SupabaseLike): Promise
           progress: job.progress,
           source_coverage: job.sourceCoverage,
           execution_cursor: job.executionCursor,
+          claimed_by: job.claimedBy,
+          claim_token: job.claimToken,
+          claimed_at: job.claimedAt,
+          claim_expires_at: job.claimExpiresAt,
+          heartbeat_at: job.heartbeatAt,
+          execution_deadline_at: job.executionDeadlineAt,
+          batch_deadline_at: job.batchDeadlineAt,
+          request_timeout_ms: job.requestTimeoutMs,
+          started_at: job.startedAt,
           attempt_count: job.attemptCount,
           created_at: job.createdAt,
           updated_at: job.updatedAt,
@@ -843,14 +850,29 @@ export async function createSupabaseMonitorStore(client?: SupabaseLike): Promise
       if (job.progress.acquisitionMode !== "BROWSER_COMPANION") return null;
       if (job.status !== "processing" && job.status !== "queued") return null;
       const stamp = new Date().toISOString();
+      const activating = job.progress.companionPhase !== "collecting";
+      const executionDeadlineAt =
+        activating && input.executionDeadlineAt
+          ? boundedBrowserCompanionDeadline(job.createdAt, input.executionDeadlineAt)
+          : job.executionDeadlineAt;
+      const claimExpiresAt =
+        executionDeadlineAt && input.claimExpiresAt > executionDeadlineAt
+          ? executionDeadlineAt
+          : input.claimExpiresAt;
       const updated = await supabase
         .from("athena_monitor_jobs")
         .update({
           status: "processing",
           claimed_by: BROWSER_COMPANION_ACTOR,
-          claim_expires_at: input.claimExpiresAt,
+          claim_expires_at: claimExpiresAt,
           heartbeat_at: stamp,
           started_at: job.startedAt ?? stamp,
+          ...(activating && input.executionDeadlineAt && executionDeadlineAt
+            ? {
+                execution_deadline_at: executionDeadlineAt,
+                batch_deadline_at: executionDeadlineAt,
+              }
+            : {}),
           progress: input.progress,
           source_coverage: input.sourceCoverage,
           updated_at: stamp,
@@ -873,13 +895,16 @@ export async function createSupabaseMonitorStore(client?: SupabaseLike): Promise
       if (job.progress.acquisitionMode !== "BROWSER_COMPANION") return null;
       if (job.status !== "processing" && job.status !== "queued") return job;
       const stamp = new Date().toISOString();
+      const lease =
+        job.executionDeadlineAt && claimExpiresAt > job.executionDeadlineAt
+          ? job.executionDeadlineAt
+          : claimExpiresAt;
       const updated = await supabase
         .from("athena_monitor_jobs")
         .update({
           status: "processing",
           claimed_by: BROWSER_COMPANION_ACTOR,
-          claim_token: randomUUID(),
-          claim_expires_at: claimExpiresAt,
+          claim_expires_at: lease,
           heartbeat_at: stamp,
           updated_at: stamp,
         })

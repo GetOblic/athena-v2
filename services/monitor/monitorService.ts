@@ -17,7 +17,8 @@ import {
 import { type MonitorComparison } from "@/services/monitor/monitorComparison";
 import {
   BROWSER_COMPANION_ACTOR,
-  BROWSER_COMPANION_HOLD_MS,
+  browserCompanionLease,
+  browserCompanionWaitingDeadline,
   buildBrowserCompanionCoverage,
   configurationAcquisitionMode,
   isBrowserCompanionJob,
@@ -436,7 +437,7 @@ export function createMonitorService(deps: {
         }
       }
       const stamp = now().toISOString();
-      const hold = new Date(now().getTime() + BROWSER_COMPANION_HOLD_MS).toISOString();
+      const hold = browserCompanionWaitingDeadline(now());
       const snapshot = structuredClone(monitor.configuration);
       return store.insertJob({
         id: randomUUID(),
@@ -629,7 +630,7 @@ export function createMonitorService(deps: {
       if (isBrowserCompanionJob(job)) {
         await store.restoreBrowserCompanionHold(
           job.id,
-          new Date(now().getTime() + BROWSER_COMPANION_HOLD_MS).toISOString(),
+          browserCompanionLease(now(), job.executionDeadlineAt),
         );
         return null;
       }

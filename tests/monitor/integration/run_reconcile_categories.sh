@@ -48,6 +48,8 @@ echo "Applying disposable prerequisites and Monitor migrations."
 psql_q -f "$ROOT/tests/monitor/integration/00_prerequisites.sql"
 psql_q -f "$ROOT/supabase/migrations/20261124000001_create_athena_monitors.sql"
 psql_q -f "$ROOT/supabase/migrations/20261126000001_reconcile_athena_monitor_source_categories.sql"
+psql_q -f "$ROOT/supabase/migrations/20261201180000_browser_companion.sql"
+psql_q -f "$ROOT/supabase/migrations/20261202150000_recover_browser_companion_jobs.sql"
 psql_q -f "$ROOT/tests/monitor/integration/reconcile_categories.sql"
 
 echo "Running deterministic concurrent publication sessions."
@@ -199,6 +201,108 @@ psql_q -c "insert into public.monitor_integration_gate (step) values ('unrelated
 wait "$UNRELATED"
 
 echo "PostgreSQL category publication integration passed."
+
+echo "Running companion lifecycle contract."
+psql_q -f "$ROOT/tests/monitor/integration/companion_lifecycle.sql"
+
+ORG_ID="9b200000-0000-4000-8000-000000000001"
+USER_ID="9b200000-0000-4000-8000-000000000002"
+LOCK_MONITOR="9b200000-0000-4000-8000-000000000031"
+LOCK_JOB="9b200000-0000-4000-8000-000000000032"
+psql_q <<SQL
+delete from public.athena_monitor_observations where job_id = '$LOCK_JOB';
+delete from public.athena_monitor_jobs where id = '$LOCK_JOB';
+delete from public.athena_monitors where id = '$LOCK_MONITOR';
+insert into public.athena_monitors (
+  id, organization_id, name, configuration_version, configuration, created_by
+) values (
+  '$LOCK_MONITOR',
+  '$ORG_ID',
+  'Lifecycle lock',
+  1,
+  jsonb_build_object(
+    'version', '1',
+    'name', 'Lifecycle lock',
+    'objective', 'Find families with several distinct colors.',
+    'sources', jsonb_build_array(jsonb_build_object(
+      'sourceId', 'bonobo',
+      'websiteUrl', 'https://www.bonoboplanet.com/',
+      'selection', jsonb_build_object(
+        'mode', 'categories',
+        'categoryUrls', jsonb_build_array('https://www.bonoboplanet.com/robes-femme-sc_010800')
+      )
+    )),
+    'criterion', jsonb_build_object('id', 'distinctColorPatternCount', 'operator', 'gte', 'minimum', 4)
+  ),
+  '$USER_ID'
+);
+insert into public.athena_monitor_jobs (
+  id, organization_id, monitor_id, status, configuration_version, configuration_snapshot,
+  claimed_by, claim_token, claimed_at, claim_expires_at, execution_deadline_at, batch_deadline_at,
+  progress, source_coverage, execution_cursor, started_at
+) values (
+  '$LOCK_JOB',
+  '$ORG_ID',
+  '$LOCK_MONITOR',
+  'processing',
+  1,
+  (select configuration from public.athena_monitors where id = '$LOCK_MONITOR'),
+  'browser-companion',
+  '9b200000-0000-4000-8000-000000000033',
+  now() - interval '30 minutes',
+  now() - interval '1 minute',
+  now() - interval '1 minute',
+  now() - interval '1 minute',
+  '{"version":1,"familiesDiscovered":1,"familiesAnalyzed":1,"familiesPersisted":1,"acquisitionMode":"BROWSER_COMPANION","companionPhase":"collecting","coverageClass":null}'::jsonb,
+  '[{"sourceId":"bonobo","status":"extracting","discoveryStatus":null,"discoveryCoverageId":null}]'::jsonb,
+  '{"version":1,"sources":[]}'::jsonb,
+  now() - interval '20 minutes'
+);
+SQL
+
+psql_q <<SQL &
+set statement_timeout = '20s';
+begin;
+select id from public.athena_monitor_jobs where id = '$LOCK_JOB' for update;
+do \$\$
+begin
+  -- companion_locked
+  if current_setting('server_version_num')::int >= 150000 then
+    perform set_config('stats_fetch_consistency', 'none', true);
+  end if;
+  loop
+    if current_setting('server_version_num')::int >= 150000 then
+      perform pg_stat_clear_snapshot();
+    end if;
+    exit when exists (select 1 from public.monitor_integration_gate where step = 'companion_recover_returned');
+    perform pg_sleep(0.05);
+  end loop;
+  if (select status from public.athena_monitor_jobs where id = '$LOCK_JOB') <> 'processing' then
+    raise exception 'recovery changed a companion job locked by finalization';
+  end if;
+end
+\$\$;
+commit;
+SQL
+LOCK_SESSION=$!
+
+i=0
+while [ "$i" -lt 200 ]; do
+  if psql_q -tA -c "select position('companion_locked' in query) from pg_stat_activity where pid <> pg_backend_pid() and state = 'active' and position('companion_locked' in query) > 0" | grep -q '[1-9]'; then
+    break
+  fi
+  i=$((i + 1))
+  sleep 0.05
+done
+psql_q -tA -c "select position('companion_locked' in query) from pg_stat_activity where pid <> pg_backend_pid() and state = 'active' and position('companion_locked' in query) > 0" | grep -q '[1-9]'
+psql_q -c "select public.recover_athena_monitor_jobs();"
+psql_q -c "insert into public.monitor_integration_gate (step) values ('companion_recover_returned');"
+wait "$LOCK_SESSION"
+psql_q -c "select public.recover_athena_monitor_jobs();"
+psql_q -tA -c "select status || '|' || coalesce(progress->>'coverageClass','') || '|' || coalesce(error_code,'') from public.athena_monitor_jobs where id = '$LOCK_JOB'" | grep -qx 'partial|partial_sample|COLLECTION_INTERRUPTED'
+psql_q -tA -c "select coalesce(last_successful_job_id::text, 'none') from public.athena_monitors where id = '$LOCK_MONITOR'" | grep -qx none
+
+echo "Companion lifecycle contract passed."
 
 if [ -n "${MONITOR_INTEGRATION_POSTGREST_URL:-}" ]; then
   node --import tsx "$ROOT/tests/monitor/integration/postgrest_store_check.ts"

@@ -2,17 +2,32 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { runAssignedCollection } from "../../prototype/monitor/chrome-companion/src/assignedCollection";
+import { confirmCompanionFinish } from "../../prototype/monitor/chrome-companion/src/finalization";
 import type { FamilyObservation } from "../../prototype/monitor/chrome-companion/src/model";
 import {
   classifyAssignedStop,
   discoverSupportedCategoryLinks,
   listingContinuation,
 } from "../../prototype/monitor/chrome-companion/src/collectionPlan";
+import {
+  BROWSER_COMPANION_COLLECTION_MS,
+  BROWSER_COMPANION_FINALIZATION_GRACE_MS,
+  BROWSER_COMPANION_WAITING_MS,
+} from "../../services/monitor/monitorAcquisition";
 import { resolveColorIdentity } from "../../services/monitor/monitorColorIdentity";
 import { MonitorOperationError } from "../../services/monitor/monitorErrors";
 import { compareMonitorExecutions } from "../../services/monitor/monitorComparison";
+import { ATHENA_MONITOR_WORKER_DEFAULTS } from "../../services/monitor/monitorRuntime";
 import { getMonitorSource } from "../../services/monitor/monitorSources";
-import { createClock, createFoundation, ORG_A, ORG_B, toscaneConfiguration, USER_A } from "./helpers";
+import {
+  completedCoverage,
+  createClock,
+  createFoundation,
+  ORG_A,
+  ORG_B,
+  toscaneConfiguration,
+  USER_A,
+} from "./helpers";
 
 const CATEGORY = "https://www.bonoboplanet.com/robes-femme-sc_010800";
 
@@ -544,5 +559,351 @@ describe("browser companion integration", () => {
     assert.equal(result.stop, "access_denied");
     assert.equal(result.completeCategoryCoverage, false);
     assert.equal(result.families.length, 0);
+  });
+
+  it("persists the companion claim and does not let later batches move the deadline later", async () => {
+    const clock = createClock();
+    const { service, store } = createFoundation({ plans: { [ORG_A]: "full" }, clock });
+    const monitor = await service.createMonitor({
+      organizationId: ORG_A,
+      userId: USER_A,
+      configuration: bonoboConfiguration(),
+    });
+    const job = await service.enqueueBrowserCompanionJob({ organizationId: ORG_A, monitorId: monitor.id });
+    const waitingDeadline = new Date(Date.parse(job.createdAt) + BROWSER_COMPANION_WAITING_MS).toISOString();
+    assert.match(job.claimToken ?? "", /^[0-9a-f-]{36}$/i);
+    assert.equal(job.claimedBy, "browser-companion");
+    assert.equal(job.claimedAt, job.createdAt);
+    assert.equal(job.startedAt, job.createdAt);
+    assert.equal(job.executionDeadlineAt, waitingDeadline);
+    assert.equal(job.batchDeadlineAt, waitingDeadline);
+    assert.equal(job.claimExpiresAt, waitingDeadline);
+    assert.equal((await store.getJob(ORG_A, job.id))?.claimToken, job.claimToken);
+
+    const issued = await service.issueMonitorCompanionCredential({ organizationId: ORG_A, userId: USER_A });
+    await service.ingestMonitorCompanionBatch({
+      token: issued.token,
+      jobId: job.id,
+      batchId: "batch-claim-01",
+      observations: [observation()],
+    });
+    const collecting = await store.getJob(ORG_A, job.id);
+    const collectionDeadline = new Date(
+      Date.parse(job.createdAt) + BROWSER_COMPANION_COLLECTION_MS + BROWSER_COMPANION_FINALIZATION_GRACE_MS,
+    ).toISOString();
+    assert.equal(collecting?.claimToken, job.claimToken);
+    assert.equal(collecting?.progress.companionPhase, "collecting");
+    assert.equal(collecting?.executionDeadlineAt, collectionDeadline);
+    assert.equal(collecting?.batchDeadlineAt, collectionDeadline);
+    assert.ok(Date.parse(collectionDeadline) < Date.parse(waitingDeadline));
+
+    await service.ingestMonitorCompanionBatch({
+      token: issued.token,
+      jobId: job.id,
+      batchId: "batch-claim-02",
+      observations: [
+        observation({
+          familyId: "3612528222201",
+          productUrl: "https://www.bonoboplanet.com/robe-longue-36125282222011111.html",
+        }),
+      ],
+    });
+    const again = await store.getJob(ORG_A, job.id);
+    assert.equal(again?.executionDeadlineAt, collectionDeadline);
+    assert.equal(again?.claimToken, job.claimToken);
+    assert.equal(again?.progress.familiesPersisted, 2);
+  });
+
+  it("finalizes completed coverage, ignores a duplicate finish, and rejects a later batch", async () => {
+    const clock = createClock();
+    const { service, store } = createFoundation({ plans: { [ORG_A]: "full" }, clock });
+    const monitor = await service.createMonitor({
+      organizationId: ORG_A,
+      userId: USER_A,
+      configuration: bonoboConfiguration(),
+    });
+    const job = await service.enqueueBrowserCompanionJob({ organizationId: ORG_A, monitorId: monitor.id });
+    const issued = await service.issueMonitorCompanionCredential({ organizationId: ORG_A, userId: USER_A });
+    await service.ingestMonitorCompanionBatch({
+      token: issued.token,
+      jobId: job.id,
+      batchId: "batch-final-01",
+      observations: [observation()],
+    });
+    const completed = await service.finishMonitorCompanionCollection({
+      token: issued.token,
+      jobId: job.id,
+      report: {
+        outcome: "completed_category",
+        categories: [{ categoryUrl: CATEGORY, pagesRead: 2, naturalEnd: true, safetyBoundHit: false, accessDenied: false }],
+      },
+    });
+    assert.equal(completed.status, "completed");
+    assert.equal(completed.progress.coverageClass, "completed_category");
+    const saved = await store.getMonitor(ORG_A, monitor.id);
+    assert.equal(saved?.lastSuccessfulJobId, job.id);
+    const repeated = await service.finishMonitorCompanionCollection({
+      token: issued.token,
+      jobId: job.id,
+      report: {
+        outcome: "completed_category",
+        categories: [{ categoryUrl: CATEGORY, pagesRead: 2, naturalEnd: true, safetyBoundHit: false, accessDenied: false }],
+      },
+    });
+    assert.equal(repeated.status, "completed");
+    assert.equal(repeated.id, completed.id);
+    assert.equal((await store.getMonitor(ORG_A, monitor.id))?.lastSuccessfulAt, saved?.lastSuccessfulAt);
+    const before = await store.listObservations(ORG_A, job.id);
+    await assert.rejects(
+      () =>
+        service.ingestMonitorCompanionBatch({
+          token: issued.token,
+          jobId: job.id,
+          batchId: "batch-final-02",
+          observations: [
+            observation({
+              familyId: "3612528222201",
+              productUrl: "https://www.bonoboplanet.com/robe-longue-36125282222011111.html",
+            }),
+          ],
+        }),
+      (error: unknown) => error instanceof MonitorOperationError && error.code === "NOT_CANCELLABLE",
+    );
+    const after = await store.listObservations(ORG_A, job.id);
+    assert.equal(after.length, before.length);
+    assert.equal(after[0]?.createdAt, before[0]?.createdAt);
+    assert.equal(after[0]?.observedAt, before[0]?.observedAt);
+  });
+
+  it("expires a companion that never started and one that stopped without finish", async () => {
+    const clock = createClock();
+    const { service, store } = createFoundation({ plans: { [ORG_A]: "full" }, clock });
+    const waitingMonitor = await service.createMonitor({
+      organizationId: ORG_A,
+      userId: USER_A,
+      configuration: { ...bonoboConfiguration(), name: "Waiting Bonobo" },
+    });
+    const waiting = await service.enqueueBrowserCompanionJob({
+      organizationId: ORG_A,
+      monitorId: waitingMonitor.id,
+    });
+    const activeMonitor = await service.createMonitor({
+      organizationId: ORG_A,
+      userId: USER_A,
+      configuration: { ...bonoboConfiguration(), name: "Active Bonobo" },
+    });
+    const active = await service.enqueueBrowserCompanionJob({
+      organizationId: ORG_A,
+      monitorId: activeMonitor.id,
+    });
+    const issued = await service.issueMonitorCompanionCredential({ organizationId: ORG_A, userId: USER_A });
+    await service.ingestMonitorCompanionBatch({
+      token: issued.token,
+      jobId: active.id,
+      batchId: "batch-expire-01",
+      observations: [observation()],
+    });
+    const kept = (await store.listObservations(ORG_A, active.id))[0];
+    clock.advance(BROWSER_COMPANION_WAITING_MS + 1000);
+    const recovered = await service.recoverMonitorJobs();
+    assert.ok(recovered.recovered >= 2);
+
+    const waitingJob = await store.getJob(ORG_A, waiting.id);
+    assert.equal(waitingJob?.status, "partial");
+    assert.equal(waitingJob?.progress.coverageClass, "partial_sample");
+    assert.equal(waitingJob?.errorCode, "COLLECTION_INTERRUPTED");
+    assert.equal((await store.listObservations(ORG_A, waiting.id)).length, 0);
+    assert.equal((await store.getMonitor(ORG_A, waitingMonitor.id))?.lastSuccessfulJobId, null);
+    assert.ok(waitingJob?.sourceCoverage.every((source) => source.discoveryStatus !== "completed"));
+
+    const activeJob = await store.getJob(ORG_A, active.id);
+    const observations = await store.listObservations(ORG_A, active.id);
+    assert.equal(activeJob?.status, "partial");
+    assert.equal(activeJob?.progress.coverageClass, "partial_sample");
+    assert.notEqual(activeJob?.progress.coverageClass, "completed_category");
+    assert.equal(activeJob?.errorCode, "COLLECTION_INTERRUPTED");
+    assert.equal(observations.length, 1);
+    assert.equal(observations[0]?.createdAt, kept?.createdAt);
+    assert.equal(observations[0]?.observedAt, kept?.observedAt);
+    assert.equal(observations[0]?.provenance?.channel, "browser_companion");
+    assert.equal((await store.getMonitor(ORG_A, activeMonitor.id))?.lastSuccessfulJobId, null);
+    assert.ok(activeJob?.sourceCoverage.every((source) => source.discoveryStatus === "partial"));
+  });
+
+  it("keeps a partial companion from replacing a completed baseline when recovery and finish overlap", async () => {
+    const clock = createClock();
+    const { service, store } = createFoundation({ plans: { [ORG_A]: "full" }, clock });
+    const monitor = await service.createMonitor({
+      organizationId: ORG_A,
+      userId: USER_A,
+      configuration: bonoboConfiguration(),
+    });
+    const issued = await service.issueMonitorCompanionCredential({ organizationId: ORG_A, userId: USER_A });
+    const first = await service.enqueueBrowserCompanionJob({ organizationId: ORG_A, monitorId: monitor.id });
+    await service.ingestMonitorCompanionBatch({
+      token: issued.token,
+      jobId: first.id,
+      batchId: "batch-base-01",
+      observations: [observation()],
+    });
+    const completed = await service.finishMonitorCompanionCollection({
+      token: issued.token,
+      jobId: first.id,
+      report: {
+        outcome: "completed_category",
+        categories: [{ categoryUrl: CATEGORY, pagesRead: 1, naturalEnd: true, safetyBoundHit: false, accessDenied: false }],
+      },
+    });
+    const baselineAt = (await store.getMonitor(ORG_A, monitor.id))?.lastSuccessfulAt;
+    const second = await service.enqueueBrowserCompanionJob({ organizationId: ORG_A, monitorId: monitor.id });
+    await service.ingestMonitorCompanionBatch({
+      token: issued.token,
+      jobId: second.id,
+      batchId: "batch-base-02",
+      observations: [observation()],
+    });
+    const originalFinalize = store.finalize.bind(store);
+    store.finalize = async (input) => {
+      clock.advance(BROWSER_COMPANION_COLLECTION_MS + BROWSER_COMPANION_FINALIZATION_GRACE_MS + 1000);
+      await store.recoverExpired();
+      return originalFinalize(input);
+    };
+    await assert.rejects(
+      () =>
+        service.finishMonitorCompanionCollection({
+          token: issued.token,
+          jobId: second.id,
+          report: {
+            outcome: "completed_category",
+            categories: [{ categoryUrl: CATEGORY, pagesRead: 1, naturalEnd: true, safetyBoundHit: false, accessDenied: false }],
+          },
+        }),
+      (error: unknown) => error instanceof MonitorOperationError && error.code === "STALE_CLAIM",
+    );
+    const raced = await store.getJob(ORG_A, second.id);
+    assert.equal(raced?.status, "partial");
+    assert.equal(raced?.progress.coverageClass, "partial_sample");
+    assert.equal((await store.listObservations(ORG_A, second.id)).length, 1);
+    assert.equal((await store.getMonitor(ORG_A, monitor.id))?.lastSuccessfulJobId, completed.id);
+    assert.equal((await store.getMonitor(ORG_A, monitor.id))?.lastSuccessfulAt, baselineAt);
+
+    store.finalize = originalFinalize;
+    const thirdMonitor = await service.createMonitor({
+      organizationId: ORG_A,
+      userId: USER_A,
+      configuration: { ...bonoboConfiguration(), name: "Finish then recover" },
+    });
+    const third = await service.enqueueBrowserCompanionJob({
+      organizationId: ORG_A,
+      monitorId: thirdMonitor.id,
+    });
+    await service.ingestMonitorCompanionBatch({
+      token: issued.token,
+      jobId: third.id,
+      batchId: "batch-base-03",
+      observations: [observation()],
+    });
+    store.finalize = async (input) => {
+      const result = await originalFinalize(input);
+      clock.advance(BROWSER_COMPANION_WAITING_MS + BROWSER_COMPANION_COLLECTION_MS + 1000);
+      await store.recoverExpired();
+      return result;
+    };
+    const finished = await service.finishMonitorCompanionCollection({
+      token: issued.token,
+      jobId: third.id,
+      report: {
+        outcome: "completed_category",
+        categories: [{ categoryUrl: CATEGORY, pagesRead: 1, naturalEnd: true, safetyBoundHit: false, accessDenied: false }],
+      },
+    });
+    assert.equal(finished.status, "completed");
+    assert.equal((await store.getJob(ORG_A, third.id))?.status, "completed");
+    assert.equal((await store.getMonitor(ORG_A, thirdMonitor.id))?.lastSuccessfulJobId, third.id);
+    assert.equal((await store.getMonitor(ORG_A, monitor.id))?.lastSuccessfulJobId, completed.id);
+  });
+
+  it("leaves an existing Toscane execution failed at its deadline and keeps its baseline", async () => {
+    const clock = createClock();
+    const { service, store } = createFoundation({ plans: { [ORG_A]: "full" }, clock });
+    const toscane = await service.createMonitor({
+      organizationId: ORG_A,
+      userId: USER_A,
+      configuration: toscaneConfiguration(),
+    });
+    await service.enqueueMonitorJob({ organizationId: ORG_A, monitorId: toscane.id });
+    const claimed = await service.claimNextMonitorJob();
+    assert.equal(claimed?.disposition, "claimed");
+    const baseline = await service.finalizeMonitorJob({
+      jobId: claimed!.job.id,
+      claimToken: claimed!.job.claimToken!,
+      status: "completed",
+      sourceCoverage: completedCoverage(claimed!.job),
+    });
+    const baselineAt = (await store.getMonitor(ORG_A, toscane.id))?.lastSuccessfulAt;
+    await service.enqueueMonitorJob({ organizationId: ORG_A, monitorId: toscane.id });
+    const processing = await service.claimNextMonitorJob();
+    assert.equal(processing?.disposition, "claimed");
+    const browserMonitor = await service.createMonitor({
+      organizationId: ORG_A,
+      userId: USER_A,
+      configuration: bonoboConfiguration(),
+    });
+    const browserJob = await service.enqueueBrowserCompanionJob({
+      organizationId: ORG_A,
+      monitorId: browserMonitor.id,
+    });
+    clock.advance(ATHENA_MONITOR_WORKER_DEFAULTS.executionDeadlineSeconds * 1000 + 1000);
+    await service.recoverMonitorJobs();
+    const expiredServer = await store.getJob(ORG_A, processing!.job.id);
+    const expiredBrowser = await store.getJob(ORG_A, browserJob.id);
+    assert.equal(expiredServer?.status, "failed");
+    assert.equal(expiredServer?.errorCode, "EXECUTION_DEADLINE");
+    assert.equal((await store.getJob(ORG_A, baseline.id))?.status, "completed");
+    assert.equal((await store.getMonitor(ORG_A, toscane.id))?.lastSuccessfulJobId, baseline.id);
+    assert.equal((await store.getMonitor(ORG_A, toscane.id))?.lastSuccessfulAt, baselineAt);
+    assert.equal(expiredBrowser?.status, "partial");
+    assert.equal(expiredBrowser?.progress.coverageClass, "partial_sample");
+    assert.equal((await store.getMonitor(ORG_A, browserMonitor.id))?.lastSuccessfulJobId, null);
+  });
+
+  it("retries a transient finish failure and stops on a permanent validation failure", async () => {
+    const sleep = async () => undefined;
+    let transientAttempts = 0;
+    const transient = await confirmCompanionFinish({
+      sleep,
+      send: async () => {
+        transientAttempts += 1;
+        if (transientAttempts < 3) throw new Error("network");
+        return { ok: true, job: { id: "job", status: "completed" } };
+      },
+    });
+    assert.equal(transient.confirmed, true);
+    assert.equal(transient.attempts, 3);
+    assert.equal(transient.error, null);
+
+    let permanentAttempts = 0;
+    const permanent = await confirmCompanionFinish({
+      sleep,
+      send: async () => {
+        permanentAttempts += 1;
+        return { ok: false, error: { code: "STALE_CLAIM", message: "Claim missing." } };
+      },
+    });
+    assert.equal(permanent.confirmed, false);
+    assert.equal(permanentAttempts, 1);
+    assert.match(permanent.error ?? "", /Open Monitor and check this execution/);
+
+    let serverAttempts = 0;
+    const server = await confirmCompanionFinish({
+      sleep,
+      send: async () => {
+        serverAttempts += 1;
+        return { ok: false, error: { code: "REQUEST_FAILED" } };
+      },
+    });
+    assert.equal(server.confirmed, false);
+    assert.equal(serverAttempts, 3);
+    assert.match(server.error ?? "", /could not confirm the end of this collection/i);
   });
 });

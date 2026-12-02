@@ -8,7 +8,8 @@ import { randomUUID } from "node:crypto";
 
 import {
   BROWSER_COMPANION_ACTOR,
-  BROWSER_COMPANION_HOLD_MS,
+  browserCompanionCollectionDeadline,
+  browserCompanionLease,
   buildBrowserCompanionCoverage,
   isBrowserCompanionJob,
   SFRA_COMPANION_PARSER_VERSION,
@@ -118,10 +119,8 @@ function assertProductBinding(sourceId: string, productUrl: string, familyId: st
   }
 }
 
-function holdUntil(now: Date, job: MonitorJob): string {
-  const proposed = new Date(now.getTime() + BROWSER_COMPANION_HOLD_MS).toISOString();
-  if (job.executionDeadlineAt && proposed > job.executionDeadlineAt) return job.executionDeadlineAt;
-  return proposed;
+function activatingCollection(job: MonitorJob): boolean {
+  return job.progress.companionPhase !== "collecting";
 }
 
 async function ownedBrowserJob(
@@ -341,10 +340,15 @@ export async function ingestCompanionBatch(input: {
     discoveryCoverageId: null,
   }));
   const nextBatches = [...knownBatches, input.batchId].slice(-30);
+  const activating = activatingCollection(job);
+  const executionDeadlineAt = activating
+    ? browserCompanionCollectionDeadline(job.createdAt, input.now)
+    : null;
   await input.store.recordBrowserCompanionProgress({
     organizationId: credential.organizationId,
     jobId: job.id,
-    claimExpiresAt: holdUntil(input.now, job),
+    claimExpiresAt: browserCompanionLease(input.now, executionDeadlineAt ?? job.executionDeadlineAt),
+    executionDeadlineAt,
     progress: progressFrom(job, {
       companionPhase: "collecting",
       phase: "extract",
@@ -415,6 +419,7 @@ export async function finishCompanionCollection(input: {
   report: CompanionFinishReport;
 }): Promise<MonitorJob> {
   const credential = await resolveCompanionCredential(input);
+  await input.store.recoverExpired();
   const job = await ownedBrowserJob(input.store, credential.organizationId, input.jobId);
   if (job.status !== "processing" && job.status !== "queued") return job;
   if (!job.claimToken) throw new MonitorOperationError("STALE_CLAIM");
@@ -511,7 +516,7 @@ export async function finishCompanionCollection(input: {
   await input.store.recordBrowserCompanionProgress({
     organizationId: credential.organizationId,
     jobId: job.id,
-    claimExpiresAt: holdUntil(input.now, job),
+    claimExpiresAt: browserCompanionLease(input.now, job.executionDeadlineAt),
     progress,
     sourceCoverage,
   });

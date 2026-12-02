@@ -23,7 +23,12 @@ import {
   pageWindow,
   type MonitorObservationPageQuery,
 } from "@/services/monitor/monitorResultPage";
-import { serverWorkerMayClaim, BROWSER_COMPANION_ACTOR } from "@/services/monitor/monitorAcquisition";
+import {
+  BROWSER_COMPANION_ACTOR,
+  boundedBrowserCompanionDeadline,
+  isBrowserCompanionJob,
+  serverWorkerMayClaim,
+} from "@/services/monitor/monitorAcquisition";
 import type {
   CompanionCategorySuggestion,
   CompanionCredentialRecord,
@@ -330,16 +335,42 @@ export function createMemoryMonitorStore(deps?: {
           recovered += 1;
           continue;
         }
-        if (job.executionDeadlineAt && Date.parse(job.executionDeadlineAt) <= now().getTime()) {
-          job.status = "failed";
+        if (!job.executionDeadlineAt || Date.parse(job.executionDeadlineAt) > now().getTime()) continue;
+        if (isBrowserCompanionJob(job)) {
+          const awaiting = job.progress.companionPhase !== "collecting";
+          job.status = "partial";
+          job.progress = {
+            ...job.progress,
+            coverageClass: "partial_sample",
+            companionPhase: null,
+            updatedAt: stamp,
+          };
+          job.sourceCoverage = job.sourceCoverage.map((source) => ({
+            ...source,
+            status: "partial",
+            discoveryStatus: "partial",
+            discoveryCoverageId: null,
+            errorCode: "COLLECTION_INTERRUPTED",
+          }));
           stampTerminal(
             job,
             stamp,
-            "EXECUTION_DEADLINE",
-            "Execution deadline passed before the job finished.",
+            "COLLECTION_INTERRUPTED",
+            awaiting
+              ? "The companion did not start before the waiting deadline. Accepted observations were kept. Coverage is partial."
+              : "The companion collection expired before finalization. Accepted observations were kept. Coverage is partial.",
           );
           recovered += 1;
+          continue;
         }
+        job.status = "failed";
+        stampTerminal(
+          job,
+          stamp,
+          "EXECUTION_DEADLINE",
+          "Execution deadline passed before the job finished.",
+        );
+        recovered += 1;
       }
       return recovered;
     },
@@ -939,10 +970,18 @@ export function createMemoryMonitorStore(deps?: {
       if (!job || job.progress.acquisitionMode !== "BROWSER_COMPANION") return null;
       if (job.status !== "processing" && job.status !== "queued") return null;
       const stamp = instant();
+      const activating = job.progress.companionPhase !== "collecting";
+      if (activating && input.executionDeadlineAt) {
+        const deadline = boundedBrowserCompanionDeadline(job.createdAt, input.executionDeadlineAt);
+        job.executionDeadlineAt = deadline;
+        job.batchDeadlineAt = deadline;
+      }
       job.status = "processing";
       job.claimedBy = BROWSER_COMPANION_ACTOR;
-      job.claimToken = job.claimToken ?? randomUUID();
-      job.claimExpiresAt = input.claimExpiresAt;
+      job.claimExpiresAt =
+        job.executionDeadlineAt && input.claimExpiresAt > job.executionDeadlineAt
+          ? job.executionDeadlineAt
+          : input.claimExpiresAt;
       job.heartbeatAt = stamp;
       job.startedAt = job.startedAt ?? stamp;
       job.progress = clone(input.progress);
@@ -958,8 +997,10 @@ export function createMemoryMonitorStore(deps?: {
       const stamp = instant();
       job.status = "processing";
       job.claimedBy = BROWSER_COMPANION_ACTOR;
-      job.claimToken = randomUUID();
-      job.claimExpiresAt = claimExpiresAt;
+      job.claimExpiresAt =
+        job.executionDeadlineAt && claimExpiresAt > job.executionDeadlineAt
+          ? job.executionDeadlineAt
+          : claimExpiresAt;
       job.heartbeatAt = stamp;
       job.updatedAt = stamp;
       return clone(job);

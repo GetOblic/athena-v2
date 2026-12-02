@@ -15901,6 +15901,67 @@
     return uniqueStrings(labels).filter((label) => !/^longueur[\s-]*\d+$/i.test(label));
   }
 
+  // prototype/monitor/chrome-companion/src/finalization.ts
+  var COMPANION_FINISH_ATTEMPTS = 3;
+  var PERMANENT_FINISH_CODES = /* @__PURE__ */ new Set([
+    "CREDENTIAL_REQUIRED",
+    "CREDENTIAL_EXPIRED",
+    "CREDENTIAL_REVOKED",
+    "UNAUTHORIZED",
+    "INVALID_REQUEST",
+    "STALE_CLAIM",
+    "CROSS_ORGANIZATION",
+    "NOT_FOUND",
+    "ENTITLEMENT_REQUIRED",
+    "NOT_CANCELLABLE",
+    "INVALID_OBSERVATION",
+    "UNSUPPORTED_SOURCE",
+    "INCOMPLETE_COVERAGE",
+    "SERVER_ACQUISITION_REQUIRED",
+    "INVALID_CONFIGURATION"
+  ]);
+  function companionFinishDisposition(response) {
+    if (!response || typeof response !== "object") return "retry";
+    const record = response;
+    if (record.ok === true && record.job && typeof record.job === "object") return "confirmed";
+    const code = record.error && typeof record.error === "object" && typeof record.error.code === "string" ? record.error.code : "";
+    if (PERMANENT_FINISH_CODES.has(code)) return "rejected";
+    return "retry";
+  }
+  function companionFinishError(response) {
+    const record = response && typeof response === "object" ? response : null;
+    const code = record?.error && typeof record.error.code === "string" ? record.error.code : "";
+    if (code === "STALE_CLAIM") {
+      return "Athena could not confirm the end of this collection because the execution claim was missing or expired. Open Monitor and check this execution before collecting again.";
+    }
+    const message = record?.error && typeof record.error.message === "string" ? record.error.message.trim() : "";
+    if (message) {
+      return `${message} Open Monitor and check this execution before collecting again.`;
+    }
+    return "Athena could not confirm the end of this collection. The saved families remain in Athena. Open Monitor and check this execution before collecting again.";
+  }
+  async function confirmCompanionFinish(input) {
+    const attempts = input.attempts ?? COMPANION_FINISH_ATTEMPTS;
+    const sleep = input.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+    let last2 = null;
+    let used = 0;
+    for (let attempt = 1; attempt <= attempts; attempt += 1) {
+      used = attempt;
+      try {
+        last2 = await input.send();
+      } catch {
+        last2 = null;
+        if (attempt < attempts) await sleep(200 * attempt);
+        continue;
+      }
+      const disposition = companionFinishDisposition(last2);
+      if (disposition === "confirmed") return { confirmed: true, attempts: used, error: null };
+      if (disposition === "rejected") return { confirmed: false, attempts: used, error: companionFinishError(last2) };
+      if (attempt < attempts) await sleep(200 * attempt);
+    }
+    return { confirmed: false, attempts: used, error: companionFinishError(last2) };
+  }
+
   // prototype/monitor/chrome-companion/src/content.ts
   var MARKER2 = "__ATHENA_MONITOR_COMPANION__";
   function extensionChrome() {
@@ -16214,6 +16275,16 @@
     });
     return { ok: true, categories };
   }
+  async function finishAssigned(jobId, outcome, categories) {
+    const confirmation = await confirmCompanionFinish({
+      send: () => extensionRequest("/api/monitor/companion/finish", "POST", {
+        jobId,
+        outcome,
+        categories
+      })
+    });
+    return confirmation.error;
+  }
   async function collectAssigned() {
     const page = inspectPage();
     if (!page.retailerId) return { ok: false, error: page.unavailableReason ?? "Extraction is unavailable on this page." };
@@ -16279,21 +16350,14 @@
         }
       });
     } catch (error) {
-      await extensionRequest("/api/monitor/companion/finish", "POST", {
-        jobId: assignment.jobId,
-        outcome: "interrupted",
-        categories: []
-      });
+      const finishError2 = await finishAssigned(assignment.jobId, "interrupted", []);
       return {
         ok: false,
-        error: error instanceof Error ? error.message : "Athena rejected the observation batch."
+        error: finishError2 ?? (error instanceof Error ? error.message : "Athena rejected the observation batch.")
       };
     }
-    await extensionRequest("/api/monitor/companion/finish", "POST", {
-      jobId: assignment.jobId,
-      outcome: result.stop,
-      categories: result.categories
-    });
+    const finishError = await finishAssigned(assignment.jobId, result.stop, result.categories);
+    if (finishError) return { ok: false, error: finishError };
     const now = (/* @__PURE__ */ new Date()).toISOString();
     return {
       ok: true,
