@@ -14,6 +14,10 @@ import type {
   SharedCategoryRefreshResult,
 } from "@/services/monitor/monitorCategoryRefresh";
 import type {
+  CompanionCategorySuggestion,
+  CompanionCredentialRecord,
+} from "@/services/monitor/monitorCompanionAuth";
+import type {
   MonitorExecutionCursor,
   MonitorJob,
   MonitorObservation,
@@ -186,4 +190,40 @@ export interface MonitorStore {
     claimToken: string;
     links: ResolvedPublicObservationLink[];
   }): Promise<number | null>;
+  saveCompanionCredential(record: CompanionCredentialRecord): Promise<void>;
+  findCompanionCredentialByHash(tokenHash: string): Promise<CompanionCredentialRecord | null>;
+  revokeCompanionCredential(input: {
+    organizationId: string;
+    userId: string;
+    credentialId: string;
+    revokedAt: string;
+  }): Promise<boolean>;
+  listCompanionCredentials(organizationId: string, userId: string): Promise<CompanionCredentialRecord[]>;
+  touchCompanionCredential(id: string, usedAt: string): Promise<void>;
+  saveCompanionSuggestions(
+    organizationId: string,
+    registeredSourceId: string,
+    suggestions: readonly CompanionCategorySuggestion[],
+  ): Promise<void>;
+  listCompanionSuggestions(
+    organizationId: string,
+    registeredSourceId: string,
+  ): Promise<CompanionCategorySuggestion[]>;
+  /**
+   * Private companion observations. This must not insert a shared public observation.
+   */
+  publishPrivateObservations(input: {
+    organizationId: string;
+    jobId: string;
+    observations: readonly MonitorObservation[];
+  }): Promise<{ inserted: number } | null>;
+  recordBrowserCompanionProgress(input: {
+    organizationId: string;
+    jobId: string;
+    claimExpiresAt: string;
+    progress: MonitorProgress;
+    sourceCoverage: MonitorSourceCoverage[];
+  }): Promise<MonitorJob | null>;
+  /** Puts a companion job back on its own hold if a server claim touched it. */
+  restoreBrowserCompanionHold(jobId: string, claimExpiresAt: string): Promise<MonitorJob | null>;
 }

@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Athena Monitor Companion</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header>
+      <h1>Monitor companion</h1>
+      <p id="retailer" class="meta">Checking this page…</p>
+      <p id="page" class="meta"></p>
+    </header>
+    <p id="error" class="error" hidden></p>
+    <div class="actions">
+      <button id="extract" class="primary" type="button" disabled>Extract current product</button>
+      <button id="collect" class="secondary" type="button" disabled>Collect category sample</button>
+      <button id="discover" class="secondary" type="button">Discover categories</button>
+      <button id="assigned" class="primary" type="button">Collect selected categories</button>
+    </div>
+    <p id="status" class="meta"></p>
+    <p id="summary" class="summary">No saved families.</p>
+    <p id="scope" class="meta" hidden></p>
+    <ul id="results"></ul>
+    <p id="unidentified" class="meta" hidden></p>
+    <p class="note">Sizes and lengths are not counted as colors or patterns. Selected categories are sent to Athena. JSON export remains a diagnostic copy. A safety bound or an unfinished page is partial coverage.</p>
+    <div class="actions">
+      <button id="export" class="secondary" type="button">Export JSON</button>
+      <button id="clear" class="secondary" type="button">Clear saved results</button>
+    </div>
+    <script src="popup.js"></script>
+  </body>
+</html>

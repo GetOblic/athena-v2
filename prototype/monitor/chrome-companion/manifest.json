@@ -1,0 +1,22 @@
+{
+  "manifest_version": 3,
+  "name": "Athena Monitor Companion",
+  "version": "0.1.1",
+  "description": "Extract product families from a Bonobo, Bréal, or Cache Cache page you already have open.",
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Athena Monitor Companion"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "permissions": ["activeTab", "storage", "scripting"],
+  "host_permissions": ["http://localhost/*", "http://127.0.0.1/*"],
+  "content_scripts": [
+    {
+      "matches": ["http://localhost/*", "http://127.0.0.1/*"],
+      "js": ["bridge.js"],
+      "run_at": "document_start"
+    }
+  ]
+}

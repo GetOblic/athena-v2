@@ -93,6 +93,9 @@ export type MonitorProgressView = {
   familiesExtracted: number;
   familiesReused: number;
   familiesFailed: number;
+  acquisitionMode: "SERVER" | "BROWSER_COMPANION";
+  coverageClass: "partial_sample" | "interrupted" | "completed_category" | null;
+  companionPhase: "awaiting" | "collecting" | null;
   sources: Array<{
     sourceId: string;
     retailer: string;
@@ -210,6 +213,9 @@ export function presentMonitorProgress(
     familiesExtracted: job.progress.familiesExtracted ?? 0,
     familiesReused: job.progress.familiesReused ?? 0,
     familiesFailed: job.progress.familiesFailed ?? 0,
+    acquisitionMode: job.progress.acquisitionMode === "BROWSER_COMPANION" ? "BROWSER_COMPANION" : "SERVER",
+    coverageClass: job.progress.coverageClass ?? null,
+    companionPhase: job.progress.companionPhase ?? null,
     sources: job.sourceCoverage.map((source) => ({
       sourceId: source.sourceId,
       retailer: retailerName(source.sourceId),

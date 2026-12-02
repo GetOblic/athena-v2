@@ -23,6 +23,11 @@ import {
   pageWindow,
   type MonitorObservationPageQuery,
 } from "@/services/monitor/monitorResultPage";
+import { serverWorkerMayClaim, BROWSER_COMPANION_ACTOR } from "@/services/monitor/monitorAcquisition";
+import type {
+  CompanionCategorySuggestion,
+  CompanionCredentialRecord,
+} from "@/services/monitor/monitorCompanionAuth";
 import { getMonitorSource } from "@/services/monitor/monitorSources";
 import {
   buildSharedPublicObservation,
@@ -73,6 +78,8 @@ export function createMemoryMonitorStore(deps?: {
   const sharedCategories: SharedMonitorCategory[] = [];
   const publicObservations: SharedPublicObservation[] = [];
   const discoveryCoverage: SharedDiscoveryCoverage[] = [];
+  const companionCredentials: CompanionCredentialRecord[] = [];
+  const companionSuggestions: CompanionCategorySuggestion[] = [];
 
   function instant(): string {
     return now().toISOString();
@@ -342,6 +349,7 @@ export function createMemoryMonitorStore(deps?: {
       const current = now().getTime();
       const candidate = jobs
         .filter((job) => {
+          if (!serverWorkerMayClaim(job)) return false;
           if (job.status === "queued") return true;
           if (job.status !== "processing") return false;
           if (job.cancellationRequestedAt) return false;
@@ -447,6 +455,12 @@ export function createMemoryMonitorStore(deps?: {
             current.familyId === observation.familyId,
         );
         if (exists) continue;
+        if (observation.acquisitionChannel === "browser_companion") {
+          throw new MonitorOperationError(
+            "INVALID_REQUEST",
+            "Companion observations stay out of the shared pool.",
+          );
+        }
         if (!sharedSources.some((item) => item.registeredSourceId === observation.sourceId)) {
           throw new MonitorOperationError("UNSUPPORTED_SOURCE", "Shared website is not registered.");
         }
@@ -834,6 +848,121 @@ export function createMemoryMonitorStore(deps?: {
         inserted += 1;
       }
       return inserted;
+    },
+
+    async saveCompanionCredential(record) {
+      const existing = companionCredentials.findIndex((item) => item.id === record.id);
+      if (existing >= 0) companionCredentials[existing] = clone(record);
+      else companionCredentials.push(clone(record));
+    },
+
+    async findCompanionCredentialByHash(tokenHash) {
+      const record = companionCredentials.find((item) => item.tokenHash === tokenHash);
+      return record ? clone(record) : null;
+    },
+
+    async revokeCompanionCredential(input) {
+      const record = companionCredentials.find(
+        (item) =>
+          item.id === input.credentialId &&
+          item.organizationId === input.organizationId &&
+          item.userId === input.userId,
+      );
+      if (!record) return false;
+      record.revokedAt = input.revokedAt;
+      return true;
+    },
+
+    async listCompanionCredentials(organizationId, userId) {
+      return companionCredentials
+        .filter((item) => item.organizationId === organizationId && item.userId === userId)
+        .map((item) => clone(item));
+    },
+
+    async touchCompanionCredential(id, usedAt) {
+      const record = companionCredentials.find((item) => item.id === id);
+      if (record) record.lastUsedAt = usedAt;
+    },
+
+    async saveCompanionSuggestions(organizationId, registeredSourceId, suggestions) {
+      const retained = companionSuggestions.filter(
+        (item) =>
+          item.organizationId !== organizationId || item.registeredSourceId !== registeredSourceId,
+      );
+      companionSuggestions.length = 0;
+      companionSuggestions.push(...retained, ...suggestions.map((item) => clone(item)));
+    },
+
+    async listCompanionSuggestions(organizationId, registeredSourceId) {
+      return companionSuggestions
+        .filter(
+          (item) =>
+            item.organizationId === organizationId && item.registeredSourceId === registeredSourceId,
+        )
+        .map((item) => clone(item));
+    },
+
+    async publishPrivateObservations(input) {
+      const job = jobs.find((item) => item.id === input.jobId);
+      if (!job || job.organizationId !== input.organizationId) return null;
+      if (job.progress.acquisitionMode !== "BROWSER_COMPANION") return null;
+      if (job.status !== "processing" && job.status !== "queued") return null;
+      let inserted = 0;
+      for (const observation of input.observations) {
+        if (observation.acquisitionChannel !== "browser_companion") {
+          throw new MonitorOperationError("INVALID_REQUEST", "Private publication requires companion provenance.");
+        }
+        if (
+          observation.organizationId !== job.organizationId ||
+          observation.monitorId !== job.monitorId ||
+          observation.jobId !== job.id
+        ) {
+          throw new MonitorOperationError("CROSS_ORGANIZATION");
+        }
+        const exists = observations.some(
+          (current) =>
+            current.jobId === observation.jobId &&
+            current.sourceId === observation.sourceId &&
+            current.familyId === observation.familyId,
+        );
+        if (exists) continue;
+        observations.push(clone(observation));
+        inserted += 1;
+      }
+      return { inserted };
+    },
+
+    async recordBrowserCompanionProgress(input) {
+      const job = jobs.find(
+        (item) => item.id === input.jobId && item.organizationId === input.organizationId,
+      );
+      if (!job || job.progress.acquisitionMode !== "BROWSER_COMPANION") return null;
+      if (job.status !== "processing" && job.status !== "queued") return null;
+      const stamp = instant();
+      job.status = "processing";
+      job.claimedBy = BROWSER_COMPANION_ACTOR;
+      job.claimToken = job.claimToken ?? randomUUID();
+      job.claimExpiresAt = input.claimExpiresAt;
+      job.heartbeatAt = stamp;
+      job.startedAt = job.startedAt ?? stamp;
+      job.progress = clone(input.progress);
+      job.sourceCoverage = clone(input.sourceCoverage);
+      job.updatedAt = stamp;
+      return clone(job);
+    },
+
+    async restoreBrowserCompanionHold(jobId, claimExpiresAt) {
+      const job = jobs.find((item) => item.id === jobId);
+      if (!job || job.progress.acquisitionMode !== "BROWSER_COMPANION") return null;
+      if (job.status !== "processing" && job.status !== "queued") return clone(job);
+      const stamp = instant();
+      job.status = "processing";
+      job.claimedBy = BROWSER_COMPANION_ACTOR;
+      job.claimToken = randomUUID();
+      job.claimExpiresAt = claimExpiresAt;
+      job.heartbeatAt = stamp;
+      job.updatedAt = stamp;
+      return clone(job);
     },
   };
   return store;

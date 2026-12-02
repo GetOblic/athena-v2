@@ -12,6 +12,10 @@ export type MonitorProductionAccess = (typeof MONITOR_PRODUCTION_ACCESS)[number]
 
 export type MonitorSourceAdapter = "solusquare" | "sfra";
 
+export const MONITOR_ACQUISITION_MODES = ["SERVER", "BROWSER_COMPANION"] as const;
+
+export type MonitorAcquisitionMode = (typeof MONITOR_ACQUISITION_MODES)[number];
+
 export type MonitorSourceDefinition = {
   id: string;
   displayName: string;
@@ -19,6 +23,8 @@ export type MonitorSourceDefinition = {
   adapter: MonitorSourceAdapter;
   productionAccess: MonitorProductionAccess;
   blockedReason: "PRODUCTION_ACCESS_BLOCKED" | null;
+  /** Server workers collect SERVER sources. The companion collects BROWSER_COMPANION sources. */
+  acquisitionMode: MonitorAcquisitionMode;
 };
 
 export const MONITOR_SOURCES: readonly MonitorSourceDefinition[] = [
@@ -29,6 +35,7 @@ export const MONITOR_SOURCES: readonly MonitorSourceDefinition[] = [
     adapter: "solusquare",
     productionAccess: "feasible",
     blockedReason: null,
+    acquisitionMode: "SERVER",
   },
   {
     id: "breal",
@@ -37,6 +44,7 @@ export const MONITOR_SOURCES: readonly MonitorSourceDefinition[] = [
     adapter: "sfra",
     productionAccess: "blocked",
     blockedReason: "PRODUCTION_ACCESS_BLOCKED",
+    acquisitionMode: "BROWSER_COMPANION",
   },
   {
     id: "bonobo",
@@ -45,6 +53,7 @@ export const MONITOR_SOURCES: readonly MonitorSourceDefinition[] = [
     adapter: "sfra",
     productionAccess: "blocked",
     blockedReason: "PRODUCTION_ACCESS_BLOCKED",
+    acquisitionMode: "BROWSER_COMPANION",
   },
   {
     id: "cache-cache",
@@ -53,6 +62,7 @@ export const MONITOR_SOURCES: readonly MonitorSourceDefinition[] = [
     adapter: "sfra",
     productionAccess: "blocked",
     blockedReason: "PRODUCTION_ACCESS_BLOCKED",
+    acquisitionMode: "BROWSER_COMPANION",
   },
 ];
 

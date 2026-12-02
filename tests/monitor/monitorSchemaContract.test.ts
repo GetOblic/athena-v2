@@ -15,6 +15,7 @@ import { readMonitorRpcInteger, readMonitorRpcRow } from "../../services/monitor
 const ROOT = process.cwd();
 const MIGRATION_NAME = "20261124000001_create_athena_monitors.sql";
 const RECONCILE_NAME = "20261126000001_reconcile_athena_monitor_source_categories.sql";
+const COMPANION_NAME = "20261201180000_browser_companion.sql";
 const MIGRATION = `supabase/migrations/${MIGRATION_NAME}`;
 const ORIGINAL_MIGRATION_SHA256 = "6a4865a833a5f62f95ba1bb5d5feafc9fb0105dd29ff705341f152c99b8d6529";
 
@@ -33,7 +34,7 @@ describe("Monitor schema source contract — not a PostgreSQL runtime test", () 
     assert.equal(process.env.MONITOR_RUN_POSTGRES, undefined);
     const names = readdirSync(join(ROOT, "supabase/migrations")).filter((name) => name.endsWith(".sql"));
     assert.equal(names.filter((name) => name.includes("athena_monitor")).length, 2);
-    assert.deepEqual(names.filter((name) => name > MIGRATION_NAME), [RECONCILE_NAME]);
+    assert.deepEqual(names.filter((name) => name > MIGRATION_NAME), [RECONCILE_NAME, COMPANION_NAME]);
     assert.equal(
       createHash("sha256").update(readFileSync(join(ROOT, MIGRATION))).digest("hex"),
       ORIGINAL_MIGRATION_SHA256,

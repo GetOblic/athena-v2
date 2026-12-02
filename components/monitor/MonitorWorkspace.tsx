@@ -38,6 +38,7 @@ type WebsiteDraft = {
   mode: "categories" | "whole_catalog";
   selectedKeys: string[];
   includeUnavailable: boolean;
+  acquisitionMode?: "SERVER" | "BROWSER_COMPANION" | null;
 };
 
 type MonitorSummary = {
@@ -77,6 +78,7 @@ function emptyWebsite(): WebsiteDraft {
     mode: "categories",
     selectedKeys: [],
     includeUnavailable: false,
+    acquisitionMode: null,
   };
 }
 
@@ -148,6 +150,9 @@ export function MonitorWorkspace({
   const [maxPrice, setMaxPrice] = useState("");
   const [changeFilter, setChangeFilter] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [companionConnected, setCompanionConnected] = useState(false);
+  const [pairingToken, setPairingToken] = useState<string | null>(null);
+  const [pairingCredentialId, setPairingCredentialId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const resultsRequest = useRef(0);
 
@@ -180,6 +185,18 @@ export function MonitorWorkspace({
     void loadJobs(null);
     // Initial workspace load. Later actions refresh explicitly.
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    function onCompanion(event: MessageEvent) {
+      if (event.origin !== window.location.origin) return;
+      const data = event.data as { source?: string; type?: string; connected?: boolean } | null;
+      if (!data || data.source !== "athena-monitor-companion") return;
+      if (data.type === "status" || data.type === "paired") setCompanionConnected(data.connected !== false);
+    }
+    window.addEventListener("message", onCompanion);
+    window.postMessage({ source: "athena-monitor-companion", type: "status" }, window.location.origin);
+    return () => window.removeEventListener("message", onCompanion);
   }, []);
 
   useEffect(() => {
@@ -226,16 +243,47 @@ export function MonitorWorkspace({
       return;
     }
     const resolved = payload.website as WebsiteDraft;
+    let categories = resolved.categories;
+    if (resolved.acquisitionMode === "BROWSER_COMPANION" && resolved.sourceId) {
+      const discovered = await fetch(`/api/monitor/companion/categories?sourceId=${encodeURIComponent(resolved.sourceId)}`, {
+        cache: "no-store",
+      });
+      const discoveredPayload = await readPayload(discovered);
+      if (discovered.ok && discoveredPayload.ok === true && Array.isArray(discoveredPayload.categories)) {
+        categories = discoveredPayload.categories as MonitorCustomerCategory[];
+      }
+    }
     updateWebsite(index, {
       sourceId: resolved.sourceId,
       displayName: resolved.displayName,
       state: resolved.state,
       selectable: resolved.selectable,
-      categories: resolved.categories,
-      mode: resolved.selectable ? "categories" : "whole_catalog",
+      categories,
+      acquisitionMode: resolved.acquisitionMode ?? null,
+      mode: resolved.acquisitionMode === "BROWSER_COMPANION" || resolved.selectable ? "categories" : "whole_catalog",
       selectedKeys: [],
       includeUnavailable: false,
     });
+  }
+
+  async function connectCompanion() {
+    const response = await fetch("/api/monitor/companion/credentials", { method: "POST" });
+    const payload = await readPayload(response);
+    if (!response.ok || payload.ok !== true || typeof payload.token !== "string") {
+      setError(errorLabel(copy, String((payload.error as { code?: string } | undefined)?.code ?? "")));
+      return;
+    }
+    setPairingToken(payload.token);
+    setPairingCredentialId(typeof payload.credentialId === "string" ? payload.credentialId : null);
+    window.postMessage(
+      {
+        source: "athena-monitor-companion",
+        type: "pair",
+        token: payload.token,
+        athenaOrigin: window.location.origin,
+      },
+      window.location.origin,
+    );
   }
 
   function configuration(): MonitorConfiguration | null {
@@ -243,12 +291,26 @@ export function MonitorWorkspace({
     const sources = [];
     for (const website of draft.websites) {
       if (!website.sourceId || !website.websiteUrl.trim()) return null;
-      if (website.state === "access_unavailable") {
-        if (!website.includeUnavailable) return null;
+      if (website.acquisitionMode === "BROWSER_COMPANION" || website.state === "access_unavailable") {
+        if (website.acquisitionMode !== "BROWSER_COMPANION") {
+          if (!website.includeUnavailable) return null;
+          sources.push({
+            sourceId: website.sourceId,
+            websiteUrl: website.websiteUrl.trim(),
+            selection: { mode: "whole_catalog" as const },
+          });
+          continue;
+        }
+        const selected = website.categories.filter((category) => website.selectedKeys.includes(category.categoryKey));
+        if (selected.length === 0) return null;
         sources.push({
           sourceId: website.sourceId,
           websiteUrl: website.websiteUrl.trim(),
-          selection: { mode: "whole_catalog" as const },
+          selection: {
+            mode: "categories" as const,
+            categoryUrls: selected.map((category) => category.canonicalUrl),
+            categoryIds: selected.map((category) => category.categoryKey),
+          },
         });
         continue;
       }
@@ -648,7 +710,36 @@ export function MonitorWorkspace({
                       {websiteStateLabel(copy, website.state)}
                     </p>
                   ) : null}
-                  {website.state === "access_unavailable" ? (
+                  {website.state === "access_unavailable" && website.acquisitionMode === "BROWSER_COMPANION" ? (
+                    <div className="mt-3">
+                      <p className="text-sm text-white/70">{copy.states.browserAcquisition}</p>
+                      <p className="mt-1 text-xs text-white/45">{copy.states.companionDiscover}</p>
+                      {website.categories.length === 0 ? (
+                        <p className="mt-2 text-sm text-white/50">{copy.states.emptyCategories}</p>
+                      ) : (
+                        <ul className="mt-2 max-h-64 space-y-1 overflow-auto">
+                          {website.categories.map((category) => (
+                            <li key={category.categoryKey}>
+                              <label className="flex items-start gap-2 text-sm">
+                                <input
+                                  type="checkbox"
+                                  checked={website.selectedKeys.includes(category.categoryKey)}
+                                  onChange={(event) => {
+                                    const selectedKeys = event.target.checked
+                                      ? [...website.selectedKeys, category.categoryKey]
+                                      : website.selectedKeys.filter((key) => key !== category.categoryKey);
+                                    updateWebsite(index, { selectedKeys, mode: "categories" });
+                                  }}
+                                />
+                                <span>{category.displayName}</span>
+                              </label>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  ) : null}
+                  {website.state === "access_unavailable" && website.acquisitionMode !== "BROWSER_COMPANION" ? (
                     <label className="mt-3 flex items-start gap-2 text-sm text-white/70">
                       <input
                         type="checkbox"
@@ -727,6 +818,37 @@ export function MonitorWorkspace({
             <button type="button" className={secondaryClass} onClick={() => setDraft({ ...draft, websites: [...draft.websites, emptyWebsite()] })}>
               {copy.actions.addWebsite}
             </button>
+            <div className="rounded-2xl border border-white/10 p-4 text-sm">
+              <p className="font-medium">{companionConnected ? copy.states.companionConnected : copy.states.companionDisconnected}</p>
+              <p className="mt-1 text-white/55">{copy.states.companionDiscover}</p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button type="button" className={secondaryClass} onClick={() => void connectCompanion()}>
+                  {copy.actions.connectCompanion}
+                </button>
+                <button
+                  type="button"
+                  className={secondaryClass}
+                  onClick={() => {
+                    if (pairingCredentialId) {
+                      void fetch("/api/monitor/companion/credentials/revoke", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ credentialId: pairingCredentialId }),
+                      });
+                    }
+                    setPairingToken(null);
+                    setPairingCredentialId(null);
+                    setCompanionConnected(false);
+                    window.postMessage({ source: "athena-monitor-companion", type: "revoke" }, window.location.origin);
+                  }}
+                >
+                  {copy.actions.revokeCompanion}
+                </button>
+              </div>
+              {pairingToken ? (
+                <p className="mt-3 break-all text-xs text-white/70">{pairingToken}</p>
+              ) : null}
+            </div>
             <div className="flex flex-wrap gap-2">
               <button type="submit" className={primaryClass} disabled={!ready || saving}>
                 {saving ? copy.actions.saving : copy.actions.save}
@@ -773,6 +895,11 @@ export function MonitorWorkspace({
                       <p className="font-medium">{new Date(job.createdAt).toLocaleString(locale)}</p>
                     </div>
                     <p>{statusLabel(copy, job.progress.status)}</p>
+                    <p className="text-sm text-white/60">
+                      {job.progress.acquisitionMode === "BROWSER_COMPANION"
+                        ? copy.states.browserAcquisition
+                        : copy.states.serverAcquisition}
+                    </p>
                   </div>
                   <p className="mt-3 text-sm text-white/70">
                     {copy.history.snapshot}: {job.configurationSnapshot.name}
@@ -965,8 +1092,20 @@ function ProgressCard({
         ) : null}
       </div>
       {!progress.catalogComplete && progress.terminal ? (
-        <p className="mt-2 text-sm text-amber-100">{copy.states.notCompleteCatalog}</p>
+        <p className="mt-2 text-sm text-amber-100">
+          {progress.coverageClass === "interrupted"
+            ? copy.states.interruptedCollection
+            : progress.coverageClass === "partial_sample"
+              ? copy.states.partialSample
+              : copy.states.notCompleteCatalog}
+        </p>
       ) : null}
+      <p className="mt-2 text-sm text-white/70">
+        {copy.progress.acquisition}: {progress.acquisitionMode === "BROWSER_COMPANION" ? copy.states.browserAcquisition : copy.states.serverAcquisition}
+        {progress.companionPhase === "awaiting" ? ` · ${copy.states.companionAwaiting}` : ""}
+        {progress.companionPhase === "collecting" ? ` · ${copy.states.companionCollecting}` : ""}
+        {progress.coverageClass === "completed_category" ? ` · ${copy.states.completedCategory}` : ""}
+      </p>
       <dl className="mt-4 grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
         <div><dt className="text-white/45">{copy.progress.currentSource}</dt><dd>{progress.currentRetailer ?? "—"}</dd></div>
         <div><dt className="text-white/45">{copy.progress.phase}</dt><dd>{progress.phase === "discover" ? copy.progress.discover : progress.phase === "extract" ? copy.progress.extract : copy.progress.waiting}</dd></div>

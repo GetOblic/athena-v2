@@ -233,8 +233,10 @@ export function planSharedObservationReuse(input: {
         ).map((family) => family.familyId)
       : [];
 
-  const eligible = input.observations.filter((observation) =>
-    observationReusable(observation, input.source, input.now, forceFresh, freshRequestedAt),
+  const eligible = input.observations.filter(
+    (observation) =>
+      observation.provenance.channel !== "browser_companion" &&
+      observationReusable(observation, input.source, input.now, forceFresh, freshRequestedAt),
   );
   const newestByFamily = new Map<string, SharedPublicObservation>();
   for (const observation of eligible) {

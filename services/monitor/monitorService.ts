@@ -15,6 +15,22 @@ import {
   type MonitorPlanResolver,
 } from "@/services/monitor/monitorAuthorization";
 import { type MonitorComparison } from "@/services/monitor/monitorComparison";
+import {
+  BROWSER_COMPANION_ACTOR,
+  BROWSER_COMPANION_HOLD_MS,
+  buildBrowserCompanionCoverage,
+  configurationAcquisitionMode,
+  isBrowserCompanionJob,
+} from "@/services/monitor/monitorAcquisition";
+import { issueCompanionCredential } from "@/services/monitor/monitorCompanionAuth";
+import {
+  finishCompanionCollection,
+  ingestCompanionBatch,
+  readCompanionAssignment,
+  saveCompanionCategories,
+  type CompanionFinishReport,
+  type CompanionObservationInput,
+} from "@/services/monitor/monitorCompanionIngest";
 import { parseMonitorConfiguration } from "@/services/monitor/monitorConfig";
 import { matchMonitorCriterion } from "@/services/monitor/monitorCriterion";
 import { boundMonitorDiagnostic } from "@/services/monitor/monitorDiagnostics";
@@ -400,6 +416,175 @@ export function createMonitorService(deps: {
       });
     },
 
+    async enqueueBrowserCompanionJob(input: {
+      organizationId: string;
+      monitorId: string;
+    }): Promise<MonitorJob> {
+      const organizationId = assertUuid(input.organizationId);
+      await requireFull(organizationId);
+      const monitor = await store.getMonitor(organizationId, assertUuid(input.monitorId));
+      if (!monitor) throw new MonitorOperationError("NOT_FOUND");
+      if (configurationAcquisitionMode(monitor.configuration) !== "BROWSER_COMPANION") {
+        throw new MonitorOperationError("SERVER_ACQUISITION_REQUIRED");
+      }
+      for (const source of monitor.configuration.sources) {
+        if (source.selection.mode !== "categories" || source.selection.categoryUrls.length === 0) {
+          throw new MonitorOperationError(
+            "INVALID_CONFIGURATION",
+            "Browser collection requires selected categories.",
+          );
+        }
+      }
+      const stamp = now().toISOString();
+      const hold = new Date(now().getTime() + BROWSER_COMPANION_HOLD_MS).toISOString();
+      const snapshot = structuredClone(monitor.configuration);
+      return store.insertJob({
+        id: randomUUID(),
+        organizationId,
+        monitorId: monitor.id,
+        status: "processing",
+        configurationVersion: snapshot.version,
+        configurationSnapshot: snapshot,
+        claimedBy: BROWSER_COMPANION_ACTOR,
+        claimToken: randomUUID(),
+        claimedAt: stamp,
+        claimExpiresAt: hold,
+        heartbeatAt: stamp,
+        executionDeadlineAt: hold,
+        batchDeadlineAt: hold,
+        requestTimeoutMs: null,
+        batchCompletedAt: null,
+        cancellationRequestedAt: null,
+        progress: {
+          ...emptyMonitorProgress(),
+          acquisitionMode: "BROWSER_COMPANION",
+          companionPhase: "awaiting",
+          coverageClass: null,
+          phase: "extract",
+          currentSourceId: snapshot.sources[0]?.sourceId ?? null,
+          categoriesSelected: snapshot.sources.reduce(
+            (count, source) =>
+              count + (source.selection.mode === "categories" ? source.selection.categoryUrls.length : 0),
+            0,
+          ),
+        },
+        sourceCoverage: buildBrowserCompanionCoverage(snapshot),
+        executionCursor: {
+          version: 1,
+          sources: snapshot.sources.map((source) => ({
+            sourceId: source.sourceId,
+            phase: "extract" as const,
+            nextIndex: 0,
+            categoryUrl: source.selection.mode === "categories" ? (source.selection.categoryUrls[0] ?? null) : null,
+          })),
+        },
+        errorCode: null,
+        errorMessage: null,
+        errorMetadata: null,
+        attemptCount: 0,
+        startedAt: stamp,
+        completedAt: null,
+        createdAt: stamp,
+        updatedAt: stamp,
+      });
+    },
+
+    async issueMonitorCompanionCredential(input: { organizationId: string; userId: string }) {
+      return issueCompanionCredential({
+        store,
+        resolvePlan,
+        organizationId: assertUuid(input.organizationId),
+        userId: input.userId,
+        now: now(),
+        id: randomUUID(),
+      });
+    },
+
+    async revokeMonitorCompanionCredential(input: {
+      organizationId: string;
+      userId: string;
+      credentialId: string;
+    }) {
+      await requireFull(assertUuid(input.organizationId));
+      const revoked = await store.revokeCompanionCredential({
+        organizationId: input.organizationId,
+        userId: input.userId,
+        credentialId: assertUuid(input.credentialId),
+        revokedAt: now().toISOString(),
+      });
+      if (!revoked) throw new MonitorOperationError("NOT_FOUND");
+      return { revoked: true };
+    },
+
+    async listMonitorCompanionCredentials(organizationId: string, userId: string) {
+      await requireFull(assertUuid(organizationId));
+      const records = await store.listCompanionCredentials(organizationId, userId);
+      return records.map((record) => ({
+        id: record.id,
+        expiresAt: record.expiresAt,
+        revokedAt: record.revokedAt,
+        createdAt: record.createdAt,
+        lastUsedAt: record.lastUsedAt,
+        scopes: record.scopes,
+      }));
+    },
+
+    async readMonitorCompanionAssignment(token: string) {
+      return readCompanionAssignment({ store, resolvePlan, token, now: now() });
+    },
+
+    async ingestMonitorCompanionBatch(input: {
+      token: string;
+      jobId: string;
+      batchId: string;
+      observations: CompanionObservationInput[];
+    }) {
+      return ingestCompanionBatch({
+        store,
+        resolvePlan,
+        token: input.token,
+        now: now(),
+        jobId: assertUuid(input.jobId),
+        batchId: input.batchId,
+        observations: input.observations,
+      });
+    },
+
+    async finishMonitorCompanionCollection(input: {
+      token: string;
+      jobId: string;
+      report: CompanionFinishReport;
+    }) {
+      return finishCompanionCollection({
+        store,
+        resolvePlan,
+        token: input.token,
+        now: now(),
+        jobId: assertUuid(input.jobId),
+        report: input.report,
+      });
+    },
+
+    async saveMonitorCompanionCategories(input: {
+      token: string;
+      websiteUrl: string;
+      categories: Array<{ url?: unknown; label?: unknown }>;
+    }) {
+      return saveCompanionCategories({
+        store,
+        resolvePlan,
+        token: input.token,
+        now: now(),
+        websiteUrl: input.websiteUrl,
+        categories: input.categories,
+      });
+    },
+
+    async listMonitorCompanionCategories(organizationId: string, registeredSourceId: string) {
+      await requireFull(assertUuid(organizationId));
+      return store.listCompanionSuggestions(organizationId, registeredSourceId);
+    },
+
     async getMonitorJob(organizationId: string, jobId: string): Promise<MonitorJob> {
       const id = assertUuid(organizationId);
       await requireFull(id);
@@ -441,6 +626,13 @@ export function createMonitorService(deps: {
         requestTimeoutMs: ATHENA_MONITOR_WORKER_DEFAULTS.requestTimeoutMs,
       });
       if (!job) return null;
+      if (isBrowserCompanionJob(job)) {
+        await store.restoreBrowserCompanionHold(
+          job.id,
+          new Date(now().getTime() + BROWSER_COMPANION_HOLD_MS).toISOString(),
+        );
+        return null;
+      }
       let plan: AthenaPlan;
       try {
         plan = await resolvePlan(job.organizationId);

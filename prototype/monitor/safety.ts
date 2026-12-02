@@ -11,6 +11,9 @@ import {
 } from "@/services/websiteLearning/deepScrape/robots";
 
 import type { ExtractionAdapterId } from "./types";
+import { isHardDeniedUrl } from "./publicPathPolicy";
+
+export { isHardDeniedUrl } from "./publicPathPolicy";
 
 const SUPPORTED: Record<string, ExtractionAdapterId> = {
   "breal.net": "sfra",
@@ -18,26 +21,6 @@ const SUPPORTED: Record<string, ExtractionAdapterId> = {
   "cache-cache.fr": "sfra",
   "toscane-boutique.fr": "solusquare",
 };
-
-/**
- * Paths the public robots files disallow and that this prototype must not request.
- * Applied even when robots.txt itself cannot be fetched.
- */
-const HARD_DENY = [
-  /\/on\/demandware\.store\//i,
-  /product-variation/i,
-  /[?&]dwvar_/i,
-  /[?&]q=/i,
-  /[?&]pid=/i,
-  /[?&]cgid=/i,
-  /[?&]pmin=/i,
-  /[?&]pmax=/i,
-  /[?&]prefn\d*=/i,
-  /[?&]prefv\d*=/i,
-  /[?&]variantid=/i,
-  /\/e_commerce\/xml\//i,
-  /\+/,
-];
 
 export type SupportedTarget = {
   url: string;
@@ -78,16 +61,6 @@ export function resolveSupportedTarget(rawUrl: string): SupportedTarget {
 
 export function canonicalMonitorUrl(rawUrl: string): string {
   return canonicalizePageUrl(rawUrl) ?? rawUrl;
-}
-
-export function isHardDeniedUrl(rawUrl: string): boolean {
-  try {
-    const parsed = new URL(rawUrl);
-    const path = `${parsed.pathname}${parsed.search}`;
-    return HARD_DENY.some((pattern) => pattern.test(path));
-  } catch {
-    return true;
-  }
 }
 
 export function isRobotsAllowed(rawUrl: string, rules: RobotsRules | null): boolean {

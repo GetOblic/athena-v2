@@ -167,6 +167,16 @@ export type MonitorProgress = {
    * The worker reads it. Later progress writes must keep it.
    */
   forceFresh?: boolean;
+  /** Absent means SERVER, including jobs enqueued before companion collection existed. */
+  acquisitionMode?: "SERVER" | "BROWSER_COMPANION";
+  /**
+   * Partial and interrupted collections are not complete category coverage.
+   * Historical comparison refuses disappearance conclusions for those classes.
+   */
+  coverageClass?: "partial_sample" | "interrupted" | "completed_category" | null;
+  companionPhase?: "awaiting" | "collecting" | null;
+  /** Replay protection for companion batches. The token itself is never stored here. */
+  acceptedBatchIds?: string[];
 };
 
 export type MonitorJob = {
@@ -244,6 +254,16 @@ export type MonitorObservation = {
   categoryIds: string[];
   discoveryCoverageId: string | null;
   createdAt: string;
+  /** Server rows use the shared pool. Companion rows stay on this private observation. */
+  acquisitionChannel?: "server" | "browser_companion";
+  parserVersion?: string | null;
+  provenance?: {
+    version: 1;
+    channel: "server" | "browser_companion";
+    adapterId: string;
+    adapterVersion: string;
+    parserVersion: string;
+  } | null;
 };
 
 export const MONITOR_PUBLIC_SCHEMA_VERSION = 1 as const;
@@ -309,6 +329,8 @@ export type SharedObservationProvenance = {
   adapterVersion: string;
   schemaVersion: number;
   categoryIds: string[];
+  /** Companion rows must not enter the shared pool. Absent means a server observation. */
+  channel?: "server" | "browser_companion";
 };
 
 export type SharedPublicObservation = {

@@ -57,7 +57,9 @@ export type MonitorComparison = {
 };
 
 export type MonitorExecutionView = {
-  job: Pick<MonitorJob, "status" | "configurationSnapshot" | "sourceCoverage">;
+  job: Pick<MonitorJob, "status" | "configurationSnapshot" | "sourceCoverage"> & {
+    progress?: Pick<MonitorJob["progress"], "coverageClass" | "acquisitionMode">;
+  };
   observations: readonly MonitorObservation[];
 };
 
@@ -127,6 +129,16 @@ function incomparabilityReason(
     return "source_failed";
   }
   if (statuses.some((status) => status === "cancelled")) return "job_cancelled";
+  const baselineClass = baseline.job.progress?.coverageClass;
+  const currentClass = current.job.progress?.coverageClass;
+  if (
+    baselineClass === "partial_sample" ||
+    baselineClass === "interrupted" ||
+    currentClass === "partial_sample" ||
+    currentClass === "interrupted"
+  ) {
+    return "coverage_incomplete";
+  }
   // Missing, partial, and failed discovery all fail closed.
   // A completed job status is not evidence that the catalog was fully listed.
   if (!hasCompletedDiscoveryEvidence(baselineCoverage) || !hasCompletedDiscoveryEvidence(currentCoverage)) {

@@ -5,6 +5,13 @@
  * This adapter is not executed by the Gate 3B tests.
  */
 
+import { randomUUID } from "node:crypto";
+
+import { BROWSER_COMPANION_ACTOR } from "@/services/monitor/monitorAcquisition";
+import type {
+  CompanionCategorySuggestion,
+  CompanionCredentialRecord,
+} from "@/services/monitor/monitorCompanionAuth";
 import {
   MONITOR_EQUAL_TIMESTAMP_LIMITATION,
   MONITOR_STALE_REFRESH_LIMITATION,
@@ -58,7 +65,7 @@ interface FilterBuilder extends PromiseLike<PostgrestResult> {
 
 interface TableBuilder {
   select(columns: string): FilterBuilder;
-  insert(value: unknown): FilterBuilder;
+  insert(value: unknown, options?: { onConflict?: string; ignoreDuplicates?: boolean }): FilterBuilder;
   update(value: unknown): FilterBuilder;
   delete(): FilterBuilder;
 }
@@ -99,7 +106,19 @@ function raiseReconcileError(error: { code?: string; message?: string }): never 
 function flattenObservation(row: Record<string, unknown>): Record<string, unknown> {
   const nested = row.athena_monitor_public_observations;
   const publicRow = Array.isArray(nested) ? nested[0] : nested;
-  if (!publicRow || typeof publicRow !== "object") return row;
+  if (!publicRow || typeof publicRow !== "object") {
+    const payload = row.observation_payload ?? row.payload;
+    return {
+      ...row,
+      payload,
+      public_observation_id: row.public_observation_id ?? "",
+      shared_source_id: row.shared_source_id ?? "",
+      adapter_id: row.adapter_id ?? "sfra",
+      adapter_version: row.parser_version ?? row.adapter_version ?? "",
+      schema_version: row.schema_version ?? 1,
+      content_key: row.content_key ?? "",
+    };
+  }
   const shared = publicRow as Record<string, unknown>;
   return {
     ...row,
@@ -700,6 +719,250 @@ export async function createSupabaseMonitorStore(client?: SupabaseLike): Promise
       if (result.error) raiseResultError(result.error);
       return readJsonArray(result.data).map((row) => observationFromResultRow(row));
     },
+
+    async saveCompanionCredential(record) {
+      const result = await supabase.from("athena_monitor_companion_credentials").insert(credentialToRow(record));
+      if (result.error) raise(result.error);
+    },
+
+    async findCompanionCredentialByHash(tokenHash) {
+      const result = await supabase
+        .from("athena_monitor_companion_credentials")
+        .select("*")
+        .eq("token_hash", tokenHash)
+        .maybeSingle();
+      if (result.error) raise(result.error);
+      const row = readMonitorRpcRow(result.data);
+      return row ? mapCredential(row) : null;
+    },
+
+    async revokeCompanionCredential(input) {
+      const result = await supabase
+        .from("athena_monitor_companion_credentials")
+        .update({ revoked_at: input.revokedAt })
+        .eq("id", input.credentialId)
+        .eq("organization_id", input.organizationId)
+        .eq("user_id", input.userId)
+        .select("id");
+      if (result.error) raise(result.error);
+      return readJsonArray(result.data).length > 0;
+    },
+
+    async listCompanionCredentials(organizationId, userId) {
+      const rows = await listRows(
+        supabase
+          .from("athena_monitor_companion_credentials")
+          .select("*")
+          .eq("organization_id", organizationId)
+          .eq("user_id", userId)
+          .order("created_at", { ascending: false }),
+      );
+      return rows.map((row) => mapCredential(row));
+    },
+
+    async touchCompanionCredential(id, usedAt) {
+      const result = await supabase
+        .from("athena_monitor_companion_credentials")
+        .update({ last_used_at: usedAt })
+        .eq("id", id);
+      if (result.error) raise(result.error);
+    },
+
+    async saveCompanionSuggestions(organizationId, registeredSourceId, suggestions) {
+      const removed = await supabase
+        .from("athena_monitor_companion_suggestions")
+        .delete()
+        .eq("organization_id", organizationId)
+        .eq("registered_source_id", registeredSourceId);
+      if (removed.error) raise(removed.error);
+      if (suggestions.length === 0) return;
+      const inserted = await supabase
+        .from("athena_monitor_companion_suggestions")
+        .insert(suggestions.map((item) => suggestionToRow(item)));
+      if (inserted.error) raise(inserted.error);
+    },
+
+    async listCompanionSuggestions(organizationId, registeredSourceId) {
+      const rows = await listRows(
+        supabase
+          .from("athena_monitor_companion_suggestions")
+          .select("*")
+          .eq("organization_id", organizationId)
+          .eq("registered_source_id", registeredSourceId)
+          .order("display_name", { ascending: true }),
+      );
+      return rows.map((row) => mapSuggestion(row));
+    },
+
+    async publishPrivateObservations(input) {
+      const jobResult = await supabase
+        .from("athena_monitor_jobs")
+        .select("*")
+        .eq("id", input.jobId)
+        .eq("organization_id", input.organizationId)
+        .maybeSingle();
+      if (jobResult.error) raise(jobResult.error);
+      const jobRow = readMonitorRpcRow(jobResult.data);
+      if (!jobRow) return null;
+      const job = mapMonitorJob(jobRow);
+      if (job.progress.acquisitionMode !== "BROWSER_COMPANION") return null;
+      if (job.status !== "processing" && job.status !== "queued") return null;
+      const existing = await listRows(
+        supabase
+          .from("athena_monitor_observations")
+          .select("source_id,family_id")
+          .eq("organization_id", input.organizationId)
+          .eq("job_id", input.jobId),
+      );
+      const known = new Set(existing.map((row) => `${String(row.source_id)}:${String(row.family_id)}`));
+      const fresh = input.observations.filter(
+        (observation) =>
+          observation.acquisitionChannel === "browser_companion" &&
+          observation.organizationId === input.organizationId &&
+          !known.has(`${observation.sourceId}:${observation.familyId}`),
+      );
+      if (fresh.length === 0) return { inserted: 0 };
+      const inserted = await supabase
+        .from("athena_monitor_observations")
+        .insert(fresh.map((observation) => privateObservationRow(observation)));
+      if (inserted.error) raise(inserted.error);
+      return { inserted: fresh.length };
+    },
+
+    async recordBrowserCompanionProgress(input) {
+      const current = await supabase
+        .from("athena_monitor_jobs")
+        .select("*")
+        .eq("id", input.jobId)
+        .eq("organization_id", input.organizationId)
+        .maybeSingle();
+      if (current.error) raise(current.error);
+      const row = readMonitorRpcRow(current.data);
+      if (!row) return null;
+      const job = mapMonitorJob(row);
+      if (job.progress.acquisitionMode !== "BROWSER_COMPANION") return null;
+      if (job.status !== "processing" && job.status !== "queued") return null;
+      const stamp = new Date().toISOString();
+      const updated = await supabase
+        .from("athena_monitor_jobs")
+        .update({
+          status: "processing",
+          claimed_by: BROWSER_COMPANION_ACTOR,
+          claim_expires_at: input.claimExpiresAt,
+          heartbeat_at: stamp,
+          started_at: job.startedAt ?? stamp,
+          progress: input.progress,
+          source_coverage: input.sourceCoverage,
+          updated_at: stamp,
+        })
+        .eq("id", job.id)
+        .eq("organization_id", input.organizationId)
+        .select("*")
+        .maybeSingle();
+      if (updated.error) raise(updated.error);
+      const next = readMonitorRpcRow(updated.data);
+      return next ? mapMonitorJob(next) : null;
+    },
+
+    async restoreBrowserCompanionHold(jobId, claimExpiresAt) {
+      const current = await supabase.from("athena_monitor_jobs").select("*").eq("id", jobId).maybeSingle();
+      if (current.error) raise(current.error);
+      const row = readMonitorRpcRow(current.data);
+      if (!row) return null;
+      const job = mapMonitorJob(row);
+      if (job.progress.acquisitionMode !== "BROWSER_COMPANION") return null;
+      if (job.status !== "processing" && job.status !== "queued") return job;
+      const stamp = new Date().toISOString();
+      const updated = await supabase
+        .from("athena_monitor_jobs")
+        .update({
+          status: "processing",
+          claimed_by: BROWSER_COMPANION_ACTOR,
+          claim_token: randomUUID(),
+          claim_expires_at: claimExpiresAt,
+          heartbeat_at: stamp,
+          updated_at: stamp,
+        })
+        .eq("id", job.id)
+        .select("*")
+        .maybeSingle();
+      if (updated.error) raise(updated.error);
+      const next = readMonitorRpcRow(updated.data);
+      return next ? mapMonitorJob(next) : null;
+    },
+  };
+}
+
+function credentialToRow(record: CompanionCredentialRecord): Record<string, unknown> {
+  return {
+    id: record.id,
+    organization_id: record.organizationId,
+    user_id: record.userId,
+    token_hash: record.tokenHash,
+    scopes: record.scopes,
+    expires_at: record.expiresAt,
+    revoked_at: record.revokedAt,
+    created_at: record.createdAt,
+    last_used_at: record.lastUsedAt,
+  };
+}
+
+function mapCredential(row: Record<string, unknown>): CompanionCredentialRecord {
+  return {
+    id: String(row.id),
+    organizationId: String(row.organization_id),
+    userId: String(row.user_id),
+    tokenHash: String(row.token_hash),
+    scopes: Array.isArray(row.scopes) ? row.scopes.filter((item): item is string => typeof item === "string") : [],
+    expiresAt: String(row.expires_at),
+    revokedAt: typeof row.revoked_at === "string" ? row.revoked_at : null,
+    createdAt: String(row.created_at ?? ""),
+    lastUsedAt: typeof row.last_used_at === "string" ? row.last_used_at : null,
+  };
+}
+
+function suggestionToRow(item: CompanionCategorySuggestion): Record<string, unknown> {
+  return {
+    organization_id: item.organizationId,
+    registered_source_id: item.registeredSourceId,
+    canonical_url: item.canonicalUrl,
+    display_name: item.displayName,
+    category_key: item.categoryKey,
+    discovered_at: item.discoveredAt,
+  };
+}
+
+function mapSuggestion(row: Record<string, unknown>): CompanionCategorySuggestion {
+  return {
+    organizationId: String(row.organization_id),
+    registeredSourceId: String(row.registered_source_id),
+    canonicalUrl: String(row.canonical_url),
+    displayName: String(row.display_name),
+    categoryKey: String(row.category_key),
+    discoveredAt: String(row.discovered_at ?? ""),
+  };
+}
+
+function privateObservationRow(observation: MonitorObservation): Record<string, unknown> {
+  return {
+    id: observation.id,
+    organization_id: observation.organizationId,
+    monitor_id: observation.monitorId,
+    job_id: observation.jobId,
+    source_id: observation.sourceId,
+    family_id: observation.familyId,
+    product_url: observation.productUrl,
+    observed_at: observation.observedAt,
+    threshold_match: observation.thresholdMatch,
+    public_observation_id: null,
+    reused: false,
+    category_ids: observation.categoryIds,
+    discovery_coverage_id: null,
+    created_at: observation.createdAt,
+    observation_payload: observation.payload,
+    acquisition_channel: "browser_companion",
+    parser_version: observation.parserVersion,
+    acquisition_provenance: observation.provenance,
   };
 }
 

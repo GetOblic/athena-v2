@@ -8,7 +8,9 @@ import { NextResponse } from "next/server";
 
 import { categoryKeyFromUrl } from "@/services/monitor/monitorWebsiteIdentity";
 import { MonitorOperationError } from "@/services/monitor/monitorErrors";
-import { getMonitorSource } from "@/services/monitor/monitorSources";
+import { configurationAcquisitionMode } from "@/services/monitor/monitorAcquisition";
+import { rejectUntrustedTenantFields } from "@/services/monitor/monitorCompanionAuth";
+import { getMonitorSource, type MonitorAcquisitionMode } from "@/services/monitor/monitorSources";
 import type { MonitorService } from "@/services/monitor/monitorService";
 import type { MonitorAdapterCategory } from "@/services/monitor/monitorAdapter";
 import type { MonitorComparison } from "@/services/monitor/monitorComparison";
@@ -72,6 +74,7 @@ type WebsiteInspection = {
   selectable: boolean;
   categoriesFresh: boolean;
   categories: MonitorCustomerCategory[];
+  acquisitionMode: MonitorAcquisitionMode | null;
 };
 
 function json(data: unknown, status = 200) {
@@ -105,17 +108,23 @@ function publicError(error: unknown) {
       );
     }
     const status =
-      error.code === "ENTITLEMENT_REQUIRED"
+      error.code === "ENTITLEMENT_REQUIRED" || error.code === "CROSS_ORGANIZATION"
         ? 403
-        : error.code === "NOT_FOUND"
-          ? 404
-          : error.code === "ACTIVE_JOB_EXISTS"
-            ? 409
-            : error.code === "INVALID_CONFIGURATION" ||
-                error.code === "INVALID_REQUEST" ||
-                error.code === "UNSUPPORTED_SOURCE"
-              ? 400
-              : 400;
+        : error.code === "CREDENTIAL_REQUIRED" ||
+            error.code === "CREDENTIAL_EXPIRED" ||
+            error.code === "CREDENTIAL_REVOKED"
+          ? 401
+          : error.code === "NOT_FOUND"
+            ? 404
+            : error.code === "ACTIVE_JOB_EXISTS"
+              ? 409
+              : error.code === "INVALID_CONFIGURATION" ||
+                  error.code === "INVALID_REQUEST" ||
+                  error.code === "UNSUPPORTED_SOURCE" ||
+                  error.code === "INVALID_OBSERVATION" ||
+                  error.code === "BATCH_BOUND"
+                ? 400
+                : 400;
     const message =
       error.code === "ENTITLEMENT_REQUIRED"
         ? "Full Athena is required."
@@ -147,9 +156,13 @@ export async function monitorResponse(work: () => Promise<unknown>) {
 }
 
 export async function readJson(request: Request): Promise<Record<string, unknown>> {
+  return readBoundedJson(request, 64_000);
+}
+
+export async function readBoundedJson(request: Request, maxChars: number): Promise<Record<string, unknown>> {
   const text = await request.text();
-  if (text.length > 64_000) {
-    throw new MonitorOperationError("INVALID_REQUEST");
+  if (text.length > maxChars) {
+    throw new MonitorOperationError(maxChars > 64_000 ? "BATCH_BOUND" : "INVALID_REQUEST");
   }
   if (!text.trim()) return {};
   try {
@@ -274,11 +287,19 @@ export async function enqueueForOperator(
     throw new MonitorOperationError("INVALID_REQUEST");
   }
   const context = await service.authorizeOperator();
-  const job = await service.enqueueMonitorJob({
-    organizationId: context.organizationId,
-    monitorId,
-    forceFresh: body.forceFresh === true,
-  });
+  const monitor = await service.getMonitor(context.organizationId, monitorId);
+  const mode = configurationAcquisitionMode(monitor.configuration);
+  const job =
+    mode === "BROWSER_COMPANION"
+      ? await service.enqueueBrowserCompanionJob({
+          organizationId: context.organizationId,
+          monitorId,
+        })
+      : await service.enqueueMonitorJob({
+          organizationId: context.organizationId,
+          monitorId,
+          forceFresh: body.forceFresh === true,
+        });
   return { job: presentJob(job) };
 }
 
@@ -573,6 +594,7 @@ export async function inspectWebsite(
           selectable: false,
           categoriesFresh: false,
           categories: [],
+          acquisitionMode: null,
         },
       };
     }
@@ -583,15 +605,16 @@ export async function inspectWebsite(
     registered?.productionAccess === "blocked" || listed.source.accessStatus === "blocked";
   if (blocked) {
     return {
-      website: {
-        state: "access_unavailable",
-        sourceId: listed.source.registeredSourceId,
-        displayName: retailerName(listed.source.registeredSourceId),
-        canonicalUrl: listed.source.canonicalUrl,
-        selectable: false,
-        categoriesFresh: false,
-        categories: [],
-      },
+        website: {
+          state: "access_unavailable",
+          sourceId: listed.source.registeredSourceId,
+          displayName: retailerName(listed.source.registeredSourceId),
+          canonicalUrl: listed.source.canonicalUrl,
+          selectable: false,
+          categoriesFresh: false,
+          categories: [],
+          acquisitionMode: registered?.acquisitionMode ?? null,
+        },
     };
   }
   let categories = listed.categories;
@@ -618,6 +641,7 @@ export async function inspectWebsite(
           selectable: false,
           categoriesFresh: false,
           categories: presentCategories(categories),
+          acquisitionMode: registered?.acquisitionMode ?? null,
         },
       };
     }
@@ -647,6 +671,7 @@ export async function inspectWebsite(
         selectable: false,
         categoriesFresh: false,
         categories: [],
+        acquisitionMode: registered?.acquisitionMode ?? null,
       },
     };
   }
@@ -661,6 +686,7 @@ export async function inspectWebsite(
       selectable: state === "available",
       categoriesFresh: fresh,
       categories: presented,
+      acquisitionMode: registered?.acquisitionMode ?? "SERVER",
     },
   };
 }
@@ -712,4 +738,120 @@ export async function monitorServiceForRequest(): Promise<MonitorService> {
     store: await createSupabaseMonitorStore(),
     resolvePlan: defaultResolveMonitorPlan,
   });
+}
+
+export function companionBearer(request: Request): string {
+  const header = request.headers.get("authorization") ?? "";
+  const match = /^Bearer\s+(amc_[A-Za-z0-9_-]{40,80})$/.exec(header.trim());
+  if (!match?.[1]) {
+    throw new MonitorOperationError("CREDENTIAL_REQUIRED", "Companion credential is required.");
+  }
+  return match[1];
+}
+
+export async function issueCredentialForOperator(service: MonitorService) {
+  const context = await service.authorizeOperator();
+  const issued = await service.issueMonitorCompanionCredential({
+    organizationId: context.organizationId,
+    userId: context.userId,
+  });
+  return {
+    credentialId: issued.credential.id,
+    expiresAt: issued.credential.expiresAt,
+    token: issued.token,
+  };
+}
+
+export async function revokeCredentialForOperator(service: MonitorService, body: Record<string, unknown>) {
+  const context = await service.authorizeOperator();
+  if (typeof body.credentialId !== "string") throw new MonitorOperationError("INVALID_REQUEST");
+  return service.revokeMonitorCompanionCredential({
+    organizationId: context.organizationId,
+    userId: context.userId,
+    credentialId: body.credentialId,
+  });
+}
+
+export async function listCredentialsForOperator(service: MonitorService) {
+  const context = await service.authorizeOperator();
+  const credentials = await service.listMonitorCompanionCredentials(
+    context.organizationId,
+    context.userId,
+  );
+  return { credentials };
+}
+
+export async function listCompanionCategoriesForOperator(service: MonitorService, sourceId: string) {
+  const context = await service.authorizeOperator();
+  const categories = await service.listMonitorCompanionCategories(context.organizationId, sourceId);
+  return {
+    categories: categories.map((category) => ({
+      categoryKey: category.categoryKey,
+      displayName: category.displayName,
+      canonicalUrl: category.canonicalUrl,
+      parentCategoryKey: null,
+      productFamilyCount: null,
+    })),
+  };
+}
+
+export async function readCompanionSession(service: MonitorService, request: Request) {
+  return { assignment: await service.readMonitorCompanionAssignment(companionBearer(request)) };
+}
+
+export async function ingestCompanionForCredential(
+  service: MonitorService,
+  request: Request,
+  body: Record<string, unknown>,
+) {
+  rejectUntrustedTenantFields(body);
+  if (typeof body.jobId !== "string" || typeof body.batchId !== "string" || !Array.isArray(body.observations)) {
+    throw new MonitorOperationError("INVALID_REQUEST");
+  }
+  const result = await service.ingestMonitorCompanionBatch({
+    token: companionBearer(request),
+    jobId: body.jobId,
+    batchId: body.batchId,
+    observations: body.observations as never,
+  });
+  return { ingestion: result };
+}
+
+export async function finishCompanionForCredential(
+  service: MonitorService,
+  request: Request,
+  body: Record<string, unknown>,
+) {
+  rejectUntrustedTenantFields(body);
+  if (typeof body.jobId !== "string") throw new MonitorOperationError("INVALID_REQUEST");
+  const job = await service.finishMonitorCompanionCollection({
+    token: companionBearer(request),
+    jobId: body.jobId,
+    report: {
+      outcome: body.outcome,
+      categories: body.categories,
+    },
+  });
+  return { job: presentJob(job) };
+}
+
+export async function saveCompanionCategoriesForCredential(
+  service: MonitorService,
+  request: Request,
+  body: Record<string, unknown>,
+) {
+  rejectUntrustedTenantFields(body);
+  if (typeof body.websiteUrl !== "string" || !Array.isArray(body.categories)) {
+    throw new MonitorOperationError("INVALID_REQUEST");
+  }
+  const categories = await service.saveMonitorCompanionCategories({
+    token: companionBearer(request),
+    websiteUrl: body.websiteUrl,
+    categories: body.categories as Array<{ url?: unknown; label?: unknown }>,
+  });
+  return { categories: categories.map((category) => ({
+    categoryKey: category.categoryKey,
+    displayName: category.displayName,
+    canonicalUrl: category.canonicalUrl,
+  })) };
 }

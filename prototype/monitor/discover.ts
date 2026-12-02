@@ -2,27 +2,23 @@ import * as cheerio from "cheerio";
 
 import { prodIdFromSolusquareUrl } from "@/services/monitor/solusquareProduct";
 
-import { canonicalMonitorUrl, isHardDeniedUrl } from "./safety";
+import { canonicalMonitorUrl } from "./safety";
+import { classifySfraEntryUrl, isHardDeniedUrl, SFRA_CATEGORY_PATH as SFRA_CATEGORY } from "./publicPathPolicy";
 import type { ExtractionAdapterId } from "./types";
 import { cleanText } from "./text";
 
 export { prodIdFromSolusquareUrl };
 
-const SFRA_PRODUCT = /-\d{12,}\.html$/i;
-const SFRA_CATEGORY = /-(?:sc|c|tp)_[0-9a-z]+$/i;
 const SOLUSQUARE_PRODUCT = /-p-\d+-coul-\d+\.htm$/i;
 const SOLUSQUARE_CATEGORY = /-c-\d+\.htm$/i;
 
 export type EntryKind = "home" | "category" | "product";
 
 export function classifyEntryUrl(rawUrl: string, adapter: ExtractionAdapterId): EntryKind {
+  if (adapter === "sfra") return classifySfraEntryUrl(rawUrl);
   const path = new URL(rawUrl).pathname;
-  if (adapter === "sfra" && SFRA_PRODUCT.test(path)) return "product";
-  if (adapter === "solusquare" && SOLUSQUARE_PRODUCT.test(path)) return "product";
-  if (adapter === "sfra" && SFRA_CATEGORY.test(path)) return "category";
-  if (adapter === "solusquare" && SOLUSQUARE_CATEGORY.test(path) && !/-cl-\d+\.htm$/i.test(path)) {
-    return "category";
-  }
+  if (SOLUSQUARE_PRODUCT.test(path)) return "product";
+  if (SOLUSQUARE_CATEGORY.test(path) && !/-cl-\d+\.htm$/i.test(path)) return "category";
   return "home";
 }
 
