@@ -7,6 +7,7 @@ import {
   SHARED_DEPLOYMENT_QUALITY,
   SHARED_JSON_OUTPUT_RULES,
 } from "@/services/ai/prompts/sharedPromptConstraints";
+import { withGenerationLanguage } from "@/services/generation/generationLanguage";
 import { PERSONA_INTELLIGENCE_PLATFORM } from "@/services/personas/personaBridgeMarker";
 
 export const DISCUSSION_ANALYSIS_PROMPT_VERSION =
@@ -43,11 +44,12 @@ Produce useful audience, messaging, offer, channel, objection, language, and exp
 export function buildDiscussionAnalysisPrompt(
   discussion: Discussion,
   brainContextPrompt = "",
+  generationLanguage?: unknown,
 ): string {
   const domainFramework = resolveDomainFramework(brainContextPrompt);
   const personaInstruction = personaSourceInstruction(discussion);
 
-  return `
+  return withGenerationLanguage(`
 === OBJECTIVE ===
 Analyze the discussion. Produce executive intelligence (JSON fields) and paste-ready deployment assets in suggested_cta.
 ${personaInstruction}
@@ -96,5 +98,7 @@ confidence must be integer 0-100.
 === QUALITY STANDARD ===
 ${SHARED_DEPLOYMENT_QUALITY}
 Populate each deployment section with complete copy. Executive Intelligence fields stay analytical.
-`.trim();
+`.trim(),
+    { language: generationLanguage, surface: "internal" },
+  );
 }

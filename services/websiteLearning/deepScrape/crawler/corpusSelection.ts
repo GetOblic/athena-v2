@@ -3,6 +3,7 @@
  * Protects primary-navigation pages from async fetch-order / char-budget starvation.
  */
 
+import { selectEvidenceText } from "@/services/websiteLearning/evidenceSelection";
 import { DEEP_SCRAPE_CRAWL_POLICY } from "@/services/websiteLearning/deepScrape/crawlPolicy";
 import type { NormalizedPageDocument } from "@/services/websiteLearning/deepScrape/crawler/crawlerTypes";
 import type {
@@ -196,7 +197,8 @@ export function selectBoundedCorpusPages(input: {
     }
     const remaining = maxCombinedChars - combinedChars;
     const source = page.meaningfulText || page.readableText;
-    const text = source.slice(0, remaining);
+    const text =
+      source.length > remaining ? selectEvidenceText(source, remaining) : source;
     if (text.length === 0 && source.length > 0) {
       hitCharCap = true;
       for (const rest of ordered.slice(index)) {

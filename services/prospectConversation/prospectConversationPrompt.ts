@@ -4,6 +4,7 @@
  * No provider calls.
  */
 
+import { appendGenerationLanguageToSystemPrompt } from "@/services/generation/generationLanguage";
 import {
   PROSPECT_CONVERSATION_LIMITS,
   type ProspectConversationAssembledContext,
@@ -235,8 +236,12 @@ export function buildProspectConversationPrompt(input: {
   assembled: ProspectConversationAssembledContext;
   history: ProspectConversationHistoryMessage[];
   userMessage: string;
+  generationLanguage?: unknown;
 }): ProspectConversationBuiltPrompt {
-  const systemPrompt = PROSPECT_CONVERSATION_SYSTEM_PROMPT;
+  const systemPrompt = appendGenerationLanguageToSystemPrompt(
+    PROSPECT_CONVERSATION_SYSTEM_PROMPT,
+    { language: input.generationLanguage, surface: "conversation" },
+  );
   const userMessage = input.userMessage.trim();
   const maxTotal = PROSPECT_CONVERSATION_LIMITS.maxTotalPromptChars;
 

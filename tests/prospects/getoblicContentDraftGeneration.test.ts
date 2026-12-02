@@ -489,7 +489,8 @@ describe("GetOblic description draft generation", () => {
         generateReview: async (userPrompt, meta) => {
           calls += 1;
           prompt = userPrompt;
-          assert.equal(meta?.systemPrompt, GETOBLIC_DESCRIPTION_SYSTEM_PROMPT);
+          assert.match(meta?.systemPrompt ?? "", /public business description/);
+          assert.match(meta?.systemPrompt ?? "", /OUTPUT LANGUAGE/);
           assert.equal(meta?.generationKind, "generic_review");
           assert.equal(meta?.athenaStage, "generic_review");
           return DESCRIPTION_TEXT;
@@ -1023,7 +1024,8 @@ describe("GetOblic draft boundaries", () => {
         getProspect: async () => prospect(),
         generateReview: async (userPrompt, meta) => {
           prompt = userPrompt;
-          assert.equal(meta?.systemPrompt, GETOBLIC_DESCRIPTION_SYSTEM_PROMPT);
+          assert.match(meta?.systemPrompt ?? "", /public business description/);
+          assert.match(meta?.systemPrompt ?? "", /OUTPUT LANGUAGE/);
           assert.equal(meta?.signal, undefined);
           return DESCRIPTION_TEXT;
         },

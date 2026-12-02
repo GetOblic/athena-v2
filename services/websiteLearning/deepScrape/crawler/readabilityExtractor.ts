@@ -8,6 +8,7 @@ import { Readability } from "@mozilla/readability";
 import * as cheerio from "cheerio";
 import { JSDOM } from "jsdom";
 import { hashMeaningfulContent } from "@/services/websiteLearning/deepScrape/crawler/boilerplate";
+import { selectEvidenceText } from "@/services/websiteLearning/evidenceSelection";
 import type {
   NormalizedHeadingEntry,
   NormalizedHreflangAlternate,
@@ -553,18 +554,24 @@ export function extractWithReadability(input: {
   }
 
   const pageLocalStructured = structuredSupplementText(structuredBusinessData);
-  const meaningfulText = normalizeText(
-    [pageSpecificHeading, title, description, readableText, pageLocalStructured]
-      .filter(Boolean)
-      .join("\n"),
-  ).slice(0, DEEP_SCRAPE_CRAWL_POLICY.maxExtractedCharsPerPage);
+  const meaningfulText = selectEvidenceText(
+    normalizeText(
+      [pageSpecificHeading, title, description, readableText, pageLocalStructured]
+        .filter(Boolean)
+        .join("\n"),
+    ),
+    DEEP_SCRAPE_CRAWL_POLICY.maxExtractedCharsPerPage,
+  );
 
   // For synthesis corpus, optionally append sitewide facts once-worth of signal,
   // but never let them dominate hashing when page text exists.
   const sitewide = sitewideBusinessFacts(structuredBusinessData);
   let synthesisText = meaningfulText;
   if (meaningfulText.length < 80 && sitewide) {
-    synthesisText = normalizeText(`${meaningfulText}\n${sitewide}`);
+    synthesisText = selectEvidenceText(
+      normalizeText(`${meaningfulText}\n${sitewide}`),
+      DEEP_SCRAPE_CRAWL_POLICY.maxExtractedCharsPerPage,
+    );
     if (!meaningfulText) extractionMethodSelected = "structured_only";
   } else if (sitewide && meaningfulText.length > 0) {
     // Keep sitewide facts out of the primary page body; synthesis can use structuredBusinessData.
@@ -583,10 +590,7 @@ export function extractWithReadability(input: {
     title,
     byline,
     excerpt: excerpt ?? description,
-    readableText: synthesisText.slice(
-      0,
-      DEEP_SCRAPE_CRAWL_POLICY.maxExtractedCharsPerPage,
-    ),
+    readableText: synthesisText,
     meaningfulText,
     description,
     headings,

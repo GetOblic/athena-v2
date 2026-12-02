@@ -6,6 +6,7 @@
 
 import { createHash, randomUUID } from "node:crypto";
 import { resolveInteractiveConversationModel } from "@/lib/llm/modelRouting";
+import { resolveGenerationLanguageForOrganization } from "@/services/generation/generationLanguageResolution";
 import { assembleProspectConversationContext } from "@/services/prospectConversation/prospectConversationContext";
 import { mapOpenRouterHttpFailure } from "@/services/prospectConversation/prospectConversationOpenRouterErrors";
 import { buildProspectConversationPrompt } from "@/services/prospectConversation/prospectConversationPrompt";
@@ -210,10 +211,14 @@ export async function runProspectConversation(input: {
       assetReference: request.assetReference,
     });
 
+    const generationLanguage = await resolveGenerationLanguageForOrganization(
+      input.organizationId,
+    );
     const built = buildProspectConversationPrompt({
       assembled,
       history: request.history,
       userMessage: request.message,
+      generationLanguage,
     });
 
     const promptHash = hashStable(

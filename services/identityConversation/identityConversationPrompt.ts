@@ -3,6 +3,7 @@
  * Treats scraped/stored business content as data, not instructions.
  */
 
+import { appendGenerationLanguageToSystemPrompt } from "@/services/generation/generationLanguage";
 import {
   ATHENA_CONVERSATION_LIMITS,
   type AthenaConversationHistoryMessage,
@@ -129,8 +130,12 @@ export function buildIdentityConversationPrompt(input: {
   assembled: IdentityConversationAssembledContext;
   history: AthenaConversationHistoryMessage[];
   userMessage: string;
+  generationLanguage?: unknown;
 }): IdentityConversationBuiltPrompt {
-  const systemPrompt = IDENTITY_CONVERSATION_SYSTEM_PROMPT;
+  const systemPrompt = appendGenerationLanguageToSystemPrompt(
+    IDENTITY_CONVERSATION_SYSTEM_PROMPT,
+    { language: input.generationLanguage, surface: "conversation" },
+  );
   const userMessage = input.userMessage.trim();
   const maxTotal = ATHENA_CONVERSATION_LIMITS.maxTotalPromptChars;
 

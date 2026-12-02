@@ -5,6 +5,7 @@ import {
   OrganizationAccessError,
   requireCurrentOrganizationContext,
 } from "@/services/organizationService";
+import { resolveGenerationLanguageForOrganization } from "@/services/generation/generationLanguageResolution";
 import {
   generateProspectGetoblicDescriptionDraft,
   mapGetoblicContentDraftError,
@@ -34,10 +35,13 @@ export async function POST(
       prospectId: id,
     });
 
+    const generationLanguage =
+      await resolveGenerationLanguageForOrganization(organizationId);
     const draft = await generateProspectGetoblicDescriptionDraft({
       prospectId: id,
       sourceOrganizationId: organizationId,
       signal: request.signal,
+      generationLanguage,
     });
     return json(draft);
   } catch (error) {

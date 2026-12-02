@@ -8,6 +8,7 @@
  */
 
 import { isDeepV1WebsiteIntelligenceProvider } from "@/services/ai/prompts/knowledgeBaseEnhancementConstraints";
+import { selectEvidenceText } from "@/services/websiteLearning/evidenceSelection";
 import type { ExecutiveIntelligenceVersion } from "@/services/executiveVersions/executiveVersionTypes";
 import { listExecutiveVersions } from "@/services/executiveVersions/executiveVersionService";
 import { getDiscussionById, type Discussion } from "@/services/discussionService";
@@ -109,7 +110,9 @@ function boundedText(value: unknown, max: number): string | null {
   if (typeof value !== "string") return null;
   const trimmed = value.replace(/\s+/g, " ").trim();
   if (!trimmed) return null;
-  return trimmed.length > max ? trimmed.slice(0, max).trim() : trimmed;
+  if (trimmed.length <= max) return trimmed;
+  const selected = selectEvidenceText(trimmed, max).trim();
+  return selected || null;
 }
 
 export function extractBoundedExecutiveFacts(

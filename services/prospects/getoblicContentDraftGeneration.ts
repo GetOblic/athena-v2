@@ -6,6 +6,7 @@
  */
 
 import { generateReview } from "@/services/aiService";
+import { withGenerationLanguage } from "@/services/generation/generationLanguage";
 import {
   KNOWLEDGE_BASE_DEEP_SCRAPE_GENERATION_RULES,
   KNOWLEDGE_BASE_ENHANCEMENT_GENERATION_RULES,
@@ -60,6 +61,8 @@ type DraftRunInput = {
   sourceOrganizationId: string;
   signal?: AbortSignal;
   timeoutMs?: number;
+  generationLanguage?: unknown;
+  explicitLanguage?: unknown;
 };
 
 const KB_CONTAMINATION: RegExp[] = [
@@ -317,8 +320,11 @@ export function formatGetoblicKnowledgeBaseDraftUserPrompt(
 
 export function buildGetoblicKnowledgeBaseSystemPrompt(
   usesDeepWebsiteIntelligence: boolean,
+  generationLanguage?: unknown,
+  explicitLanguage?: unknown,
 ): string {
-  return [
+  return withGenerationLanguage(
+    [
     "You write one standalone GetOblic Knowledge Base for voice and support use.",
     "Return only the finished knowledge base body.",
     "Do not generate deployment assets, a strategic blueprint, executive analysis, or a directory description.",
@@ -332,7 +338,13 @@ export function buildGetoblicKnowledgeBaseSystemPrompt(
     `- Never exceed ${GETOBLIC_KNOWLEDGE_BASE_MAX_CHARS} characters.`,
   ]
     .filter(Boolean)
-    .join("\n\n");
+    .join("\n\n"),
+    {
+      language: generationLanguage,
+      surface: "public",
+      explicitLanguage,
+    },
+  );
 }
 
 export function sanitizeGetoblicKnowledgeBaseDraft(raw: string): string {
@@ -453,6 +465,8 @@ export async function generateProspectGetoblicDescriptionDraft(
         generateReview: deps.generateReview,
         signal,
         userPrompt,
+        generationLanguage: input.generationLanguage,
+        explicitLanguage: input.explicitLanguage,
       },
     ),
   );
@@ -476,6 +490,8 @@ export async function generateProspectGetoblicKnowledgeBaseDraft(
   const userPrompt = formatGetoblicKnowledgeBaseDraftUserPrompt(context);
   const systemPrompt = buildGetoblicKnowledgeBaseSystemPrompt(
     context.usesDeepWebsiteIntelligence,
+    input.generationLanguage,
+    input.explicitLanguage,
   );
 
   const text = await runDraft(input, async (signal) => {
@@ -525,6 +541,8 @@ export async function generateClientGetoblicDescriptionDraft(
     clientOrganizationId: string;
     signal?: AbortSignal;
     timeoutMs?: number;
+    generationLanguage?: unknown;
+    explicitLanguage?: unknown;
   },
   deps: GetoblicContentDraftDeps = {},
 ): Promise<GetoblicContentDraftResult> {
@@ -535,6 +553,8 @@ export async function generateClientGetoblicDescriptionDraft(
       sourceOrganizationId: source.sourceOrganizationId,
       signal: input.signal,
       timeoutMs: input.timeoutMs,
+      generationLanguage: input.generationLanguage,
+      explicitLanguage: input.explicitLanguage,
     },
     deps,
   );
@@ -545,6 +565,8 @@ export async function generateClientGetoblicKnowledgeBaseDraft(
     clientOrganizationId: string;
     signal?: AbortSignal;
     timeoutMs?: number;
+    generationLanguage?: unknown;
+    explicitLanguage?: unknown;
   },
   deps: GetoblicContentDraftDeps = {},
 ): Promise<GetoblicContentDraftResult> {
@@ -555,6 +577,8 @@ export async function generateClientGetoblicKnowledgeBaseDraft(
       sourceOrganizationId: source.sourceOrganizationId,
       signal: input.signal,
       timeoutMs: input.timeoutMs,
+      generationLanguage: input.generationLanguage,
+      explicitLanguage: input.explicitLanguage,
     },
     deps,
   );

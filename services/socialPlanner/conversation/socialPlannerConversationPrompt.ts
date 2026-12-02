@@ -4,6 +4,7 @@
  * current L3, history, and the user question distinct.
  */
 
+import { appendGenerationLanguageToSystemPrompt } from "@/services/generation/generationLanguage";
 import {
   buildBoundedContextBlock,
   joinPromptParts,
@@ -193,8 +194,12 @@ export function buildSocialPlannerConversationPrompt(input: {
   assembled: SocialPlannerConversationAssembledContext;
   history: SocialPlannerConversationHistoryMessage[];
   userMessage: string;
+  generationLanguage?: unknown;
 }): SocialPlannerConversationBuiltPrompt {
-  const systemPrompt = SOCIAL_PLANNER_CONVERSATION_SYSTEM_PROMPT;
+  const systemPrompt = appendGenerationLanguageToSystemPrompt(
+    SOCIAL_PLANNER_CONVERSATION_SYSTEM_PROMPT,
+    { language: input.generationLanguage, surface: "conversation" },
+  );
   const userMessage = input.userMessage.trim();
   const maxTotal = SOCIAL_PLANNER_CONVERSATION_LIMITS.maxTotalPromptChars;
 

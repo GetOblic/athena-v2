@@ -20,6 +20,7 @@ import {
 } from "@/services/brain/reasoningPipeline/reasoningPipelinePromptFormatting";
 import type { GenerationBundle } from "@/services/brain/generationContracts/generationContractTypes";
 import { formatRegenerationRunStamp } from "@/lib/regenerationDiagnostics";
+import { readExplicitContentLanguage } from "@/services/generation/generationLanguage";
 
 type PromptAssemblyOptions = {
   qualityRefinementSuffix?: string;
@@ -110,13 +111,18 @@ export function assembleDiscussionAnalysisPrompt(input: {
   discussion: Discussion;
   qualityRefinementSuffix?: string;
   regenerationRunId?: string;
+  generationLanguage?: unknown;
 }): string {
   const executiveContextBlock = buildExecutiveContext(input.bundle, {
     qualityRefinementSuffix: input.qualityRefinementSuffix,
     regenerationRunId: input.regenerationRunId,
     discussion: input.discussion,
   });
-  return buildDiscussionAnalysisPrompt(input.discussion, executiveContextBlock);
+  return buildDiscussionAnalysisPrompt(
+    input.discussion,
+    executiveContextBlock,
+    input.generationLanguage,
+  );
 }
 
 export function assembleExecutiveBriefingPrompt(input: {
@@ -124,13 +130,17 @@ export function assembleExecutiveBriefingPrompt(input: {
   opportunity: Opportunity;
   qualityRefinementSuffix?: string;
   regenerationRunId?: string;
+  generationLanguage?: unknown;
 }): string {
   const executiveContextBlock = buildExecutiveContext(input.bundle, {
     qualityRefinementSuffix: input.qualityRefinementSuffix,
     regenerationRunId: input.regenerationRunId,
     opportunity: input.opportunity as unknown as Record<string, unknown>,
   });
-  const taskPrompt = buildOpportunityReviewPrompt(input.opportunity);
+  const taskPrompt = buildOpportunityReviewPrompt(
+    input.opportunity,
+    input.generationLanguage,
+  );
   return `${executiveContextBlock}\n\n${taskPrompt}`.trim();
 }
 
@@ -172,6 +182,7 @@ export function assembleStrategicBlueprintPrompt(input: {
   analysis?: Record<string, unknown>;
   qualityRefinementSuffix?: string;
   regenerationRunId?: string;
+  generationLanguage?: unknown;
 }): string {
   const executiveContextBlock = buildBlueprintExecutiveContext(input.bundle, {
     qualityRefinementSuffix: input.qualityRefinementSuffix,
@@ -190,6 +201,10 @@ export function assembleStrategicBlueprintPrompt(input: {
       blueprintSelection: true,
     });
 
+  const explicitContentLanguage = readExplicitContentLanguage(
+    executiveContextBlock,
+  );
+
   if (input.analysis) {
     return withPersonaBlueprintContext(
       buildAssetBlueprintFromAnalysisPrompt({
@@ -197,6 +212,8 @@ export function assembleStrategicBlueprintPrompt(input: {
         productionSpecsPrompt,
         discussion: input.discussion,
         analysis: input.analysis,
+        generationLanguage: input.generationLanguage,
+        explicitContentLanguage,
       }),
       input.discussion,
     );
@@ -215,6 +232,8 @@ export function assembleStrategicBlueprintPrompt(input: {
       discussion: input.discussion,
       opportunity: input.opportunity,
       briefing: input.briefing,
+      generationLanguage: input.generationLanguage,
+      explicitContentLanguage,
     }),
     input.discussion,
   );

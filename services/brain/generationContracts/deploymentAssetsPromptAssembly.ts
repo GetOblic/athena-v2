@@ -51,6 +51,10 @@ import {
 } from "@/services/brain/reasoningPipeline/reasoningPipelinePromptFormatting";
 import type { GenerationBundle } from "@/services/brain/generationContracts/generationContractTypes";
 import { formatRegenerationRunStamp } from "@/lib/regenerationDiagnostics";
+import {
+  readExplicitContentLanguage,
+  withGenerationLanguage,
+} from "@/services/generation/generationLanguage";
 import type { OrganizationBrandIdentity } from "@/services/identity/brandIdentity";
 import { formatVisualBrandCreativeDirectionBlock } from "@/services/identity/visualBrandCreativeDirection";
 import { PERSONA_INTELLIGENCE_PLATFORM } from "@/services/personas/personaBridgeMarker";
@@ -281,6 +285,8 @@ export function assembleDeploymentAssetsPrompt(input: {
    * Defaults to analysis for backward-compatible call sites.
    */
   personaPackageKind?: PersonaDeploymentPromptPackageKind;
+  generationLanguage?: unknown;
+  explicitContentLanguage?: unknown;
 }): string {
   const executiveContextBlock = buildDeploymentExecutiveContext(input.bundle, {
     regenerationRunId: input.regenerationRunId,
@@ -468,7 +474,14 @@ ${requiredOutput}
 ${qualityStandard}
 `.trim();
 
-  return [executiveContextBlock, objectiveAndSources].join("\n\n");
+  const prompt = [executiveContextBlock, objectiveAndSources].join("\n\n");
+  return withGenerationLanguage(prompt, {
+    language: input.generationLanguage,
+    surface: "public",
+    explicitLanguage:
+      input.explicitContentLanguage ??
+      readExplicitContentLanguage(executiveContextBlock),
+  });
 }
 
 /** Persona Call 1 — publish-ready 26-asset Prospect catalog with Persona targeting. */

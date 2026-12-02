@@ -10,6 +10,8 @@
  */
 
 import { randomUUID } from "node:crypto";
+import { resolveGenerationLanguage } from "@/services/generation/generationLanguage";
+import { resolveGenerationLanguageForOrganization } from "@/services/generation/generationLanguageResolution";
 import {
   logAthenaLlmRouting,
   resolveModelForStage,
@@ -55,6 +57,9 @@ export type SocialPlannerConversationServiceDeps = {
   listMessages?: typeof listSocialPlannerConversationMessages;
   insertMessagePair?: typeof insertSocialPlannerConversationMessagePair;
   callProvider?: typeof callGeminiViaOpenRouter;
+  resolveGenerationLanguage?: (
+    organizationId: string,
+  ) => Promise<unknown>;
 };
 
 const CONVERSATION_STAGE = "social_calendar_conversation" as const;
@@ -263,10 +268,16 @@ export async function sendSocialPlannerConversation(input: {
       selectedDailyAsset,
     });
 
+    const generationLanguage = input.deps?.resolveGenerationLanguage
+      ? await input.deps.resolveGenerationLanguage(input.organizationId)
+      : input.deps
+        ? resolveGenerationLanguage(undefined)
+        : await resolveGenerationLanguageForOrganization(input.organizationId);
     const built = buildSocialPlannerConversationPrompt({
       assembled,
       history,
       userMessage: request.message,
+      generationLanguage,
     });
 
     const route = resolveModelForStage(CONVERSATION_STAGE);

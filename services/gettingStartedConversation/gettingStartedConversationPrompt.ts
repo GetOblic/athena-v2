@@ -3,6 +3,7 @@
  * Grounds answers in server-owned product context only.
  */
 
+import { appendGenerationLanguageToSystemPrompt } from "@/services/generation/generationLanguage";
 import {
   ATHENA_CONVERSATION_LIMITS,
   type AthenaConversationHistoryMessage,
@@ -108,8 +109,12 @@ export function buildGettingStartedConversationPrompt(input: {
   assembled: GettingStartedConversationAssembledContext;
   history: AthenaConversationHistoryMessage[];
   userMessage: string;
+  generationLanguage?: unknown;
 }): GettingStartedConversationBuiltPrompt {
-  const systemPrompt = GETTING_STARTED_CONVERSATION_SYSTEM_PROMPT;
+  const systemPrompt = appendGenerationLanguageToSystemPrompt(
+    GETTING_STARTED_CONVERSATION_SYSTEM_PROMPT,
+    { language: input.generationLanguage, surface: "conversation" },
+  );
   const userMessage = input.userMessage.trim();
   const maxTotal = ATHENA_CONVERSATION_LIMITS.maxTotalPromptChars;
 

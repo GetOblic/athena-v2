@@ -1,4 +1,5 @@
 import { generateReview, resolveModelForStage } from "@/services/aiService";
+import { resolveGenerationLanguageForOrganization } from "@/services/generation/generationLanguageResolution";
 import {
   THINK_DIFFERENTLY_DEPLOYMENT_ASSETS_STAGE,
   type AthenaExtendedLLMStage,
@@ -135,12 +136,17 @@ export async function generateDeploymentAssets(input: {
    * duplicates of the prior package on the previous attempt.
    */
   divergenceRepairDuplicateKeys?: string[] | null;
+  generationLanguage?: unknown;
 }): Promise<{
   assets: GeneratedDeploymentAssets;
   rawResponse: string;
   model: string;
 }> {
   const generationMode = normalizeExecutiveGenerationMode(input.generationMode);
+  const generationLanguage =
+    input.generationLanguage !== undefined
+      ? input.generationLanguage
+      : await resolveGenerationLanguageForOrganization(input.organizationId);
   const bundle = await resolveDeploymentAssetsGenerationBundle({
     organizationId: input.organizationId,
     discussionId: input.discussionId,
@@ -221,6 +227,7 @@ export async function generateDeploymentAssets(input: {
       generationMode === "think_differently"
         ? (input.strategicBlueprint ?? null)
         : null,
+    generationLanguage,
   };
 
   const finalizePrompt = (standardPrompt: string): string => {

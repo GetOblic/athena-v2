@@ -23,6 +23,7 @@
 
 import { createHash, randomUUID } from "node:crypto";
 import { resolveInteractiveConversationModel } from "@/lib/llm/modelRouting";
+import { resolveGenerationLanguageForOrganization } from "@/services/generation/generationLanguageResolution";
 import {
   FREE_PERSONA_ASK_LIMIT,
   isFreePersonaAskMetered,
@@ -304,10 +305,14 @@ export async function runPersonaConversation(input: {
       assetReference: request.assetReference ?? null,
     });
 
+    const generationLanguage = input.deps?.buildPrompt
+      ? undefined
+      : await resolveGenerationLanguageForOrganization(input.organizationId);
     const built = buildPrompt({
       assembled,
       history: request.history,
       userMessage: request.message,
+      generationLanguage,
     });
 
     const promptHash = hashStable(

@@ -76,7 +76,11 @@ describe("persona stage-5 Ask Athena evidence discipline", () => {
       userMessage: "What motivates this Persona most strongly?",
     });
     assert.equal(built.messages[0]?.role, "system");
-    assert.equal(built.messages[0]?.content, PERSONA_CONVERSATION_SYSTEM_PROMPT);
+    assert.match(
+      built.messages[0]?.content ?? "",
+      /You are Athena, an executive intelligence assistant/,
+    );
+    assert.match(built.messages[0]?.content ?? "", /OUTPUT LANGUAGE/);
     assert.match(
       built.messages.at(-1)?.content ?? "",
       /Authenticated user question/,

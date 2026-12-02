@@ -1,3 +1,5 @@
+import { withGenerationLanguage } from "@/services/generation/generationLanguage";
+
 export const MASTER_IDENTITY_PROFILE_PROMPT_VERSION =
   "master_identity_profile_v1";
 
@@ -7,6 +9,7 @@ export function buildMasterIdentityProfilePrompt(input: {
   website: string | null;
   websiteHomepageText?: string | null;
   usesDeepWebsiteIntelligence?: boolean;
+  generationLanguage?: unknown;
 }) {
   const websiteSectionLabel = input.usesDeepWebsiteIntelligence
     ? "DEEP WEBSITE INTELLIGENCE"
@@ -16,7 +19,7 @@ export function buildMasterIdentityProfilePrompt(input: {
     ? "Deep multi-page website intelligence is available. Prefer secondary-page evidence for hidden signals and coverage judgments. Do not claim pages were analyzed unless supported by this corpus."
     : "Only homepage-level website content is available. State homepage-only evidence limits clearly. Prefer fewer hidden signals over weak filler.";
 
-  return `
+  return withGenerationLanguage(`
 You are Athena's identity compiler.
 
 Transform the user's free-form profile, expertise, website URL, and website content into a structured Master Identity Profile.
@@ -137,5 +140,7 @@ ${input.website || ""}
 
 ${websiteSectionLabel}:
 ${input.websiteHomepageText || ""}
-`.trim();
+`.trim(),
+    { language: input.generationLanguage, surface: "internal" },
+  );
 }

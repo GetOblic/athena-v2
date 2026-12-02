@@ -27,6 +27,7 @@ import { buildOpportunityReviewPrompt } from "@/services/ai/prompts/opportunityR
 import { ELEVATE_STRATEGY_PROMPT_VERSION } from "@/services/ai/prompts/elevateStrategyPrompt";
 import { DISCUSSION_ANALYSIS_PROMPT_VERSION } from "@/services/ai/prompts/discussionAnalysisPrompt";
 import { OPPORTUNITY_REVIEW_PROMPT_VERSION } from "@/services/ai/prompts/opportunityReviewPrompt";
+import { resolveGenerationLanguageForOrganization } from "@/services/generation/generationLanguageResolution";
 import { buildAnalysisThreadBody } from "@/lib/discussionContent";
 import { createDiscussionAnalysis } from "@/services/discussionAnalysisService";
 import { getDiscussionUpdatesByDiscussionId } from "@/services/discussionUpdateService";
@@ -112,6 +113,7 @@ async function runDeploymentAssetsStage(input: {
   discussionId: string;
   regenerationRunId?: string;
   explicitRegeneration?: boolean;
+  generationLanguage?: unknown;
   opportunity?: Awaited<ReturnType<typeof upsertOpportunityFromAnalysis>> | null;
   review?: Awaited<ReturnType<typeof upsertReviewFromGeneration>> | null;
   parsedAnalysis: GeneratedDiscussionAnalysis;
@@ -131,6 +133,7 @@ async function runDeploymentAssetsStage(input: {
     discussionId: input.discussionId,
     organizationId: input.organizationId,
     explicitRegeneration: input.explicitRegeneration,
+    generationLanguage: input.generationLanguage,
   });
 
   return persistDeploymentAssets({
@@ -385,6 +388,7 @@ async function generateAssetBlueprint(input: {
   brainContextPrompt?: string;
   regenerationRunId?: string;
   explicitRegeneration?: boolean;
+  generationLanguage?: unknown;
 }): Promise<BlueprintGenerationOutcome> {
   try {
     if (input.opportunity && input.review) {
@@ -396,6 +400,7 @@ async function generateAssetBlueprint(input: {
         brainContextPrompt: input.brainContextPrompt,
         regenerationRunId: input.regenerationRunId,
         explicitRegeneration: input.explicitRegeneration,
+        generationLanguage: input.generationLanguage,
       });
     }
 
@@ -406,6 +411,7 @@ async function generateAssetBlueprint(input: {
       brainContextPrompt: input.brainContextPrompt,
       regenerationRunId: input.regenerationRunId,
       explicitRegeneration: input.explicitRegeneration,
+      generationLanguage: input.generationLanguage,
     });
   } catch (error) {
     console.error("generateAssetBlueprint failed:", error);
@@ -647,6 +653,8 @@ async function processDiscussionEndToEndInternal(
   const startedAt = Date.now();
   const regenerationRunId = runContext?.regenerationRunId;
   const explicitRegeneration = Boolean(runContext?.explicitRegeneration);
+  const generationLanguage =
+    await resolveGenerationLanguageForOrganization(organizationId);
 
   logRegenerationEvent("REGENERATION_STARTED", {
     discussionId,
@@ -717,6 +725,7 @@ async function processDiscussionEndToEndInternal(
               discussion: analysisDiscussion,
               qualityRefinementSuffix: refinementSuffix,
               regenerationRunId,
+              generationLanguage,
             });
             logRegenerationForensic("PROMPT_ASSEMBLED", {
               stage: "discussion_analysis",
@@ -751,6 +760,7 @@ async function processDiscussionEndToEndInternal(
           bundle: analysisBundle,
           discussion: analysisDiscussion,
           regenerationRunId,
+          generationLanguage,
         });
         logRegenerationForensic("PROMPT_ASSEMBLED", {
           stage: "discussion_analysis.fallback",
@@ -773,6 +783,7 @@ async function processDiscussionEndToEndInternal(
         buildDiscussionAnalysisPrompt(
           analysisDiscussion,
           legacyBrainPrompt ?? "",
+          generationLanguage,
         ),
         regenerationRunId,
       );
@@ -882,6 +893,7 @@ async function processDiscussionEndToEndInternal(
         discussionId,
         regenerationRunId,
         explicitRegeneration,
+        generationLanguage,
         parsedAnalysis,
       });
       analysisForBlueprint = deploymentResult.analysis;
@@ -935,6 +947,7 @@ async function processDiscussionEndToEndInternal(
       brainContextPrompt: legacyBrainPrompt ?? undefined,
       regenerationRunId,
       explicitRegeneration,
+      generationLanguage,
     });
 
     if (explicitRegeneration && blueprintOutcome.blueprintGenerated) {
@@ -1024,6 +1037,7 @@ async function processDiscussionEndToEndInternal(
               opportunity,
               qualityRefinementSuffix: refinementSuffix,
               regenerationRunId,
+              generationLanguage,
             });
             return generateReview(
               prompt,
@@ -1053,6 +1067,7 @@ async function processDiscussionEndToEndInternal(
           bundle: briefingBundle,
           opportunity,
           regenerationRunId,
+          generationLanguage,
         });
         rawReview = await generateReview(
           prompt,
@@ -1068,7 +1083,7 @@ async function processDiscussionEndToEndInternal(
     } else {
       rawReview = await generateReview(
         appendRegenerationRunStamp(
-          buildOpportunityReviewPrompt(opportunity),
+          buildOpportunityReviewPrompt(opportunity, generationLanguage),
           regenerationRunId,
         ),
         buildLlmMeta(
@@ -1138,6 +1153,7 @@ async function processDiscussionEndToEndInternal(
       discussionId,
       regenerationRunId,
       explicitRegeneration,
+      generationLanguage,
       opportunity,
       review,
       parsedAnalysis,
@@ -1200,6 +1216,7 @@ async function processDiscussionEndToEndInternal(
     brainContextPrompt: legacyBrainPrompt ?? undefined,
     regenerationRunId,
     explicitRegeneration,
+    generationLanguage,
   });
 
   if (analysisBundle && briefingBundle) {

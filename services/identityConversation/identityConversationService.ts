@@ -17,6 +17,7 @@
  */
 
 import { randomUUID } from "node:crypto";
+import { resolveGenerationLanguageForOrganization } from "@/services/generation/generationLanguageResolution";
 import {
   FREE_IDENTITY_ASK_LIMIT,
   isFreeIdentityAskMetered,
@@ -146,10 +147,14 @@ export async function runIdentityConversation(input: {
       userId: input.userId,
     });
 
+    const generationLanguage = input.deps?.buildPrompt
+      ? undefined
+      : await resolveGenerationLanguageForOrganization(input.organizationId);
     const built = buildPrompt({
       assembled,
       history: request.history,
       userMessage: request.message,
+      generationLanguage,
     });
 
     const promptHash = hashStable(

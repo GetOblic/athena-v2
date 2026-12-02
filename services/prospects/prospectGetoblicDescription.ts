@@ -8,6 +8,8 @@
  */
 
 import { generateReview } from "@/services/aiService";
+import { selectEvidenceText } from "@/services/websiteLearning/evidenceSelection";
+import { withGenerationLanguage } from "@/services/generation/generationLanguage";
 import {
   GETOBLIC_DESCRIPTION_MAX_CHARS,
   parseProspectGeneratedListingDescription,
@@ -172,6 +174,17 @@ export const GETOBLIC_DESCRIPTION_SYSTEM_PROMPT = [
   "No headings, markdown, bullets, \"Description:\", analysis, source notes, fact lists, confidence scores, strategy, reasoning, stage labels, or meta commentary.",
 ].join("\n");
 
+export function buildGetoblicDescriptionSystemPrompt(input?: {
+  generationLanguage?: unknown;
+  explicitLanguage?: unknown;
+}): string {
+  return withGenerationLanguage(GETOBLIC_DESCRIPTION_SYSTEM_PROMPT, {
+    language: input?.generationLanguage,
+    surface: "public",
+    explicitLanguage: input?.explicitLanguage,
+  });
+}
+
 export type GetoblicDescriptionIdentityAnchors = {
   name: string;
   city: string | null;
@@ -187,6 +200,7 @@ export type GetoblicDescriptionTrustedContext = {
 export type GenerateProspectGetoblicDescriptionInput = {
   prospectId: string;
   organizationId: string;
+  generationLanguage?: unknown;
 };
 
 export type GenerateProspectGetoblicDescriptionDeps = {
@@ -248,7 +262,9 @@ function compactText(value: unknown, max = 2000): string | null {
   if (typeof value !== "string") return null;
   const trimmed = value.replace(/\s+/g, " ").trim();
   if (!trimmed) return null;
-  return trimmed.length > max ? trimmed.slice(0, max).trim() : trimmed;
+  if (trimmed.length <= max) return trimmed;
+  const selected = selectEvidenceText(trimmed, max).trim();
+  return selected || null;
 }
 
 const PRICING_FIELD_KEYS = new Set([
@@ -675,6 +691,8 @@ export async function generateGetoblicDescriptionText(
     signal?: AbortSignal;
     /** Draft regeneration may append bounded facts. The public route omits this. */
     userPrompt?: string;
+    generationLanguage?: unknown;
+    explicitLanguage?: unknown;
   } = {},
 ): Promise<string> {
   if (!hasUsableWebsiteIntelligence(context.websiteIntelligence)) {
@@ -692,7 +710,10 @@ export async function generateGetoblicDescriptionText(
   let rawOutput: string;
   try {
     rawOutput = await generate(userPrompt, {
-      systemPrompt: GETOBLIC_DESCRIPTION_SYSTEM_PROMPT,
+      systemPrompt: buildGetoblicDescriptionSystemPrompt({
+        generationLanguage: deps.generationLanguage,
+        explicitLanguage: deps.explicitLanguage,
+      }),
       generationKind: "generic_review",
       athenaStage: "generic_review",
       stage: "prospect.getoblic_description",
@@ -780,6 +801,7 @@ export async function generateProspectGetoblicDescription(
   const context = buildGetoblicDescriptionContext(prospect);
   const description = await generateGetoblicDescriptionText(context, {
     generateReview: generate,
+    generationLanguage: input.generationLanguage,
   });
   const generated: ProspectGeneratedListingDescription = {
     description,

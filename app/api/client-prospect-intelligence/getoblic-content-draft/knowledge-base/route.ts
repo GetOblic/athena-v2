@@ -3,6 +3,7 @@ import {
   OrganizationAccessError,
   requireCurrentOrganizationContext,
 } from "@/services/organizationService";
+import { resolveGenerationLanguageForOrganization } from "@/services/generation/generationLanguageResolution";
 import {
   generateClientGetoblicKnowledgeBaseDraft,
   mapGetoblicContentDraftError,
@@ -23,9 +24,12 @@ function json(data: unknown, status = 200) {
 export async function POST(request: Request) {
   try {
     const { organizationId } = await requireCurrentOrganizationContext();
+    const generationLanguage =
+      await resolveGenerationLanguageForOrganization(organizationId);
     const draft = await generateClientGetoblicKnowledgeBaseDraft({
       clientOrganizationId: organizationId,
       signal: request.signal,
+      generationLanguage,
     });
     return json(draft);
   } catch (error) {

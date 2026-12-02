@@ -1,8 +1,8 @@
 /**
- * Authoritative Account/UI language contract.
- * Used by tenant presentation only.
- * Does not control generated-content language.
- * Must not be imported by workers or AI composers.
+ * Authoritative language codes and normalization.
+ * Account presentation uses these codes. Generated prose reuses them
+ * through the generation language helper. This module does not load
+ * presentation catalogs.
  * Does not infer language from website, Persona, geography, browser, or cookies.
  */
 

@@ -2,6 +2,7 @@ import {
   SHARED_ANTI_GENERIC_RULES,
   SHARED_OUTPUT_DIVERSITY_RULES,
 } from "@/services/ai/prompts/sharedPromptConstraints";
+import { withGenerationLanguage } from "@/services/generation/generationLanguage";
 
 export const ASSET_BLUEPRINT_PROMPT_VERSION =
   "asset_blueprint_v10_trend_social_prompt";
@@ -161,15 +162,24 @@ export function buildAssetBlueprintPrompt(input: {
   discussion: Record<string, unknown>;
   opportunity: Record<string, unknown>;
   briefing: Record<string, unknown>;
+  generationLanguage?: unknown;
+  explicitContentLanguage?: unknown;
 }) {
-  return buildBlueprintPromptBody({
-    executiveContextPrompt: input.executiveContextPrompt,
-    productionSpecsPrompt: input.productionSpecsPrompt,
-    discussion: input.discussion,
-    supplementalLabel: "Opportunity",
-    supplementalSource: input.opportunity,
-    supplementalSecondary: input.briefing,
-  });
+  return withGenerationLanguage(
+    buildBlueprintPromptBody({
+      executiveContextPrompt: input.executiveContextPrompt,
+      productionSpecsPrompt: input.productionSpecsPrompt,
+      discussion: input.discussion,
+      supplementalLabel: "Opportunity",
+      supplementalSource: input.opportunity,
+      supplementalSecondary: input.briefing,
+    }),
+    {
+      language: input.generationLanguage,
+      surface: "blueprint",
+      explicitLanguage: input.explicitContentLanguage,
+    },
+  );
 }
 
 export function buildAssetBlueprintFromAnalysisPrompt(input: {
@@ -177,14 +187,23 @@ export function buildAssetBlueprintFromAnalysisPrompt(input: {
   productionSpecsPrompt: string;
   discussion: Record<string, unknown>;
   analysis: Record<string, unknown>;
+  generationLanguage?: unknown;
+  explicitContentLanguage?: unknown;
 }) {
-  return buildBlueprintPromptBody({
-    executiveContextPrompt: input.executiveContextPrompt,
-    productionSpecsPrompt: input.productionSpecsPrompt,
-    discussion: input.discussion,
-    supplementalLabel: "Executive Intelligence",
-    supplementalSource: input.analysis,
-  });
+  return withGenerationLanguage(
+    buildBlueprintPromptBody({
+      executiveContextPrompt: input.executiveContextPrompt,
+      productionSpecsPrompt: input.productionSpecsPrompt,
+      discussion: input.discussion,
+      supplementalLabel: "Executive Intelligence",
+      supplementalSource: input.analysis,
+    }),
+    {
+      language: input.generationLanguage,
+      surface: "blueprint",
+      explicitLanguage: input.explicitContentLanguage,
+    },
+  );
 }
 
 export function getAssetBlueprintOutputSchemaForDebug(): string {

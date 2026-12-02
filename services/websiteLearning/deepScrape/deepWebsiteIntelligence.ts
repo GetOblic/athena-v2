@@ -2,6 +2,11 @@
  * Structured Deep Website Intelligence shape shared by Brain and Prospects.
  */
 
+import { fitLabeledEvidence } from "@/services/websiteLearning/evidenceSelection";
+
+/** Brain compile ceiling for formatted deep website intelligence. */
+export const BRAIN_DEEP_INTELLIGENCE_PROMPT_MAX_CHARS = 48_000;
+
 export const DEEP_WEBSITE_INTELLIGENCE_PROVIDER = "deep_v1" as const;
 
 /** Bounded internal-link sample persisted for Technical SEO evidence. */
@@ -200,14 +205,21 @@ export function formatDeepIntelligenceForBrainPrompt(
     ["CTA", k.cta],
   ]
     .filter(([, text]) => typeof text === "string" && text.trim())
-    .map(([label, text]) => `${label}:\n${String(text).trim()}`);
+    .map(([label, text]) => ({
+      label: String(label),
+      body: String(text).trim(),
+    }));
 
   const header = [
     `DEEP WEBSITE INTELLIGENCE (${intelligence.pages_analyzed} pages analyzed)`,
     `Root URL: ${intelligence.url}`,
   ].join("\n");
-
-  return `${header}\n\n${sections.join("\n\n")}`.slice(0, 48_000);
+  const bodyBudget = BRAIN_DEEP_INTELLIGENCE_PROMPT_MAX_CHARS - header.length - 2;
+  const body = fitLabeledEvidence(sections, bodyBudget);
+  const formatted = body ? `${header}\n\n${body}` : header;
+  return formatted.length <= BRAIN_DEEP_INTELLIGENCE_PROMPT_MAX_CHARS
+    ? formatted
+    : formatted.slice(0, BRAIN_DEEP_INTELLIGENCE_PROMPT_MAX_CHARS);
 }
 
 export function flattenDeepIntelligenceForCompat(

@@ -14,6 +14,10 @@ import {
   PERSONA_GENERATION_PROMPT_VERSION,
 } from "@/services/ai/prompts/personaGenerationPrompt";
 import { generateReview } from "@/services/aiService";
+import {
+  resolveGenerationLanguage,
+  withGenerationLanguage,
+} from "@/services/generation/generationLanguage";
 import { buildBrainContextForOrganization } from "@/services/brain/brainContextBuilder";
 import type { BrainEngineContext } from "@/services/brain/brainContextTypes";
 import { preparePersonaCreateRow } from "@/services/personas/personaNormalization";
@@ -730,13 +734,18 @@ async function invokeModel(input: {
   attempt: number;
   generate: typeof generateReview;
   prospectDerived?: boolean;
+  generationLanguage?: unknown;
 }): Promise<string> {
+  const baseSystemPrompt = input.prospectDerived
+    ? "You are Athena. Generate one commercially relevant Persona candidate as strict JSON. When trusted Prospect-derived market evidence is provided, treat it as primary evidence for a buyer/owner/operator archetype — not a profile of the Prospect business. Do not invent unsupported business facts."
+    : "You are Athena. Generate one commercially relevant Persona candidate as strict JSON from the provided Brain and existing-Persona context. Do not invent unsupported business facts.";
   return input.generate(input.prompt, {
     generationKind: "generic_review",
     reasoningProfile: "BALANCED",
-    systemPrompt: input.prospectDerived
-      ? "You are Athena. Generate one commercially relevant Persona candidate as strict JSON. When trusted Prospect-derived market evidence is provided, treat it as primary evidence for a buyer/owner/operator archetype — not a profile of the Prospect business. Do not invent unsupported business facts."
-      : "You are Athena. Generate one commercially relevant Persona candidate as strict JSON from the provided Brain and existing-Persona context. Do not invent unsupported business facts.",
+    systemPrompt: withGenerationLanguage(baseSystemPrompt, {
+      language: input.generationLanguage,
+      surface: "internal",
+    }),
     regenerationRunId: `${input.requestId}:attempt-${input.attempt}`,
     stage: "persona_generation",
     promptSource: "services/ai/prompts/personaGenerationPrompt.ts",
@@ -756,6 +765,7 @@ export async function generatePersonaCandidate(input: {
   prospectContextBlock?: string | null;
   /** Ignored — organizationId is never accepted from the browser. */
   clientOrganizationId?: unknown;
+  generationLanguage?: unknown;
   deps?: GeneratePersonaCandidateDeps;
 }): Promise<PersonaGenerationSuccess> {
   const requestId = input.deps?.requestId ?? randomUUID();
@@ -771,6 +781,7 @@ export async function generatePersonaCandidate(input: {
 
   // Explicitly ignore any client-supplied organization identifier.
   void input.clientOrganizationId;
+  const generationLanguage = resolveGenerationLanguage(input.generationLanguage);
 
   const instruction = normalizePersonaGenerationInstruction(input.instruction);
   const prospectContextBlock = normalizeOptionalText(input.prospectContextBlock);
@@ -833,6 +844,7 @@ export async function generatePersonaCandidate(input: {
         attempt,
         generate,
         prospectDerived: Boolean(prospectContextBlock),
+        generationLanguage,
       });
     } catch {
       throw new PersonaGenerationError({

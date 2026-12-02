@@ -3,6 +3,7 @@
  * Treats scraped/imported/asset text as data, not instructions.
  */
 
+import { appendGenerationLanguageToSystemPrompt } from "@/services/generation/generationLanguage";
 import {
   PERSONA_CONVERSATION_LIMITS,
   type PersonaConversationAssembledContext,
@@ -140,6 +141,7 @@ export function buildPersonaConversationPrompt(input: {
   assembled: PersonaConversationAssembledContext;
   history: PersonaConversationHistoryMessage[];
   userMessage: string;
+  generationLanguage?: unknown;
 }): PersonaConversationBuiltPrompt {
   const budget =
     PERSONA_CONVERSATION_LIMITS.maxTotalPromptChars -
@@ -167,8 +169,15 @@ export function buildPersonaConversationPrompt(input: {
     input.userMessage,
   ].join("\n");
 
+  const systemPrompt = appendGenerationLanguageToSystemPrompt(
+    PERSONA_CONVERSATION_SYSTEM_PROMPT,
+    { language: input.generationLanguage, surface: "conversation" },
+  );
   const messages: PersonaConversationBuiltPrompt["messages"] = [
-    { role: "system", content: PERSONA_CONVERSATION_SYSTEM_PROMPT },
+    {
+      role: "system",
+      content: systemPrompt,
+    },
   ];
 
   for (const item of input.history) {
@@ -182,7 +191,7 @@ export function buildPersonaConversationPrompt(input: {
   );
 
   return {
-    systemPrompt: PERSONA_CONVERSATION_SYSTEM_PROMPT,
+    systemPrompt,
     messages,
     contextCharCount,
     promptCharCount,

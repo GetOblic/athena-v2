@@ -505,7 +505,7 @@ export function formatExecutiveUnderstandingForPrompt(
       : "",
     "",
     "INSTRUCTIONS:",
-    "Express this executive understanding in generated language.",
+    "Follow the OUTPUT LANGUAGE instruction for human-readable prose in this executive understanding.",
     "Do not contradict strategic direction, buyer understanding, or opportunity importance.",
     "Historical evidence enriches output when present but is never required.",
   ];

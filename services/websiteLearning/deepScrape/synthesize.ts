@@ -3,6 +3,8 @@
  */
 
 import { generateReview } from "@/services/aiService";
+import { selectEvidenceText } from "@/services/websiteLearning/evidenceSelection";
+import { withGenerationLanguage } from "@/services/generation/generationLanguage";
 import {
   type DeepBusinessKnowledge,
   type DeepCrawledPage,
@@ -141,32 +143,10 @@ export function mapSynthesisPagesToDeepCrawledPages(
   });
 }
 
-export function buildDeepSynthesisPrompt(input: {
-  rootUrl: string;
-  pages: SynthesisPageRecord[];
-}): string {
-  const pageBlocks = input.pages
-    .map((page, index) => {
-      return [
-        `PAGE ${index + 1}`,
-        `URL: ${page.url}`,
-        `TYPE: ${page.pageType}`,
-        `TITLE: ${page.title ?? ""}`,
-        `CONTENT:`,
-        page.text.slice(0, 6_000),
-      ].join("\n");
-    })
-    .join("\n\n---\n\n");
+/** Per-page evidence ceiling inside the synthesis prompt. Crawl limits are unchanged. */
+export const DEEP_SYNTHESIS_PAGE_CHAR_LIMIT = 6_000;
 
-  return `
-You are Athena's website intelligence synthesizer.
-
-Given crawled pages from ONE business website, extract structured business knowledge.
-Do not invent facts. If unknown, use an empty string.
-Prefer concrete offers, audiences, differentiators, and commercial language.
-
-Return ONLY valid JSON with exactly these string fields:
-{
+const DEEP_SYNTHESIS_JSON_SCHEMA = `{
   "positioning": "",
   "about": "",
   "products": "",
@@ -186,20 +166,94 @@ Return ONLY valid JSON with exactly these string fields:
   "contact_information": "",
   "brand_tone": "",
   "cta": ""
+}`;
+
+function sourceWebsiteLanguageMetadata(pages: SynthesisPageRecord[]): string {
+  const counts = new Map<string, number>();
+  for (const page of pages) {
+    const declared = page.htmlLanguage?.trim();
+    if (!declared) continue;
+    counts.set(declared, (counts.get(declared) ?? 0) + 1);
+  }
+  if (counts.size === 0) {
+    return "SOURCE WEBSITE LANGUAGE: not declared on the crawled pages.";
+  }
+  const parts = [...counts.entries()].map(
+    ([language, count]) => `${language} (${count} pages)`,
+  );
+  return `SOURCE WEBSITE LANGUAGE (metadata only; do not use it as the output language): ${parts.join(", ")}`;
 }
+
+export function buildDeepSynthesisPrompt(input: {
+  rootUrl: string;
+  pages: SynthesisPageRecord[];
+  generationLanguage?: unknown;
+}): string {
+  const pageBlocks = input.pages
+    .map((page, index) => {
+      return [
+        `PAGE ${index + 1}`,
+        `URL: ${page.url}`,
+        `TYPE: ${page.pageType}`,
+        `TITLE: ${page.title ?? ""}`,
+        `HTML_LANGUAGE: ${page.htmlLanguage?.trim() || "not declared"}`,
+        `CONTENT:`,
+        selectEvidenceText(page.text, DEEP_SYNTHESIS_PAGE_CHAR_LIMIT),
+      ].join("\n");
+    })
+    .join("\n\n---\n\n");
+
+  return withGenerationLanguage(`
+You are Athena's website intelligence synthesizer.
+
+Given crawled pages from ONE business website, write comprehensive, evidence-grounded business knowledge.
+This is a business record, not a short editorial summary and not a sales pitch.
+Describe only the crawled business. Do not recommend a product, write a sales pitch, or mention GetOblic.
+
+Use the existing fields below. Put each fact in the field that describes it, and leave a field empty when the pages do not support it.
+Do not force a fact into an unrelated field.
+Cover every dimension the pages actually document:
+1. Precise business positioning.
+2. Detailed product families and specializations, including distinct products that share a brand or category.
+3. Specific service capabilities.
+4. Named brands, manufacturers, and partners, each with the fact that makes the name meaningful.
+5. The documented business model.
+6. Customer and professional segments.
+7. Verified geographic coverage and locations.
+8. Materials and technical expertise, including specifications that are written on the pages.
+9. Named projects and collaborations.
+10. Documented competitive differentiators.
+11. Credentials and trust signals.
+12. Commercial processes and delivery capabilities.
+
+Write information-dense prose. Use a compact semicolon-separated enumeration for names, locations, products, materials, or specifications.
+Keep proper names and the specific fact attached to each name.
+Distinguish documented facts from inference. When you infer, say that it is an inference.
+If a field is not documented and cannot be inferred from these pages, use an empty string.
+Do not invent missing information.
+Do not fabricate names, relationships, locations, credentials, customer segments, or partnerships.
+Do not add an empty section or a heading that the pages do not support.
+
+Return ONLY valid JSON with exactly these string fields:
+${DEEP_SYNTHESIS_JSON_SCHEMA}
 
 ROOT URL:
 ${input.rootUrl}
 
+${sourceWebsiteLanguageMetadata(input.pages)}
+
 CRAWLED PAGES:
 ${pageBlocks}
-`.trim();
+`.trim(),
+    { language: input.generationLanguage, surface: "internal" },
+  );
 }
 
 export async function synthesizeDeepWebsiteIntelligence(input: {
   rootUrl: string;
   pages: SynthesisPageRecord[];
   crawlSummary: DeepCrawlSummary;
+  generationLanguage?: unknown;
 }): Promise<DeepWebsiteIntelligence> {
   if (input.pages.length === 0) {
     throw new Error("INSUFFICIENT_USEFUL_CONTENT");
@@ -208,6 +262,7 @@ export async function synthesizeDeepWebsiteIntelligence(input: {
   const prompt = buildDeepSynthesisPrompt({
     rootUrl: input.rootUrl,
     pages: input.pages,
+    generationLanguage: input.generationLanguage,
   });
 
   const raw = await generateReview(prompt, {

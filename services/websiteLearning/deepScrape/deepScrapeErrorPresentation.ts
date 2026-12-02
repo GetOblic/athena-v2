@@ -5,7 +5,7 @@
  */
 
 import type { PublishedGenerationRecoveryLookup } from "@/services/generationJobs/generationJobService";
-import { websiteIntelligenceHasUsableContent } from "@/services/prospects/prospectWebsiteLearningPolicy";
+import { deepIntelligenceHasUsableContent } from "@/services/websiteLearning/deepScrape/deepWebsiteIntelligence";
 import { formatTenantDeepScrapeError } from "@/services/websiteLearning/deepScrape/deepScrapeJobTypes";
 
 const FOLLOW_ON_GENERATION_CODES = new Set([
@@ -71,9 +71,18 @@ function websiteResearchSupersedes(input: {
   failedAt: number;
 }): boolean {
   const intelligence = input.prospect.websiteIntelligence;
-  if (!websiteIntelligenceHasUsableContent(intelligence)) return false;
+  if (!intelligence) return false;
+  // A failed full Deep Scrape is recovered only by a later full Deep Scrape.
+  if (intelligence.provider !== "deep_v1") return false;
+  if (
+    typeof intelligence.pages_analyzed !== "number" ||
+    !(intelligence.pages_analyzed > 0)
+  ) {
+    return false;
+  }
+  if (!deepIntelligenceHasUsableContent(intelligence)) return false;
   const scrapedAt =
-    intelligence && typeof intelligence.scraped_at === "string"
+    typeof intelligence.scraped_at === "string"
       ? Date.parse(intelligence.scraped_at)
       : Number.NaN;
   return Number.isFinite(scrapedAt) && scrapedAt > input.failedAt;

@@ -1,4 +1,5 @@
 import type { Opportunity } from "@/services/opportunityService";
+import { withGenerationLanguage } from "@/services/generation/generationLanguage";
 import {
   SHARED_DEPLOYMENT_QUALITY,
   SHARED_JSON_OUTPUT_RULES,
@@ -7,8 +8,11 @@ import {
 export const OPPORTUNITY_REVIEW_PROMPT_VERSION =
   "opportunity_review_v6_reasoning";
 
-export function buildOpportunityReviewPrompt(opportunity: Opportunity): string {
-  return `
+export function buildOpportunityReviewPrompt(
+  opportunity: Opportunity,
+  generationLanguage?: unknown,
+): string {
+  return withGenerationLanguage(`
 === OBJECTIVE ===
 Produce an executive briefing and paste-ready deployment assets for this opportunity.
 
@@ -46,5 +50,7 @@ confidence must be integer 0-100.
 === QUALITY STANDARD ===
 ${SHARED_DEPLOYMENT_QUALITY}
 Briefing summary stays analytical. recommended_response holds deployment copy; cta holds one exact CTA sentence.
-`.trim();
+`.trim(),
+    { language: generationLanguage, surface: "internal" },
+  );
 }

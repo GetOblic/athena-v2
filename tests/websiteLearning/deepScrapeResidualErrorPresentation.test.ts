@@ -71,6 +71,23 @@ function usableResearch(scrapedAt: string): Record<string, unknown> {
   };
 }
 
+function deepResearch(
+  scrapedAt: string,
+  overrides: Record<string, unknown> = {},
+): Record<string, unknown> {
+  return {
+    provider: "deep_v1",
+    url: "https://www.davidb.paris/",
+    pages_analyzed: 33,
+    scraped_at: scrapedAt,
+    business_knowledge: {
+      positioning:
+        "Prestigious, sophisticated, architectural, expert, and attentive.",
+    },
+    ...overrides,
+  };
+}
+
 function publishedGeneration(
   overrides: Partial<Extract<PublishedGenerationRecoveryLookup, { outcome: "found" }>> = {},
 ): PublishedGenerationRecoveryLookup {
@@ -100,11 +117,11 @@ describe("prospect deep scrape residual error presentation", () => {
     );
   });
 
-  it("supersedes a historical provider failure after newer website research", async () => {
+  it("supersedes a historical provider failure after newer usable deep_v1 research", async () => {
     let recoveryReads = 0;
     const presented = await presentProspectDeepScrapeJobError({
       job: failedJob(),
-      prospect: prospect(usableResearch(LATER_RESEARCH_AT)),
+      prospect: prospect(deepResearch(LATER_RESEARCH_AT)),
       loadGenerationRecovery: async () => {
         recoveryReads += 1;
         return publishedGeneration();
@@ -115,6 +132,66 @@ describe("prospect deep scrape residual error presentation", () => {
     assert.equal(presented.errorMessage, null);
     assert.equal(presented.errorCode, null);
     assert.equal(recoveryReads, 0);
+  });
+
+  it("does not let homepage_only research supersede a failed full Deep Scrape", async () => {
+    let recoveryReads = 0;
+    const presented = await presentProspectDeepScrapeJobError({
+      job: failedJob(),
+      prospect: prospect(usableResearch(LATER_RESEARCH_AT)),
+      loadGenerationRecovery: async () => {
+        recoveryReads += 1;
+        return publishedGeneration();
+      },
+    });
+
+    assert.equal(presented.errorSuperseded, false);
+    assert.equal(presented.errorCode, TENANT_SAFE_DEEP_SCRAPE_ERROR_CODE);
+    assert.equal(presented.errorMessage, DEEP_SCRAPE_GENERIC_FAILURE_MESSAGE);
+    assert.equal(recoveryReads, 0);
+  });
+
+  it("rejects deep_v1 recovery that is empty, unpaged, unknown, or not strictly newer", async () => {
+    const cases = [
+      deepResearch(LATER_RESEARCH_AT, { pages_analyzed: 0 }),
+      deepResearch(LATER_RESEARCH_AT, {
+        business_knowledge: { positioning: "   ", about: "" },
+      }),
+      deepResearch(LATER_RESEARCH_AT, { provider: "custom_archive" }),
+      deepResearch(LATER_RESEARCH_AT, { scraped_at: undefined }),
+      deepResearch(LATER_RESEARCH_AT, { scraped_at: "not-a-timestamp" }),
+      deepResearch(FAILURE_AT),
+      deepResearch("2026-12-02T11:26:10.000Z"),
+    ];
+
+    for (const intelligence of cases) {
+      const presented = await presentProspectDeepScrapeJobError({
+        job: failedJob(),
+        prospect: prospect(intelligence),
+        loadGenerationRecovery: async () => publishedGeneration(),
+      });
+      assert.equal(presented.errorSuperseded, false);
+      assert.equal(presented.errorCode, TENANT_SAFE_DEEP_SCRAPE_ERROR_CODE);
+    }
+  });
+
+  it("keeps the David B historical synthesis failure superseded by the stored deep_v1 research", async () => {
+    const presented = await presentProspectDeepScrapeJobError({
+      job: failedJob({
+        completedAt: "2026-12-02T11:26:11Z",
+        updatedAt: "2026-12-02T11:26:11Z",
+      }),
+      prospect: prospect(
+        deepResearch("2026-12-02T12:34:43.359Z", {
+          pages_analyzed: 33,
+          url: "https://www.davidb.paris/",
+        }),
+      ),
+    });
+
+    assert.equal(presented.errorSuperseded, true);
+    assert.equal(presented.errorCode, null);
+    assert.equal(presented.errorMessage, null);
   });
 
   it("keeps a newer genuine failure visible beside an older Ready version", async () => {

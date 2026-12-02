@@ -11,6 +11,7 @@ import {
   toSynthesisPages,
 } from "@/services/websiteLearning/deepScrape/crawler/crawleeAdapter";
 import type { CrawlerProgress } from "@/services/websiteLearning/deepScrape/crawler/crawlerTypes";
+import { resolveGenerationLanguageForOrganization } from "@/services/generation/generationLanguageResolution";
 import { synthesizeDeepWebsiteIntelligence } from "@/services/websiteLearning/deepScrape/synthesize";
 import type { DeepWebsiteIntelligence } from "@/services/websiteLearning/deepScrape/deepWebsiteIntelligence";
 import { logDeepScrapeEvent } from "@/services/websiteLearning/deepScrape/observability";
@@ -103,10 +104,14 @@ export async function runDeepWebsiteCrawl(input: {
   });
 
   const crawlSummary = buildSummaryFromNormalizedPages(crawl.pages);
+  const generationLanguage = await resolveGenerationLanguageForOrganization(
+    input.organizationId,
+  );
   const intelligence = await synthesizeDeepWebsiteIntelligence({
     rootUrl: root.url,
     pages: toSynthesisPages(crawl.pages),
     crawlSummary,
+    generationLanguage,
   });
 
   logDeepScrapeEvent("deep_scrape_synthesis_completed", {

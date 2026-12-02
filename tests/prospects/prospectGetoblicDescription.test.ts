@@ -1020,7 +1020,11 @@ describe("GetOblic Description generation and persistence", () => {
           assert.doesNotMatch(prompt, /Prefers weekday appointments|Family-owned since/);
           assert.doesNotMatch(prompt, /opportunity_score|recommended_action/);
           assert.doesNotMatch(prompt, /\$99|\$36|affordable|20% off/);
-          assert.equal(meta?.systemPrompt, GETOBLIC_DESCRIPTION_SYSTEM_PROMPT);
+          assert.match(
+            meta?.systemPrompt ?? "",
+            new RegExp(GETOBLIC_DESCRIPTION_SYSTEM_PROMPT.slice(0, 80).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")),
+          );
+          assert.match(meta?.systemPrompt ?? "", /OUTPUT LANGUAGE/);
           assert.equal(meta?.generationKind, "generic_review");
           return "Acme Clinic provides neighborhood primary care in Dallas.";
         },

@@ -138,8 +138,10 @@ describe("V31 L3.1 tenant i18n — generated content isolation", () => {
     assert.match(types, /Asset TYPE display labels/);
     assert.match(types, /Generated asset BODY/);
     assert.match(types, /Generated-content language/);
-    assert.match(types, /never Account Language/);
-    assert.match(types, /Do not bind generated-content language to organizations\.language/);
+    assert.match(types, /services\/generation\/generationLanguage\.ts/);
+    assert.match(types, /does not import/);
+    assert.match(types, /Master Estimate/);
+    assert.match(types, /Social Planner content-language/);
     assert.match(types, /Do not rewrite generated bodies/);
   });
 

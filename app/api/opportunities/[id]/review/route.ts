@@ -10,6 +10,7 @@ import {
   assembleExecutiveBriefingPrompt,
   resolveGenerationBundle,
 } from "@/services/brain/generationContractService";
+import { resolveGenerationLanguageForOrganization } from "@/services/generation/generationLanguageResolution";
 import {
   buildOpportunityReviewPrompt,
   OPPORTUNITY_REVIEW_PROMPT_VERSION,
@@ -82,9 +83,15 @@ export async function POST(_request: Request, context: RouteContext) {
       opportunityId: id,
     });
 
+    const generationLanguage =
+      await resolveGenerationLanguageForOrganization(organizationId);
     const prompt = briefingBundle
-      ? assembleExecutiveBriefingPrompt({ bundle: briefingBundle, opportunity })
-      : buildOpportunityReviewPrompt(opportunity);
+      ? assembleExecutiveBriefingPrompt({
+          bundle: briefingBundle,
+          opportunity,
+          generationLanguage,
+        })
+      : buildOpportunityReviewPrompt(opportunity, generationLanguage);
 
     const rawReview = await generateReview(prompt, {
       stage: "opportunity_review",

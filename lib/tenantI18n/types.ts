@@ -10,8 +10,10 @@
  * 2. Structural generation keys → canonical English machine contract
  * 3. Asset TYPE display labels → tenantI18n presentation (Phase 1A)
  * 4. Generated asset BODY → model output, stored and rendered verbatim
- * 5. Generated-content language → explicit operator/business context,
- *    never Account Language (organizations.language)
+ * 5. Generated-content language → services/generation/generationLanguage.ts
+ *    resolves the target organization's language and does not import
+ *    presentation catalogs. Explicit recipient, Master Estimate, and
+ *    Social Planner content-language contracts remain authoritative.
  *
  * Licensee Master exception (not tenant Account Language):
  * licensee_accounts.default_language is BOTH the Master UI language and the
@@ -22,7 +24,7 @@
  * getLicenseeLocalization. It must not call getTenantLocalization() or
  * requireCurrentOrganizationContext().
  *
- * Do not bind generated-content language to organizations.language.
+ * Do not import presentation catalogs from workers or generation services.
  * Do not translate structural KEY headings.
  * Do not rewrite generated bodies or post-process them through tenantI18n.
  * Do not infer body language from an English TYPE label.

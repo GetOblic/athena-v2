@@ -13,6 +13,7 @@ import {
   reserveFreeAudience,
   type ReserveFreeAudienceSuccess,
 } from "@/services/organization/freeAudienceAuthority";
+import { resolveGenerationLanguageForOrganization } from "@/services/generation/generationLanguageResolution";
 import { resolveAthenaPlan } from "@/services/organizationService";
 import {
   generatePersonaCandidate,
@@ -41,6 +42,9 @@ export async function generateFreeAudienceCandidate(input: {
   deps?: GeneratePersonaCandidateDeps;
 }): Promise<PersonaGenerationSuccess> {
   const reservation = await reserveForFreeOrganization(input.organizationId);
+  const generationLanguage = await resolveGenerationLanguageForOrganization(
+    input.organizationId,
+  );
 
   try {
     return await generatePersonaCandidate({
@@ -48,6 +52,7 @@ export async function generateFreeAudienceCandidate(input: {
       instruction: input.instruction,
       prospectContextBlock: input.prospectContextBlock,
       clientOrganizationId: input.clientOrganizationId,
+      generationLanguage,
       deps: input.deps,
     });
   } catch (error) {

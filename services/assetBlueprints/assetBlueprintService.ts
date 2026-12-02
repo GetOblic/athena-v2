@@ -1,4 +1,5 @@
 import { generateReview, resolveModelForStage } from "@/services/aiService";
+import { resolveGenerationLanguageForOrganization } from "@/services/generation/generationLanguageResolution";
 import {
   appendBlueprintDebugMarker,
   hasBlueprintDebugMarker,
@@ -1074,10 +1075,15 @@ export async function createAssetBlueprintForBriefing(input: {
   regenerationRunId?: string;
   explicitRegeneration?: boolean;
   generationMode?: ExecutiveGenerationMode;
+  generationLanguage?: unknown;
 }): Promise<BlueprintGenerationOutcome> {
   try {
     const generationMode = normalizeExecutiveGenerationMode(input.generationMode);
     const organizationId = input.discussion.organization_id ?? "";
+    const generationLanguage =
+      input.generationLanguage !== undefined
+        ? input.generationLanguage
+        : await resolveGenerationLanguageForOrganization(organizationId);
     const trendContext = await resolveTrendSocialPromptGenerationContext();
     const effectiveBundle = await resolveBlueprintGenerationBundle({
       generationBundle: input.generationBundle,
@@ -1120,6 +1126,7 @@ export async function createAssetBlueprintForBriefing(input: {
                         briefing: input.briefing as unknown as Record<string, unknown>,
                         qualityRefinementSuffix: refinementSuffix,
                         regenerationRunId: input.regenerationRunId,
+                        generationLanguage,
                       }),
                       generationMode,
                     ),
@@ -1149,6 +1156,7 @@ export async function createAssetBlueprintForBriefing(input: {
                         opportunity: input.opportunity as unknown as Record<string, unknown>,
                         briefing: input.briefing as unknown as Record<string, unknown>,
                         regenerationRunId: input.regenerationRunId,
+                        generationLanguage,
                       }),
                       generationMode,
                     ),
@@ -1186,6 +1194,7 @@ export async function createAssetBlueprintForBriefing(input: {
                   discussion: input.discussion as unknown as Record<string, unknown>,
                   opportunity: input.opportunity as unknown as Record<string, unknown>,
                   briefing: input.briefing as unknown as Record<string, unknown>,
+                  generationLanguage,
                 }),
                 generationMode,
               ),
@@ -1295,10 +1304,15 @@ export async function createAssetBlueprintForDiscussionAnalysis(input: {
   regenerationRunId?: string;
   explicitRegeneration?: boolean;
   generationMode?: ExecutiveGenerationMode;
+  generationLanguage?: unknown;
 }): Promise<BlueprintGenerationOutcome> {
   try {
     const generationMode = normalizeExecutiveGenerationMode(input.generationMode);
     const organizationId = input.discussion.organization_id ?? "";
+    const generationLanguage =
+      input.generationLanguage !== undefined
+        ? input.generationLanguage
+        : await resolveGenerationLanguageForOrganization(organizationId);
     const trendContext = await resolveTrendSocialPromptGenerationContext();
     const effectiveBundle = await resolveBlueprintGenerationBundle({
       generationBundle: input.generationBundle,
@@ -1338,6 +1352,7 @@ export async function createAssetBlueprintForDiscussionAnalysis(input: {
                         analysis: input.analysis as unknown as Record<string, unknown>,
                         qualityRefinementSuffix: refinementSuffix,
                         regenerationRunId: input.regenerationRunId,
+                        generationLanguage,
                       }),
                       generationMode,
                     ),
@@ -1366,6 +1381,7 @@ export async function createAssetBlueprintForDiscussionAnalysis(input: {
                         discussion: input.discussion as unknown as Record<string, unknown>,
                         analysis: input.analysis as unknown as Record<string, unknown>,
                         regenerationRunId: input.regenerationRunId,
+                        generationLanguage,
                       }),
                       generationMode,
                     ),
@@ -1402,6 +1418,7 @@ export async function createAssetBlueprintForDiscussionAnalysis(input: {
                   productionSpecsPrompt: LEGACY_PRODUCTION_SPECS_PROMPT,
                   discussion: input.discussion as unknown as Record<string, unknown>,
                   analysis: input.analysis as unknown as Record<string, unknown>,
+                  generationLanguage,
                 }),
                 generationMode,
               ),

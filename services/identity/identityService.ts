@@ -16,6 +16,7 @@ import {
   buildMasterIdentityProfilePrompt,
   MASTER_IDENTITY_PROFILE_PROMPT_VERSION,
 } from "@/services/identity/prompts/masterIdentityProfilePrompt";
+import { resolveGenerationLanguageForOrganization } from "@/services/generation/generationLanguageResolution";
 import { logWebsiteLearning } from "@/services/websiteLearning/websiteLearningObservability";
 import {
   deepIntelligenceHasUsableContent,
@@ -242,12 +243,15 @@ export async function compileMasterIdentityProfile(
     });
   }
 
+  const generationLanguage =
+    await resolveGenerationLanguageForOrganization(organizationId);
   const prompt = buildMasterIdentityProfilePrompt({
     aboutYou: identity.about_you,
     expertise: identity.expertise,
     website: identity.website,
     websiteHomepageText,
     usesDeepWebsiteIntelligence: hasDeepIntelligence,
+    generationLanguage,
   });
 
   const previousMasterProfile =
