@@ -103,7 +103,7 @@ describe("Monitor customer workspace", () => {
       assert.equal(monitor?.disabled, true);
       assert.equal(monitor?.href, undefined);
       assert.equal(monitor?.lockedHeading, "Available with Full Athena");
-      assert.match(monitor?.lockedExplanation ?? "", /color and pattern/);
+      assert.match(monitor?.lockedExplanation ?? "", /market opportunities/);
       const mobile = renderToStaticMarkup(
         createElement(TenantNavList, {
           currentPath: "/monitor",
@@ -171,7 +171,9 @@ describe("Monitor customer workspace", () => {
     assert.match(html, /Results/);
     assert.match(html, /History/);
     assert.match(html, /Active Searches/);
-    assert.match(html, /Color and pattern monitoring is the initial supported criterion/);
+    assert.match(html, /Market Intelligence/);
+    assert.match(html, /New Monitor/);
+    assert.doesNotMatch(html, /Color and pattern monitoring is the initial supported criterion/);
     assert.doesNotMatch(html, /verified bestseller/i);
     const french = renderToStaticMarkup(
       createElement(MonitorWorkspace, { messages: fr, locale: "fr" }),
@@ -245,7 +247,8 @@ describe("Monitor customer workspace", () => {
       },
     });
     assert.equal(created.monitor.configuration.sources.length, 2);
-    assert.equal(created.monitor.configuration.criterion.minimum, 4);
+    assert.equal("criterion" in created.monitor.configuration, false);
+    assert.equal((await service.getMonitor(ORG_A, created.monitor.id)).configuration.criterion.minimum, 4);
     const selection = created.monitor.configuration.sources[0]?.selection;
     assert.equal(selection?.mode, "categories");
     if (selection?.mode === "categories") {
@@ -259,7 +262,8 @@ describe("Monitor customer workspace", () => {
     assert.equal(updated.monitor.name, "Edited later");
     const job = await readJob(service, queued.job.id);
     assert.equal(job.job.configurationSnapshot.name, "Spring");
-    assert.equal(job.job.configurationSnapshot.criterion.minimum, 4);
+    assert.equal("criterion" in job.job.configurationSnapshot, false);
+    assert.equal((await service.getMonitorJob(ORG_A, queued.job.id)).configurationSnapshot.criterion.minimum, 4);
     await assert.rejects(
       () => enqueueForOperator(service, created.monitor.id, { forceFresh: true }),
       (error: unknown) => error instanceof MonitorOperationError && error.code === "ACTIVE_JOB_EXISTS",
@@ -362,7 +366,7 @@ describe("Monitor customer workspace", () => {
       const filtered = await readResults(
         service,
         queued.id,
-        new URLSearchParams({ category: "Robes", sort: "variations" }),
+        new URLSearchParams({ category: "Robes", sort: "score" }),
       );
       assert.equal(filtered.total, 12);
       assert.equal(filtered.results.length, 12);
@@ -376,9 +380,11 @@ describe("Monitor customer workspace", () => {
       const varied = await readResults(
         service,
         queued.id,
-        new URLSearchParams({ minVariations: "4" }),
+        new URLSearchParams({ level: "exceptional" }),
       );
       assert.equal(varied.total, 25);
+      assert.equal(varied.results[0]?.score.score, 5);
+      assert.equal(JSON.stringify(varied.results[0]).includes("distinctVariationCount"), false);
       const future = await readResults(
         service,
         queued.id,
@@ -402,10 +408,11 @@ describe("Monitor customer workspace", () => {
       );
       assert.equal(foreign, "NOT_FOUND");
 
-      const refiltered = await refilterJob(service, queued.id, { minimum: 4 });
-      assert.equal(refiltered.networkRequests, 0);
-      assert.ok(refiltered.results.length > 0);
-      assert.equal(refiltered.results[0]?.imageUrl?.startsWith("https://"), true);
+      await assert.rejects(
+        () => refilterJob(service, queued.id, { minimum: 4 }),
+        (error: unknown) => error instanceof MonitorOperationError && error.code === "INVALID_REQUEST",
+      );
+      assert.equal(firstPage.results[0]?.imageUrl?.startsWith("https://"), true);
 
       const monitorAgain = await service.getMonitor(ORG_A, monitor.id);
       await service.updateMonitor({
@@ -433,11 +440,14 @@ describe("Monitor customer workspace", () => {
         baselineJobId: queued.id,
         currentJobId: secondQueued.id,
       });
-      assert.equal(compared.comparison.sources.some((source) => source.sourceId === "toscane"), true);
+      assert.equal(compared.evolution.sources.some((source) => source.sourceId === "toscane"), true);
       assert.equal(
-        compared.comparison.sources.find((source) => source.sourceId === "breal")?.comparable,
+        compared.evolution.sources.find((source) => source.sourceId === "breal")?.comparable,
         false,
       );
+      assert.equal(JSON.stringify(compared).includes("colorPatternIds"), false);
+      assert.equal(JSON.stringify(compared).includes("thresholdCrossedUp"), false);
+      assert.equal(JSON.stringify(compared).includes("distinctVariationCount"), false);
       const progress = presentMonitorProgress(secondClaim!.job, new Date("2026-11-24T12:05:00.000Z"));
       assert.equal(shouldPollMonitorJob("processing"), true);
       assert.equal(shouldPollMonitorJob(progress.status), progress.status === "queued" || progress.status === "processing");
@@ -500,8 +510,10 @@ describe("Monitor customer workspace", () => {
       api.indexOf("export async function refilterJob"),
     );
     assert.doesNotMatch(resultsFn, /listMonitorObservations|listObservations/);
-    assert.match(resultsFn, /pageMonitorObservations/);
+    assert.doesNotMatch(resultsFn, /pageMonitorObservations/);
     assert.match(resultsFn, /listMonitorObservationFacts/);
+    assert.match(resultsFn, /getMonitorObservationsByIds/);
+    assert.match(resultsFn, /selectIntelligenceFacts/);
     const adapter = read("services/monitor/monitorSupabaseStore.ts");
     assert.match(adapter, /page_athena_monitor_observations/);
     assert.match(adapter, /list_athena_monitor_observation_facts/);
@@ -620,10 +632,11 @@ describe("Monitor customer workspace", () => {
     assert.equal(resultsPageForRequest({ requestedPage: 3, executionChanged: true, filterChanged: false }), 1);
     assert.equal(resultsPageForRequest({ requestedPage: 3, executionChanged: false, filterChanged: true }), 1);
     assert.equal(resultsPageForRequest({ requestedPage: 3, executionChanged: false, filterChanged: false }), 3);
-    const secondPage = monitorResultsSearchParams({ page: 2, sort: "observed", minimum: 2 });
+    const secondPage = monitorResultsSearchParams({ page: 2, sort: "observed", level: "strong_exceptional" });
     assert.equal(secondPage.get("page"), "2");
-    assert.equal(secondPage.get("minVariations"), "2");
-    assert.equal(monitorResultsSearchParams({ page: 3, sort: "observed", minimum: null }).has("minVariations"), false);
+    assert.equal(secondPage.get("level"), "strong_exceptional");
+    assert.equal(secondPage.get("scoreType"), "BESTSELLER_SCORE");
+    assert.equal(secondPage.has("minVariations"), false);
 
     assert.equal(showsPotentialBestsellerSignal(3, 4), false);
     assert.equal(showsPotentialBestsellerSignal(3, 3), true);
@@ -670,11 +683,13 @@ describe("Monitor customer workspace", () => {
     }
 
     const workspace = read("components/monitor/MonitorWorkspace.tsx");
-    assert.match(workspace, /snapshotMinimumOf\(/);
     assert.match(workspace, /selectResultsExecution\(/);
-    assert.match(workspace, /resolveDisplayedMinimum\(/);
-    assert.match(workspace, /showsPotentialBestsellerSignal\(/);
-    assert.match(workspace, /presentEmptyResults\(/);
+    assert.match(workspace, /IntelligenceResults/);
+    assert.doesNotMatch(workspace, /snapshotMinimumOf\(/);
+    assert.doesNotMatch(workspace, /resolveDisplayedMinimum\(/);
+    assert.doesNotMatch(workspace, /showsPotentialBestsellerSignal\(/);
+    assert.doesNotMatch(workspace, /presentEmptyResults\(/);
+    assert.doesNotMatch(workspace, /distinctVariationCount|colorPatternNames/);
     assert.doesNotMatch(workspace, /\/refilter/);
     assert.doesNotMatch(workspace, /JSON\.stringify\(\{\s*minimum:\s*draft\.minimum/);
     const resultsUi = workspace.slice(workspace.indexOf('section === "results"'));
@@ -780,80 +795,54 @@ describe("Monitor customer workspace", () => {
       assert.equal(before.every((observation) => observation.thresholdMatch === false), true);
       const jobsBefore = (await service.listMonitorJobs(ORG_A)).length;
 
-      const minimum4 = await readResults(service, queued.id, new URLSearchParams({ minVariations: "4", page: "1" }));
-      const minimum3 = await readResults(service, queued.id, new URLSearchParams({ minVariations: "3" }));
-      const minimum2 = await readResults(service, queued.id, new URLSearchParams({ minVariations: "2" }));
-      const minimum1 = await readResults(service, queued.id, new URLSearchParams({ minVariations: "1" }));
-      const unrestricted = await readResults(service, queued.id, new URLSearchParams({ page: "1" }));
-      assert.equal(minimum4.total, 0);
-      assert.equal(minimum4.results.length, 0);
-      assert.equal(minimum4.networkRequests, 0);
-      assert.equal(minimum4.job.progress.familiesAnalyzed, 123);
-      assert.equal(minimum4.job.progress.familiesMatching, 0);
-      assert.equal(minimum4.job.configurationSnapshot.criterion.minimum, 4);
-      assert.equal(minimum3.total, 2);
-      assert.equal(minimum2.total, 17);
-      assert.equal(minimum1.total, 123);
-      assert.equal(unrestricted.total, 123);
-      assert.equal(
-        minimum3.results.every(
-          (card) =>
-            card.thresholdMatch === false &&
-            showsPotentialBestsellerSignal(card.distinctVariationCount, 3) &&
-            !showsPotentialBestsellerSignal(card.distinctVariationCount, null) &&
-            !showsPotentialBestsellerSignal(card.distinctVariationCount, 4),
-        ),
-        true,
+      const exceptional = await readResults(service, queued.id, new URLSearchParams({ level: "exceptional", page: "1" }));
+      const strong = await readResults(service, queued.id, new URLSearchParams({ level: "strong_exceptional" }));
+      const detected = await readResults(service, queued.id, new URLSearchParams({ level: "all" }));
+      await assert.rejects(
+        () => readResults(service, queued.id, new URLSearchParams({ minVariations: "1" })),
+        (error: unknown) => error instanceof MonitorOperationError && error.code === "INVALID_REQUEST",
       );
-      assert.equal(
-        unrestricted.results.every((card) => !showsPotentialBestsellerSignal(card.distinctVariationCount, null)),
-        true,
-      );
-      assert.equal(
-        minimum1.results.every((card) => showsPotentialBestsellerSignal(card.distinctVariationCount, 1)),
-        true,
-      );
+      assert.equal(exceptional.total, 0);
+      assert.equal(exceptional.results.length, 0);
+      assert.equal(exceptional.networkRequests, 0);
+      assert.equal(exceptional.job.progress.familiesAnalyzed, 123);
+      assert.equal("familiesMatching" in exceptional.job.progress, false);
+      assert.equal("familiesReused" in exceptional.job.progress, false);
+      assert.equal("forceFresh" in exceptional.job, false);
+      assert.equal("criterion" in exceptional.job.configurationSnapshot, false);
+      assert.equal(strong.total, 2);
+      assert.equal(strong.results.every((card) => card.score.score === 4), true);
+      assert.equal(detected.total, 17);
+      assert.equal(detected.results.every((card) => card.score.score === 3 || card.score.score === 4), true);
+      assert.equal(JSON.stringify(detected).includes("distinctVariationCount"), false);
+      assert.equal(JSON.stringify(detected).includes("colorPattern"), false);
+      assert.equal(JSON.stringify(detected).includes("thresholdMatch"), false);
 
       const keptPage = await readResults(
         service,
         queued.id,
-        new URLSearchParams({ page: "2", minVariations: "1", sort: "observed" }),
+        new URLSearchParams({ page: "2", level: "all", sort: "observed" }),
       );
-      assert.equal(keptPage.page, 2);
-      assert.equal(keptPage.total, 123);
-      assert.equal(keptPage.results.length, MONITOR_RESULTS_PAGE_SIZE);
+      assert.equal(keptPage.page, 1);
+      assert.equal(keptPage.total, 17);
+      assert.equal(keptPage.results.length, 17);
       assert.equal(keptPage.networkRequests, 0);
-      const filteredPage = await readResults(
-        service,
-        queued.id,
-        new URLSearchParams({ page: "2", minVariations: "2" }),
-      );
-      assert.equal(filteredPage.total, 17);
-      assert.equal(filteredPage.results.length, 17);
 
-      for (const minimum of [4, 3, 2, 1]) {
-        const filtered = await refilterJob(service, queued.id, { minimum });
-        assert.equal(filtered.networkRequests, 0);
-        assert.equal(filtered.criterionMinimum, minimum);
-        assert.equal(filtered.total, minimum === 4 ? 0 : minimum === 3 ? 2 : minimum === 2 ? 17 : 123);
-      }
-
-      const historicalDefault = await readResults(
-        service,
-        historicalQueued.id,
-        new URLSearchParams({
-          minVariations: String(historicalClaim!.job.configurationSnapshot.criterion.minimum),
-        }),
+      await assert.rejects(
+        () => refilterJob(service, queued.id, { minimum: 4 }),
+        (error: unknown) => error instanceof MonitorOperationError && error.code === "INVALID_REQUEST",
       );
+
+      const historicalDefault = await readResults(service, historicalQueued.id, new URLSearchParams());
       assert.equal(historicalClaim!.job.configurationSnapshot.criterion.minimum, 2);
       assert.equal(historicalDefault.total, 2);
-      assert.equal(historicalDefault.job.configurationSnapshot.criterion.minimum, 2);
-      const historicalDraft = await readResults(
+      assert.equal("criterion" in historicalDefault.job.configurationSnapshot, false);
+      const historicalExceptional = await readResults(
         service,
         historicalQueued.id,
-        new URLSearchParams({ minVariations: "4" }),
+        new URLSearchParams({ level: "exceptional" }),
       );
-      assert.equal(historicalDraft.total, 0);
+      assert.equal(historicalExceptional.total, 0);
 
       const after = await service.listMonitorObservations(ORG_A, queued.id);
       assert.deepEqual(

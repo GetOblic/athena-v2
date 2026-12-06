@@ -14,7 +14,6 @@ import {
   emptyCompanionExport,
   emptyStore,
   finishCollection,
-  MIN_DISTINCT_COLOR_PATTERNS,
   normalizeStore,
   productScopeId,
   SAMPLE_FAMILY_TARGET,
@@ -73,7 +72,6 @@ describe("chrome companion SFRA reuse", () => {
   it("keeps the parser color count and excludes size and length", () => {
     assert.equal(SAMPLE_FAMILY_TARGET, 20);
     assert.equal(MONITOR_LIMITS.maxFamilies, 20);
-    assert.equal(MIN_DISTINCT_COLOR_PATTERNS, 4);
     const parsed = parseSfraProduct(BONOBO_HTML, PAGE, OBSERVED);
     const observation = toObservation(parsed.family, readSfraPatternLabels(BONOBO_HTML));
     assert.equal(observation.retailer, "bonoboplanet.com");
@@ -84,7 +82,6 @@ describe("chrome companion SFRA reuse", () => {
     assert.equal(observation.currency, "EUR");
     assert.deepEqual(observation.colorNames, ["DENIM BRUT", "NOIR", "BLEU", "GRIS"]);
     assert.equal(observation.distinctColorOrPatternCount, 4);
-    assert.equal(observation.thresholdMatch, true);
     assert.equal(observation.colorNames.some((name) => /longueur|38|40/i.test(name)), false);
     assert.deepEqual(observation.patternLabels, ["Rayé"]);
     assert.deepEqual(observation.sizeOptions, ["38", "40"]);
@@ -118,7 +115,9 @@ describe("chrome companion SFRA reuse", () => {
       stoppedReason: null,
       exportedAt: OBSERVED,
     });
-    assert.equal(exported.matchingFamilies.length, 1);
+    assert.equal(exported.families.length, 1);
+    assert.equal("matchingFamilies" in exported, false);
+    assert.equal("minDistinctColorPatterns" in exported, false);
     assert.equal(exported.withoutFamilyIdentity.length, 1);
     const again = addObservation(emptyCompanionExport(OBSERVED), unknown, OBSERVED);
     assert.equal(again.families.length, 0);
@@ -239,7 +238,6 @@ function family(id: string, retailer = "bonoboplanet.com", match = false): Famil
     sizeOptions: ["38"],
     lengthOptions: ["32"],
     observedAt: OBSERVED,
-    thresholdMatch: match,
     brand: null,
   };
 }
@@ -273,7 +271,6 @@ describe("collection scope and sample coverage", () => {
       prototype: "athena-monitor-chrome-companion" as const,
       retailer: "bonoboplanet.com",
       families: [family("accessory")],
-      matchingFamilies: [],
       withoutFamilyIdentity: [],
       duplicatesRemoved: 0,
       errors: [],
@@ -287,6 +284,8 @@ describe("collection scope and sample coverage", () => {
     assert.equal(migrated.collections[robesId], undefined);
     const previous = Object.values(migrated.collections)[0];
     assert.equal(previous?.families[0]?.familyId, "accessory");
+    assert.equal("matchingMinimum" in (previous?.counters ?? {}), false);
+    assert.equal("thresholdMatch" in (previous?.families[0] ?? {}), false);
     const robes = emptyCollection(
       {
         retailer: "bonoboplanet.com",
@@ -377,7 +376,6 @@ describe("collection scope and sample coverage", () => {
       OBSERVED,
     );
     assert.equal(previous.counters.distinctFamilies, 20);
-    assert.equal(previous.counters.matchingMinimum, 20);
     assert.equal(current.counters.distinctFamilies, 0);
     assert.equal(
       boundedSampleStop({
@@ -391,7 +389,6 @@ describe("collection scope and sample coverage", () => {
     const next = addObservation(current, family("robe-match", "bonoboplanet.com", true), OBSERVED);
     const store = saveCollection(saveCollection(emptyStore(), previous), next);
     assert.equal(store.collections[robesId]?.counters.distinctFamilies, 1);
-    assert.equal(store.collections[robesId]?.counters.matchingMinimum, 1);
     assert.equal(store.collections[jeansId]?.counters.distinctFamilies, 20);
     assert.equal(store.collections[robesId]?.counters.distinctFamilies, store.collections[robesId]?.families.length);
   });
@@ -469,7 +466,7 @@ describe("shared SFRA retailer support", () => {
       assert.equal(observation.retailer, host);
       assert.equal(observation.familyId, "3612528115105");
       assert.equal(observation.distinctColorOrPatternCount, 4);
-      assert.equal(observation.thresholdMatch, true);
+      assert.equal("thresholdMatch" in observation, false);
       assert.equal(observation.colorNames.some((name) => /longueur|38|40/i.test(name)), false);
       assert.deepEqual(observation.sizeOptions, ["38", "40"]);
       assert.ok(observation.lengthOptions?.includes("30"));

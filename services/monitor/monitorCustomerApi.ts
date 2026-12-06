@@ -6,6 +6,35 @@
 
 import { NextResponse } from "next/server";
 
+import {
+  isCustomerHistoryFilter,
+  isHistoricalIntelligenceEvent,
+  type CustomerEvolutionProduct,
+  type CustomerHistoryFilter,
+  type HistoricalIntelligenceEvent,
+} from "@/lib/monitor/historicalIntelligence";
+import {
+  CUSTOMER_INTELLIGENCE_LEVELS,
+  CUSTOMER_INTELLIGENCE_SORTS,
+  EMPTY_SCORE_DISTRIBUTION,
+  type CustomerIntelligenceResult,
+  type CustomerIntelligenceScore,
+  type ExactScoreTier,
+  type IntelligenceLevel,
+  type IntelligenceResultFacets,
+  type IntelligenceResultSort,
+  type IntelligenceScoreDistribution,
+} from "@/lib/monitor/intelligenceResult";
+import { deriveCapabilityAssociation } from "@/services/monitor/intelligenceCompatibility";
+import { customerIntelligenceCatalog } from "@/services/monitor/intelligenceNetwork";
+import {
+  assertSupportedScoreType,
+  countQualifyingBestsellerObservations,
+  countScoreTiers,
+  intelligenceResultFacets,
+  selectIntelligenceFacts,
+} from "@/services/monitor/intelligenceScore";
+import { resolveHistoricalCategoryLabel } from "@/lib/monitor/monitorDashboard";
 import { categoryKeyFromUrl } from "@/services/monitor/monitorWebsiteIdentity";
 import { MonitorOperationError } from "@/services/monitor/monitorErrors";
 import { configurationAcquisitionMode } from "@/services/monitor/monitorAcquisition";
@@ -13,46 +42,32 @@ import { rejectUntrustedTenantFields } from "@/services/monitor/monitorCompanion
 import { getMonitorSource, type MonitorAcquisitionMode } from "@/services/monitor/monitorSources";
 import type { MonitorService } from "@/services/monitor/monitorService";
 import type { MonitorAdapterCategory } from "@/services/monitor/monitorAdapter";
-import type { MonitorComparison } from "@/services/monitor/monitorComparison";
 import {
-  compareObservationFacts,
+  changesForCurrentResults,
+  evolveHistoricalScores,
+  toEvolutionSummary,
+  type HistoricalEvolutionProduct,
+} from "@/services/monitor/historicalIntelligence";
+import {
   resolveMonitorResultSourceIds,
   type MonitorObservationFact,
 } from "@/services/monitor/monitorResultPage";
-import type { MonitorJob, MonitorObservation } from "@/services/monitor/monitorTypes";
 import {
-  attachHistoricalChanges,
-  filterMonitorCards,
-  MONITOR_RESULTS_PAGE_SIZE,
   pageMonitorCards,
   presentCategoryCount,
   presentMonitorProgress,
-  presentResultCard,
   resolveMonitorPage,
   retailerName,
-  sortMonitorCards,
   type MonitorCustomerCategory,
-  type MonitorHistoricalChange,
-  type MonitorResultsQuery,
   type MonitorWebsiteState,
 } from "@/lib/monitor/monitorWorkspaceModel";
 import type {
+  MonitorConfiguration,
+  MonitorJob,
+  MonitorObservation,
   SavedMonitor,
   SharedMonitorCategory,
 } from "@/services/monitor/monitorTypes";
-
-const CHANGES = new Set<MonitorHistoricalChange>([
-  "newly_observed",
-  "reused_inclusion",
-  "crossed_up",
-  "crossed_down",
-  "variations_added",
-  "variations_removed",
-  "price_change",
-  "not_found",
-]);
-
-const SORTS = new Set(["website", "category", "variations", "price", "observed", "change"]);
 
 const CATEGORY_DISCOVERY_TIMEOUT_MS = 8_000;
 const CATEGORY_DISCOVERY_LIMIT = 50;
@@ -110,7 +125,11 @@ function publicError(error: unknown) {
     const status =
       error.code === "ENTITLEMENT_REQUIRED" || error.code === "CROSS_ORGANIZATION"
         ? 403
-        : error.code === "CREDENTIAL_REQUIRED" ||
+        : error.code === "RATE_LIMITED"
+          ? 429
+          : error.code === "IDENTITY_UNAVAILABLE"
+            ? 409
+            : error.code === "CREDENTIAL_REQUIRED" ||
             error.code === "CREDENTIAL_EXPIRED" ||
             error.code === "CREDENTIAL_REVOKED"
           ? 401
@@ -128,16 +147,26 @@ function publicError(error: unknown) {
     const message =
       error.code === "ENTITLEMENT_REQUIRED"
         ? "Full Athena is required."
-        : error.code === "NOT_FOUND"
+        : error.code === "RATE_LIMITED"
+          ? "The coverage request limit has been reached."
+          : error.code === "IDENTITY_UNAVAILABLE"
+            ? "Athena could not resolve the account for this request."
+            : error.code === "NOT_FOUND"
           ? "Not found."
           : error.code === "ACTIVE_JOB_EXISTS"
             ? "An active search already exists."
-            : error.code === "UNSUPPORTED_SOURCE"
-              ? "This website is not supported."
-              : error.code === "INVALID_CONFIGURATION" &&
-                  error.message.includes("at least one discovered category")
-                ? "Select at least one category, or choose the entire catalog explicitly."
-                : "The request could not be accepted.";
+              : error.code === "UNSUPPORTED_SOURCE"
+              ? "This intelligence source is not available."
+              : error.code === "UNAVAILABLE_CAPABILITY"
+                ? "This intelligence capability is not available."
+                : error.code === "MIXED_ACQUISITION"
+                  ? "Automatic analysis and browser-assisted analysis cannot be combined in one monitor."
+                  : error.code === "BROWSER_SCOPE_REQUIRED"
+                    ? "Browser-assisted analysis requires selected categories."
+                    : error.code === "INVALID_CONFIGURATION" &&
+                        error.message.includes("at least one discovered category")
+                      ? "Select at least one category, or choose the entire catalog explicitly."
+                      : "The request could not be accepted.";
     return json({ ok: false, error: { code: error.code, message } }, status);
   }
   return json(
@@ -183,11 +212,25 @@ function rejectClientAttachment(body: Record<string, unknown>) {
   }
 }
 
+function presentCustomerConfiguration(configuration: MonitorConfiguration) {
+  return {
+    version: configuration.version,
+    name: configuration.name,
+    objective: configuration.objective,
+    sources: configuration.sources,
+  };
+}
+
 function presentMonitor(monitor: SavedMonitor) {
+  const association = deriveCapabilityAssociation(monitor.configuration);
   return {
     id: monitor.id,
     name: monitor.name,
-    configuration: monitor.configuration,
+    configuration: presentCustomerConfiguration(monitor.configuration),
+    intelligence: {
+      capabilityId: association?.capabilityId ?? null,
+      compatible: association != null,
+    },
     lastSuccessfulJobId: monitor.lastSuccessfulJobId,
     lastSuccessfulAt: monitor.lastSuccessfulAt,
     createdAt: monitor.createdAt,
@@ -195,21 +238,71 @@ function presentMonitor(monitor: SavedMonitor) {
   };
 }
 
+export async function readIntelligenceCatalog(service: MonitorService) {
+  await service.authorizeOperator();
+  return { catalog: customerIntelligenceCatalog() };
+}
+
+function presentCustomerProgress(job: MonitorJob, categoryNames?: ReadonlyMap<string, string>) {
+  const progress = presentMonitorProgress(job, new Date(), categoryNames);
+  return {
+    jobId: progress.jobId,
+    monitorId: progress.monitorId,
+    status: progress.status,
+    terminal: progress.terminal,
+    catalogComplete: progress.catalogComplete,
+    elapsedSeconds: progress.elapsedSeconds,
+    currentSourceId: progress.currentSourceId,
+    currentRetailer: progress.currentRetailer,
+    phase: progress.phase,
+    categories: progress.categories,
+    wholeCatalog: progress.wholeCatalog,
+    familiesDiscovered: progress.familiesDiscovered,
+    familiesAnalyzed: progress.familiesAnalyzed,
+    familiesFailed: progress.familiesFailed,
+    acquisitionMode: progress.acquisitionMode,
+    coverageClass: progress.coverageClass,
+    companionPhase: progress.companionPhase,
+    sources: progress.sources.map((source) => ({
+      sourceId: source.sourceId,
+      retailer: source.retailer,
+      status: source.status,
+      familiesDiscovered: source.familiesDiscovered,
+      familiesAnalyzed: source.familiesAnalyzed,
+      familiesFailed: source.familiesFailed,
+    })),
+  };
+}
+
 function presentJob(job: MonitorJob, categoryNames?: ReadonlyMap<string, string>) {
+  const association = deriveCapabilityAssociation(job.configurationSnapshot);
   return {
     id: job.id,
     monitorId: job.monitorId,
     status: job.status,
-    configurationSnapshot: job.configurationSnapshot,
-    progress: presentMonitorProgress(job, new Date(), categoryNames),
+    configurationSnapshot: presentCustomerConfiguration(job.configurationSnapshot),
+    intelligence: {
+      capabilityId: association?.capabilityId ?? null,
+      compatible: association != null,
+    },
+    progress: presentCustomerProgress(job, categoryNames),
     cancellationRequestedAt: job.cancellationRequestedAt,
     startedAt: job.startedAt,
     completedAt: job.completedAt,
     createdAt: job.createdAt,
     updatedAt: job.updatedAt,
     errorCode: job.errorCode,
-    forceFresh: job.progress.forceFresh === true,
   };
+}
+
+async function detectedOpportunitiesFor(service: MonitorService, organizationId: string, jobId: string) {
+  try {
+    const facts = await service.listMonitorObservationFacts(organizationId, jobId);
+    return countQualifyingBestsellerObservations(facts);
+  } catch (error) {
+    if (error instanceof MonitorOperationError && error.code === "RESULT_BOUND") return null;
+    throw error;
+  }
 }
 
 function presentCategories(categories: readonly SharedMonitorCategory[]): MonitorCustomerCategory[] {
@@ -238,7 +331,33 @@ function configurationFrom(body: Record<string, unknown>): unknown {
 export async function readMonitors(service: MonitorService) {
   const context = await service.authorizeOperator();
   const monitors = await service.listMonitors(context.organizationId);
-  return { monitors: monitors.map(presentMonitor) };
+  const jobs = await service.listMonitorJobs(context.organizationId);
+  const latest = new Map<string, MonitorJob>();
+  for (const job of jobs) {
+    const current = latest.get(job.monitorId);
+    if (!current || Date.parse(job.createdAt) >= Date.parse(current.createdAt)) {
+      latest.set(job.monitorId, job);
+    }
+  }
+  const opportunities = new Map<string, number | null>();
+  for (const [monitorId, job] of latest) {
+    try {
+      const facts = await service.listMonitorObservationFacts(context.organizationId, job.id);
+      opportunities.set(monitorId, countQualifyingBestsellerObservations(facts));
+    } catch (error) {
+      if (error instanceof MonitorOperationError && error.code === "RESULT_BOUND") {
+        opportunities.set(monitorId, null);
+        continue;
+      }
+      throw error;
+    }
+  }
+  return {
+    monitors: monitors.map((monitor) => ({
+      ...presentMonitor(monitor),
+      detectedOpportunities: opportunities.get(monitor.id) ?? null,
+    })),
+  };
 }
 
 export async function createMonitorForOperator(service: MonitorService, body: Record<string, unknown>) {
@@ -271,10 +390,22 @@ export async function updateMonitorForOperator(
   return { monitor: presentMonitor(monitor) };
 }
 
+function sourceIdsOf(jobs: readonly MonitorJob[]): string[] {
+  return [...new Set(jobs.flatMap((job) => job.configurationSnapshot.sources.map((source) => source.sourceId)))];
+}
+
 export async function readJobs(service: MonitorService, monitorId: string | null) {
   const context = await service.authorizeOperator();
   const jobs = await service.listMonitorJobs(context.organizationId, monitorId ?? undefined);
-  return { jobs: jobs.map((job) => presentJob(job)) };
+  const names = await service.authorizedCategoryLabels(context.organizationId, sourceIdsOf(jobs));
+  const presented = [];
+  for (const job of jobs) {
+    presented.push({
+      ...presentJob(job, names),
+      detectedOpportunities: await detectedOpportunitiesFor(service, context.organizationId, job.id),
+    });
+  }
+  return { jobs: presented };
 }
 
 export async function enqueueForOperator(
@@ -300,13 +431,13 @@ export async function enqueueForOperator(
           monitorId,
           forceFresh: body.forceFresh === true,
         });
-  return { job: presentJob(job) };
+  return { job: presentJob(job, await service.authorizedCategoryLabels(context.organizationId, sourceIdsOf([job]))) };
 }
 
 export async function readJob(service: MonitorService, jobId: string) {
   const context = await service.authorizeOperator();
   const job = await service.getMonitorJob(context.organizationId, jobId);
-  return { job: presentJob(job) };
+  return { job: presentJob(job, await service.authorizedCategoryLabels(context.organizationId, sourceIdsOf([job]))) };
 }
 
 export async function cancelJob(service: MonitorService, jobId: string) {
@@ -315,28 +446,87 @@ export async function cancelJob(service: MonitorService, jobId: string) {
     organizationId: context.organizationId,
     jobId,
   });
-  return { job: presentJob(job) };
+  return { job: presentJob(job, await service.authorizedCategoryLabels(context.organizationId, sourceIdsOf([job]))) };
 }
 
-function queryFrom(params: URLSearchParams): MonitorResultsQuery {
-  const change = params.get("change");
-  const sort = params.get("sort");
-  const minVariations = params.get("minVariations");
+function intelligenceQueryFrom(params: URLSearchParams): {
+  page: number;
+  website: string | null;
+  category: string | null;
+  level: IntelligenceLevel;
+  maxPrice: number | null;
+  observedAfter: string | null;
+  change: CustomerHistoryFilter | null;
+  exactScore: ExactScoreTier | null;
+  sort: IntelligenceResultSort;
+} {
+  if (params.has("minVariations")) {
+    throw new MonitorOperationError("INVALID_REQUEST", "Variation thresholds are not a customer filter.");
+  }
+  assertSupportedScoreType(params.get("scoreType"));
+  const levelValue = params.get("level");
+  if (levelValue && !CUSTOMER_INTELLIGENCE_LEVELS.includes(levelValue as IntelligenceLevel)) {
+    throw new MonitorOperationError("INVALID_REQUEST", "Unknown intelligence level.");
+  }
+  const sortValue = params.get("sort");
+  if (sortValue && !CUSTOMER_INTELLIGENCE_SORTS.includes(sortValue as IntelligenceResultSort)) {
+    throw new MonitorOperationError("INVALID_REQUEST", "Unknown result sort.");
+  }
   const maxPrice = params.get("maxPrice");
+  const change = params.get("change");
+  if (change && !isCustomerHistoryFilter(change)) {
+    throw new MonitorOperationError("INVALID_REQUEST", "Unknown historical event.");
+  }
+  const scoreValue = params.get("score");
+  let exactScore: ExactScoreTier | null = null;
+  if (scoreValue) {
+    if (scoreValue !== "3" && scoreValue !== "4" && scoreValue !== "5") {
+      throw new MonitorOperationError("INVALID_REQUEST", "Unknown score tier.");
+    }
+    exactScore = Number(scoreValue) as ExactScoreTier;
+  }
   return {
     page: resolveMonitorPage(params.get("page")),
     website: params.get("website"),
     category: params.get("category"),
-    minVariations: minVariations && Number.isInteger(Number(minVariations)) ? Number(minVariations) : null,
+    level: (levelValue as IntelligenceLevel | null) ?? "all",
     maxPrice: maxPrice && Number.isFinite(Number(maxPrice)) ? Number(maxPrice) : null,
     observedAfter: params.get("observedAfter"),
-    change: change && CHANGES.has(change as MonitorHistoricalChange) ? (change as MonitorHistoricalChange) : null,
-    sort: sort && SORTS.has(sort) ? (sort as MonitorResultsQuery["sort"]) : "observed",
+    change: change && isCustomerHistoryFilter(change) ? change : null,
+    exactScore,
+    sort: (sortValue as IntelligenceResultSort | null) ?? "score",
   };
 }
 
-function emptyPage(pageSize: number) {
-  return { observations: [] as MonitorObservation[], total: 0, page: 1, pageSize, pageCount: 1 };
+function httpsProductUrl(value: string | null | undefined): string | null {
+  if (!value || !value.trim()) return null;
+  try {
+    const parsed = new URL(value.trim());
+    return parsed.protocol === "https:" ? parsed.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+function projectIntelligenceResult(
+  observation: MonitorObservation,
+  score: CustomerIntelligenceScore,
+  changes: readonly HistoricalIntelligenceEvent[],
+): CustomerIntelligenceResult {
+  return {
+    observationId: observation.id,
+    sourceId: observation.sourceId,
+    retailer: retailerName(observation.sourceId),
+    productName: observation.payload.productName?.trim() || observation.familyId,
+    category: observation.payload.category,
+    priceAmount: observation.payload.price.amount,
+    currency: observation.payload.price.currency,
+    observedAt: observation.observedAt,
+    productUrl: httpsProductUrl(observation.productUrl),
+    imageUrl: httpsProductUrl(observation.payload.imageUrl),
+    score,
+    changes: [...changes],
+  };
 }
 
 async function historicalContext(
@@ -346,9 +536,7 @@ async function historicalContext(
   baselineJobId: string | null,
   currentFacts?: readonly MonitorObservationFact[],
 ) {
-  if (!baselineJobId) {
-    return { comparison: null as MonitorComparison | null, currentFacts: currentFacts ?? null };
-  }
+  if (!baselineJobId) return null;
   const baseline = await service.getMonitorJob(organizationId, baselineJobId);
   const [baselineFacts, facts] = await Promise.all([
     service.listMonitorObservationFacts(organizationId, baseline.id),
@@ -356,135 +544,65 @@ async function historicalContext(
       ? Promise.resolve(currentFacts)
       : service.listMonitorObservationFacts(organizationId, job.id),
   ]);
-  return {
-    comparison: compareObservationFacts({
-      baselineJob: baseline,
-      currentJob: job,
-      baselineFacts,
-      currentFacts: facts,
-    }),
+  return evolveHistoricalScores({
+    baselineJob: baseline,
+    currentJob: job,
+    baselineFacts,
     currentFacts: facts,
-  };
+  });
 }
 
 export async function readResults(service: MonitorService, jobId: string, params: URLSearchParams) {
   const context = await service.authorizeOperator();
   const baseline = params.get("baselineJobId");
-  const query = queryFrom(params);
+  const query = intelligenceQueryFrom(params);
   const job = await service.getMonitorJob(context.organizationId, jobId);
   const sourceIds = resolveMonitorResultSourceIds(query.website);
-  const needsHistoricalOrdering = query.change != null || query.sort === "change" || baseline != null;
-
-  if (query.change != null || query.sort === "change") {
-    const facts = await service.listMonitorObservationFacts(context.organizationId, job.id);
-    const history = await historicalContext(
-      service,
-      context.organizationId,
-      job,
-      baseline,
-      facts,
-    );
-    const stamped = attachHistoricalChanges(
-      facts.map((fact) => ({
-        observationId: fact.id,
-        sourceId: fact.sourceId,
-        retailer: retailerName(fact.sourceId),
-        familyId: fact.familyId,
-        productName: fact.familyId,
-        category: fact.category,
-        priceAmount: fact.priceAmount,
-        currency: fact.currency,
-        distinctVariationCount: fact.distinctVariationCount,
-        colorPatternNames: [],
-        observedAt: fact.observedAt,
-        productUrl: null,
-        imageUrl: null,
-        reused: fact.reused,
-        thresholdMatch: fact.thresholdMatch,
-        changes: [],
-      })),
-      history.comparison,
-    );
-    const filtered = sortMonitorCards(filterMonitorCards(stamped.cards, query), query.sort);
-    const window = pageMonitorCards(filtered, query.page ?? 1);
-    const ids = window.items.map((card) => card.observationId);
-    const full = ids.length
-      ? await service.getMonitorObservationsByIds({
-          organizationId: context.organizationId,
-          jobId: job.id,
-          observationIds: ids,
-        })
-      : [];
-    const byId = new Map(full.map((observation) => [observation.id, observation]));
-    const results = window.items.flatMap((card) => {
-      const observation = byId.get(card.observationId);
-      if (!observation) return [];
-      return [{ ...presentResultCard(observation), changes: card.changes }];
-    });
+  if (query.website && sourceIds && sourceIds.length === 0) {
+    const window = pageMonitorCards([], query.page);
     return {
       job: presentJob(job),
-      networkRequests: 0,
-      comparison: history.comparison,
-      missing: stamped.missing,
+      networkRequests: 0 as const,
+      evolution: null,
       page: window.page,
       pageSize: window.pageSize,
       total: window.total,
       pageCount: window.pageCount,
-      results,
+      results: [] as CustomerIntelligenceResult[],
+      distribution: EMPTY_SCORE_DISTRIBUTION,
+      facets: { sources: [], categories: [] } satisfies IntelligenceResultFacets,
     };
   }
-
-  const paged = sourceIds && sourceIds.length === 0
-    ? emptyPage(MONITOR_RESULTS_PAGE_SIZE)
-    : await service.pageMonitorObservations({
-        organizationId: context.organizationId,
-        jobId: job.id,
-        page: query.page ?? 1,
-        pageSize: MONITOR_RESULTS_PAGE_SIZE,
-        sourceIds,
-        category: query.category ?? null,
-        minVariations: query.minVariations ?? null,
-        maxPrice: query.maxPrice ?? null,
-        observedAfter: query.observedAfter ?? null,
-        sort: query.sort ?? "observed",
-      });
-  const history = needsHistoricalOrdering
-    ? await historicalContext(service, context.organizationId, job, baseline)
-    : { comparison: null, currentFacts: null };
-  const presented = paged.observations.map((observation) => presentResultCard(observation));
-  const attached = attachHistoricalChanges(presented, history.comparison);
-  return {
-    job: presentJob(job),
-    networkRequests: 0,
-    comparison: history.comparison,
-    missing: attached.missing,
-    page: paged.page,
-    pageSize: paged.pageSize,
-    total: paged.total,
-    pageCount: paged.pageCount,
-    results: attached.cards,
+  const facts = await service.listMonitorObservationFacts(context.organizationId, job.id);
+  const history = baseline
+    ? await historicalContext(service, context.organizationId, job, baseline, facts)
+    : null;
+  if (query.change && !history?.historicalComparisonAvailable) {
+    throw new MonitorOperationError(
+      "INVALID_REQUEST",
+      "A compatible historical comparison is required for this filter.",
+    );
+  }
+  const changesByObservationId = history ? changesForCurrentResults(history.products) : new Map<string, HistoricalIntelligenceEvent[]>();
+  const businessQuery = {
+    facts,
+    website: query.website,
+    category: query.category,
+    maxPrice: query.maxPrice,
+    observedAfter: query.observedAfter,
+    change: query.change,
+    changesByObservationId,
   };
-}
-
-export async function refilterJob(service: MonitorService, jobId: string, body: Record<string, unknown>) {
-  rejectClientAttachment(body);
-  const minimum = body.minimum;
-  if (typeof minimum !== "number") {
-    throw new MonitorOperationError("INVALID_CONFIGURATION");
-  }
-  const context = await service.authorizeOperator();
-  const refiltered = await service.refilterMonitorJob({
-    organizationId: context.organizationId,
-    jobId,
-    minimum,
+  const distribution: IntelligenceScoreDistribution = countScoreTiers(businessQuery);
+  const facets = intelligenceResultFacets(facts);
+  const ordered = selectIntelligenceFacts({
+    ...businessQuery,
+    level: query.level,
+    exactScore: query.exactScore,
+    sort: query.sort,
   });
-  if (refiltered.networkRequests !== 0) {
-    throw new MonitorOperationError("INVALID_REQUEST");
-  }
-  const job = await service.getMonitorJob(context.organizationId, jobId);
-  const matching = refiltered.observations.filter((observation) => observation.thresholdMatch === true);
-  const page = pageMonitorCards(matching, 1);
-  const ids = page.items.map((observation) => observation.observationId);
+  const window = pageMonitorCards(ordered, query.page);
+  const ids = window.items.map((item) => item.fact.id);
   const full = ids.length
     ? await service.getMonitorObservationsByIds({
         organizationId: context.organizationId,
@@ -493,23 +611,110 @@ export async function refilterJob(service: MonitorService, jobId: string, body: 
       })
     : [];
   const byId = new Map(full.map((observation) => [observation.id, observation]));
-  const thresholds = new Map(
-    refiltered.observations.map((observation) => [observation.observationId, observation.thresholdMatch]),
-  );
+  const scoreById = new Map(window.items.map((item) => [item.fact.id, item.score]));
+  const results = ids.flatMap((id) => {
+    const observation = byId.get(id);
+    const score = scoreById.get(id);
+    if (!observation || !score) return [];
+    return [projectIntelligenceResult(observation, score, changesByObservationId.get(id) ?? [])];
+  });
   return {
+    job: {
+      ...presentJob(job),
+      detectedOpportunities: countQualifyingBestsellerObservations(facts),
+    },
     networkRequests: 0 as const,
-    criterionMinimum: refiltered.criterionMinimum,
-    job: presentJob(job),
-    page: page.page,
-    pageSize: page.pageSize,
-    total: page.total,
-    pageCount: page.pageCount,
-    results: ids.flatMap((id) => {
-      const observation = byId.get(id);
-      if (!observation) return [];
-      return [presentResultCard(observation, thresholds.get(id) ?? null)];
-    }),
+    evolution: history ? toEvolutionSummary(history) : null,
+    page: window.page,
+    pageSize: window.pageSize,
+    total: window.total,
+    pageCount: window.pageCount,
+    results,
+    distribution,
+    facets,
   };
+}
+
+export async function refilterJob(
+  service: MonitorService,
+  jobId: string,
+  body: Record<string, unknown>,
+): Promise<never> {
+  rejectClientAttachment(body);
+  void service;
+  void jobId;
+  throw new MonitorOperationError("INVALID_REQUEST", "Customer results use intelligence level filtering.");
+}
+
+function evolutionEvent(value: unknown): HistoricalIntelligenceEvent | null {
+  if (value == null || value === "") return null;
+  if (typeof value !== "string" || !isHistoricalIntelligenceEvent(value)) {
+    throw new MonitorOperationError("INVALID_REQUEST", "Unknown historical event.");
+  }
+  return value;
+}
+
+function evolutionScore(value: unknown): ExactScoreTier | null {
+  if (value == null || value === "") return null;
+  const text = String(value);
+  if (text !== "3" && text !== "4" && text !== "5") {
+    throw new MonitorOperationError("INVALID_REQUEST", "Unknown score tier.");
+  }
+  return Number(text) as ExactScoreTier;
+}
+
+function evolutionProductMatches(
+  product: HistoricalEvolutionProduct,
+  event: HistoricalIntelligenceEvent | null,
+  score: ExactScoreTier | null,
+): boolean {
+  if (event && !product.events.includes(event)) return false;
+  if (score != null && product.earlierScore?.score !== score && product.laterScore?.score !== score) return false;
+  return true;
+}
+
+function presentEvolutionProduct(
+  product: HistoricalEvolutionProduct,
+  observation: MonitorObservation | undefined,
+  index: number,
+  names: ReadonlyMap<string, string>,
+): CustomerEvolutionProduct {
+  const storedCategory = observation?.payload.category ?? product.category;
+  return {
+    key: product.laterObservationId ?? product.earlierObservationId ?? `${product.sourceId}-${index}`,
+    sourceId: product.sourceId,
+    retailer: retailerName(product.sourceId),
+    productName: observation?.payload.productName?.trim() || "Product",
+    category: resolveHistoricalCategoryLabel(storedCategory, names),
+    earlierPriceAmount: product.earlierPriceAmount,
+    laterPriceAmount: product.laterPriceAmount,
+    currency: laterCurrency(product, observation),
+    productUrl: httpsProductUrl(observation?.productUrl),
+    imageUrl: httpsProductUrl(observation?.payload.imageUrl),
+    earlierScore: product.earlierScore,
+    laterScore: product.laterScore,
+    events: product.events,
+    direction: product.direction,
+  };
+}
+
+function laterCurrency(product: HistoricalEvolutionProduct, observation: MonitorObservation | undefined): string | null {
+  return observation?.payload.price.currency ?? product.currency;
+}
+
+async function observationsById(
+  service: MonitorService,
+  organizationId: string,
+  jobId: string | null,
+  observationIds: string[],
+) {
+  if (!jobId || observationIds.length === 0) return new Map<string, MonitorObservation>();
+  const rows = await service.getMonitorObservationsByIds({
+    organizationId,
+    jobId,
+    observationIds,
+  });
+  return new Map(rows.map((observation) => [observation.id, observation]));
 }
 
 export async function compareJobs(service: MonitorService, body: Record<string, unknown>) {
@@ -517,32 +722,45 @@ export async function compareJobs(service: MonitorService, body: Record<string, 
   if (typeof body.baselineJobId !== "string" || typeof body.currentJobId !== "string") {
     throw new MonitorOperationError("INVALID_REQUEST");
   }
+  if (body.baselineJobId === body.currentJobId) {
+    throw new MonitorOperationError("INVALID_REQUEST", "Choose two different analyses.");
+  }
+  assertSupportedScoreType(typeof body.scoreType === "string" ? body.scoreType : null);
+  const event = evolutionEvent(body.event);
+  const score = evolutionScore(body.score);
   const context = await service.authorizeOperator();
-  const comparison = await service.compareMonitorJobs({
-    organizationId: context.organizationId,
-    baselineJobId: body.baselineJobId,
-    currentJobId: body.currentJobId,
-  });
-  const paged = await service.pageMonitorObservations({
-    organizationId: context.organizationId,
-    jobId: body.currentJobId,
-    page: 1,
-    pageSize: MONITOR_RESULTS_PAGE_SIZE,
-    sourceIds: null,
-    category: null,
-    minVariations: null,
-    maxPrice: null,
-    observedAfter: null,
-    sort: "observed",
-  });
-  const attached = attachHistoricalChanges(
-    paged.observations.map((observation) => presentResultCard(observation)),
-    comparison,
+  const current = await service.getMonitorJob(context.organizationId, body.currentJobId);
+  const evolution = await historicalContext(service, context.organizationId, current, body.baselineJobId);
+  if (!evolution) throw new MonitorOperationError("NOT_FOUND");
+  const matched = evolution.products.filter((product) => evolutionProductMatches(product, event, score));
+  const window = pageMonitorCards(matched, resolveMonitorPage(body.page ?? 1));
+  const laterIds = window.items.flatMap((product) => (product.laterObservationId ? [product.laterObservationId] : []));
+  const earlierIds = window.items.flatMap((product) =>
+    !product.laterObservationId && product.earlierObservationId ? [product.earlierObservationId] : [],
+  );
+  const [laterRows, earlierRows] = await Promise.all([
+    observationsById(service, context.organizationId, evolution.laterJobId, laterIds),
+    observationsById(service, context.organizationId, evolution.earlierJobId, earlierIds),
+  ]);
+  const names = await service.authorizedCategoryLabels(context.organizationId, sourceIdsOf([current]));
+  const products = window.items.map((product, index) =>
+    presentEvolutionProduct(
+      product,
+      (product.laterObservationId ? laterRows.get(product.laterObservationId) : undefined) ??
+        (product.earlierObservationId ? earlierRows.get(product.earlierObservationId) : undefined),
+      index,
+      names,
+    ),
   );
   return {
-    comparison,
-    missing: attached.missing.slice(0, MONITOR_RESULTS_PAGE_SIZE),
-    results: attached.cards,
+    evolution: {
+      ...toEvolutionSummary(evolution),
+      products,
+    },
+    page: window.page,
+    pageSize: window.pageSize,
+    total: window.total,
+    pageCount: window.pageCount,
   };
 }
 

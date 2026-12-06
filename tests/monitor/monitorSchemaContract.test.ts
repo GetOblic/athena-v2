@@ -17,6 +17,7 @@ const MIGRATION_NAME = "20261124000001_create_athena_monitors.sql";
 const RECONCILE_NAME = "20261126000001_reconcile_athena_monitor_source_categories.sql";
 const COMPANION_NAME = "20261201180000_browser_companion.sql";
 const COMPANION_RECOVERY_NAME = "20261202150000_recover_browser_companion_jobs.sql";
+const COVERAGE_REQUEST_NAME = "20261206230000_create_athena_intelligence_coverage_requests.sql";
 const MIGRATION = `supabase/migrations/${MIGRATION_NAME}`;
 const ORIGINAL_MIGRATION_SHA256 = "6a4865a833a5f62f95ba1bb5d5feafc9fb0105dd29ff705341f152c99b8d6529";
 
@@ -39,6 +40,7 @@ describe("Monitor schema source contract — not a PostgreSQL runtime test", () 
       RECONCILE_NAME,
       COMPANION_NAME,
       COMPANION_RECOVERY_NAME,
+      COVERAGE_REQUEST_NAME,
     ]);
     assert.equal(
       createHash("sha256").update(readFileSync(join(ROOT, MIGRATION))).digest("hex"),

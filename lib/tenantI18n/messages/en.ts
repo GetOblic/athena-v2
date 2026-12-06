@@ -94,7 +94,7 @@ export const en = {
     convertOpportunities: "Convert Opportunities",
     convertOpportunitiesSubtitle: "Win more customers",
     monitor: "Monitor",
-    monitorSubtitle: "Assortment signals",
+    monitorSubtitle: "Market intelligence",
     teachAthenaFirst: "Teach Athena first",
     teachAthenaAction: "Teach Athena →",
     buildVisibilityTeachAthena:

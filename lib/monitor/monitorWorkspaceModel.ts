@@ -12,6 +12,7 @@ import {
   monitorResultMatches,
 } from "@/services/monitor/monitorResultPage";
 import { getMonitorSource } from "@/services/monitor/monitorSources";
+import { resolveHistoricalCategoryLabel } from "@/lib/monitor/monitorDashboard";
 import {
   isTerminalMonitorStatus,
   type MonitorJob,
@@ -49,6 +50,8 @@ export type MonitorHistoricalChange =
   | "variations_removed"
   | "price_change"
   | "not_found";
+
+export { CUSTOMER_RESULT_HISTORY_FILTERS as CUSTOMER_RESULT_CHANGE_FILTERS } from "@/lib/monitor/historicalIntelligence";
 
 export type MonitorResultCard = {
   observationId: string;
@@ -176,7 +179,11 @@ function selectionLabels(
   if (selection.mode === "whole_catalog") {
     return { wholeCatalog: true, categories: [] };
   }
-  const categories = (selection.categoryIds ?? []).map((key) => names.get(key) ?? key);
+  const identifiers = (selection.categoryIds ?? []).map((key) => key.trim()).filter(Boolean);
+  const source = identifiers.length > 0 ? identifiers : selection.categoryUrls;
+  const categories = source
+    .map((key) => resolveHistoricalCategoryLabel(key, names))
+    .filter((label): label is string => Boolean(label));
   return { wholeCatalog: false, categories };
 }
 
@@ -448,22 +455,26 @@ export function resultsPageForRequest(input: {
 export function monitorResultsSearchParams(input: {
   page: number;
   sort: string;
+  level?: string;
+  scoreType?: string;
   website?: string;
   category?: string;
-  minimum: number | null;
   maxPrice?: string;
   change?: string;
+  score?: 3 | 4 | 5 | null;
   baselineJobId?: string | null;
 }): URLSearchParams {
   const params = new URLSearchParams({
     page: String(input.page),
     sort: input.sort,
+    scoreType: input.scoreType ?? "BESTSELLER_SCORE",
+    level: input.level ?? "all",
   });
   if (input.website) params.set("website", input.website);
   if (input.category) params.set("category", input.category);
-  if (input.minimum != null) params.set("minVariations", String(input.minimum));
   if (input.maxPrice) params.set("maxPrice", input.maxPrice);
   if (input.change) params.set("change", input.change);
+  if (input.score === 3 || input.score === 4 || input.score === 5) params.set("score", String(input.score));
   if (input.baselineJobId) params.set("baselineJobId", input.baselineJobId);
   return params;
 }

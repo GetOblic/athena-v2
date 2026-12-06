@@ -1,9 +1,9 @@
-import { applyVariationThreshold, collapseByFamilyId } from "../../filter";
 import { MONITOR_LIMITS } from "../../limits";
 import type { ExtractedFamily } from "../../types";
 
 export const STORAGE_KEY = "monitorCompanion";
-export const MIN_DISTINCT_COLOR_PATTERNS = 4;
+export const PROGRESS_KEY = "athenaCompanionLive";
+export const LANGUAGE_KEY = "athenaCompanionLanguage";
 export const SAMPLE_FAMILY_TARGET = MONITOR_LIMITS.maxFamilies;
 export const STORE_PROTOTYPE = "athena-monitor-chrome-companion-store" as const;
 
@@ -27,13 +27,11 @@ export type FamilyObservation = {
   sizeOptions: string[];
   lengthOptions: string[] | null;
   observedAt: string;
-  thresholdMatch: boolean;
   brand: string | null;
 };
 
 export type SampleCounters = {
   distinctFamilies: number;
-  matchingMinimum: number;
   unidentified: number;
   errors: number;
   sampleFamilyTarget: number;
@@ -57,16 +55,20 @@ export type CompanionExport = {
   collectedAt: string | null;
   coverage: CoverageClassification;
   completeCategoryCoverage: boolean;
-  minDistinctColorPatterns: number;
   sampleFamilyTarget: number;
   counters: SampleCounters;
   exportedAt: string;
   stoppedReason: string | null;
   errors: Array<{ url: string; message: string }>;
   families: FamilyObservation[];
-  matchingFamilies: FamilyObservation[];
   withoutFamilyIdentity: FamilyObservation[];
   duplicatesRemoved: number;
+};
+
+export type CompanionLiveProgress = {
+  phase: "idle" | "collecting" | "finalizing" | "settled";
+  collected: number;
+  serverStatus: string | null;
 };
 
 export type CompanionStore = {
@@ -87,7 +89,7 @@ export type InspectResult = {
 };
 
 export type CompanionResult =
-  | { ok: true; export: CompanionExport; message: string }
+  | { ok: true; export: CompanionExport; message: string; serverStatus?: string | null; collected?: number }
   | { ok: false; error: string };
 
 export type CompanionRequest =
@@ -106,10 +108,6 @@ export function productScopeId(retailerId: string, productUrl: string): string {
 }
 
 export function toObservation(family: ExtractedFamily, patternLabels: readonly string[]): FamilyObservation {
-  const [normalized] = applyVariationThreshold([family], MIN_DISTINCT_COLOR_PATTERNS);
-  if (!normalized) {
-    throw new Error("MISSING_OBSERVATION");
-  }
   return {
     retailer: family.sourceWebsite,
     familyId: family.productFamilyId,
@@ -126,7 +124,6 @@ export function toObservation(family: ExtractedFamily, patternLabels: readonly s
     sizeOptions: family.sizeOptions,
     lengthOptions: family.lengthOptions,
     observedAt: family.observedAt,
-    thresholdMatch: normalized.thresholdMatch,
     brand: family.brand,
   };
 }
@@ -135,23 +132,24 @@ export function hasExtractableProduct(family: ExtractedFamily): boolean {
   return Boolean(family.productName) || family.colorPatternNames.length > 0 || family.price != null;
 }
 
-function toExtractedFamily(observation: FamilyObservation): ExtractedFamily {
+function factualObservation(observation: FamilyObservation): FamilyObservation {
   return {
-    sourceWebsite: observation.retailer,
-    brand: observation.brand,
-    productFamilyId: observation.familyId,
+    retailer: observation.retailer,
+    familyId: observation.familyId,
     productName: observation.productName,
+    canonicalProductUrl: observation.canonicalProductUrl,
     category: observation.category,
-    productUrl: observation.canonicalProductUrl,
-    imageUrl: observation.imageUrl,
     price: observation.price,
     currency: observation.currency,
-    colorPatternNames: observation.colorNames,
-    colorPatternIds: observation.colorIdentifiers,
-    distinctVariationCount: observation.distinctColorOrPatternCount,
+    imageUrl: observation.imageUrl,
+    colorIdentifiers: observation.colorIdentifiers,
+    colorNames: observation.colorNames,
+    patternLabels: observation.patternLabels,
+    distinctColorOrPatternCount: observation.distinctColorOrPatternCount,
     sizeOptions: observation.sizeOptions,
     lengthOptions: observation.lengthOptions,
     observedAt: observation.observedAt,
+    brand: observation.brand,
   };
 }
 
@@ -163,21 +161,21 @@ export function dedupeObservations(observations: readonly FamilyObservation[]): 
   const keyed: FamilyObservation[] = [];
   const unkeyed: FamilyObservation[] = [];
   for (const observation of observations) {
-    if (observation.familyId) keyed.push(observation);
-    else unkeyed.push(observation);
+    const factual = factualObservation(observation);
+    if (factual.familyId) keyed.push(factual);
+    else unkeyed.push(factual);
   }
-  const collapsed = collapseByFamilyId(keyed.map(toExtractedFamily));
   const firstById = new Map<string, FamilyObservation>();
+  let idDupes = 0;
   for (const observation of keyed) {
-    if (observation.familyId && !firstById.has(observation.familyId)) {
-      firstById.set(observation.familyId, observation);
+    if (!observation.familyId) continue;
+    if (firstById.has(observation.familyId)) {
+      idDupes += 1;
+      continue;
     }
+    firstById.set(observation.familyId, observation);
   }
-  const families: FamilyObservation[] = [];
-  for (const family of collapsed.families) {
-    const found = family.productFamilyId ? firstById.get(family.productFamilyId) : undefined;
-    if (found) families.push(found);
-  }
+  const families = [...firstById.values()];
   const seenUrls = new Set<string>();
   const unidentified: FamilyObservation[] = [];
   let urlDupes = 0;
@@ -192,14 +190,13 @@ export function dedupeObservations(observations: readonly FamilyObservation[]): 
   return {
     families,
     unidentified,
-    duplicatesRemoved: collapsed.duplicatesRemoved + urlDupes,
+    duplicatesRemoved: idDupes + urlDupes,
   };
 }
 
 function sampleCounters(families: readonly FamilyObservation[], unidentified: readonly FamilyObservation[], errors: readonly unknown[]): SampleCounters {
   return {
     distinctFamilies: families.length,
-    matchingMinimum: families.filter((family) => family.thresholdMatch).length,
     unidentified: unidentified.length,
     errors: errors.length,
     sampleFamilyTarget: SAMPLE_FAMILY_TARGET,
@@ -232,15 +229,13 @@ export function buildCompanionExport(input: {
     collectedAt: input.collectedAt === undefined ? input.exportedAt : input.collectedAt,
     coverage: input.coverage ?? "partial-sample",
     completeCategoryCoverage: input.coverage === "completed-category",
-    minDistinctColorPatterns: MIN_DISTINCT_COLOR_PATTERNS,
     sampleFamilyTarget: SAMPLE_FAMILY_TARGET,
     counters: sampleCounters(families, unidentified, input.errors),
     exportedAt: input.exportedAt,
     stoppedReason: input.stoppedReason,
     errors: input.errors,
-    families,
-    matchingFamilies: families.filter((family) => family.thresholdMatch),
-    withoutFamilyIdentity: unidentified,
+    families: families.map(factualObservation),
+    withoutFamilyIdentity: unidentified.map(factualObservation),
     duplicatesRemoved: input.duplicatesRemoved,
   };
 }

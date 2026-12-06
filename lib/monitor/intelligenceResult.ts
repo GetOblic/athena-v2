@@ -1,0 +1,83 @@
+/**
+ * Customer-facing intelligence result shape.
+ * This module contains no scoring formula and no variation identifiers.
+ */
+
+import type { HistoricalIntelligenceEvent } from "@/lib/monitor/historicalIntelligence";
+import { interpolateTenantMessage } from "@/lib/tenantI18n/interpolate";
+
+export const CUSTOMER_INTELLIGENCE_LEVELS = ["all", "strong_exceptional", "exceptional"] as const;
+
+export type IntelligenceLevel = (typeof CUSTOMER_INTELLIGENCE_LEVELS)[number];
+
+export const CUSTOMER_INTELLIGENCE_SORTS = ["score", "price_asc", "price_desc", "observed"] as const;
+
+export type IntelligenceResultSort = (typeof CUSTOMER_INTELLIGENCE_SORTS)[number];
+
+export type ExactScoreTier = 3 | 4 | 5;
+
+export type ScoreClassificationKey = "exceptional" | "strong" | "emerging";
+
+export type IntelligenceScoreDistribution = {
+  exceptional: number;
+  strong: number;
+  emerging: number;
+};
+
+export type IntelligenceResultSource = {
+  id: string;
+  name: string;
+};
+
+export type IntelligenceResultCategory = {
+  sourceId: string;
+  value: string;
+};
+
+export type IntelligenceResultFacets = {
+  sources: IntelligenceResultSource[];
+  categories: IntelligenceResultCategory[];
+};
+
+export const EMPTY_SCORE_DISTRIBUTION: IntelligenceScoreDistribution = {
+  exceptional: 0,
+  strong: 0,
+  emerging: 0,
+};
+
+export type CustomerIntelligenceScore = {
+  scoreType: "BESTSELLER_SCORE";
+  methodologyVersion: number;
+  score: 3 | 4 | 5;
+  maximumScore: 5;
+  classificationKey: ScoreClassificationKey;
+  derivation: "read_time_current_methodology";
+};
+
+export type CustomerIntelligenceResult = {
+  observationId: string;
+  sourceId: string;
+  retailer: string;
+  productName: string;
+  category: string | null;
+  priceAmount: string | null;
+  currency: string | null;
+  observedAt: string;
+  productUrl: string | null;
+  imageUrl: string | null;
+  score: CustomerIntelligenceScore;
+  changes: HistoricalIntelligenceEvent[];
+};
+
+export function formatOpportunityCount(count: number, singular: string, plural: string): string {
+  return interpolateTenantMessage(count === 1 ? singular : plural, { count: String(count) });
+}
+
+export type IntelligenceScoreResult = {
+  scoreType: string;
+  methodologyVersion: number;
+  score: number;
+  maximumScore: number;
+  classificationKey: string;
+  observationId: string;
+};

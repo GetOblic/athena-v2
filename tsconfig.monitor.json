@@ -6,6 +6,7 @@
     "noEmit": true
   },
   "include": [
+    "services/monitor/server-only.d.ts",
     "prototype/monitor/**/*.ts",
     "services/monitor/**/*.ts",
     "tests/monitor/**/*.ts",

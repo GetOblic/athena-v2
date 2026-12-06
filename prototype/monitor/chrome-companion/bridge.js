@@ -40,7 +40,8 @@
       void chromeApi().runtime.sendMessage({
         type: "pair",
         token: data.token,
-        athenaOrigin: pageOrigin
+        athenaOrigin: pageOrigin,
+        language: data.language
       }).then((response) => {
         window.postMessage({ source: SOURCE, type: "paired", connected: response?.connected === true }, pageOrigin);
       });
@@ -51,7 +52,7 @@
       });
     }
     if (data.type === "status") {
-      void chromeApi().runtime.sendMessage({ type: "connection-status" }).then((response) => {
+      void chromeApi().runtime.sendMessage({ type: "connection-status", language: data.language }).then((response) => {
         window.postMessage({ source: SOURCE, type: "status", connected: response?.connected === true }, pageOrigin);
       });
     }

@@ -36,6 +36,12 @@ export function companionFinishDisposition(response: unknown): "confirmed" | "re
   return "retry";
 }
 
+export function companionServerStatus(response: unknown): string | null {
+  if (!response || typeof response !== "object") return null;
+  const job = (response as { job?: { status?: unknown } }).job;
+  return job && typeof job.status === "string" ? job.status : null;
+}
+
 export function companionFinishError(response: unknown): string {
   const record =
     response && typeof response === "object"
@@ -43,20 +49,20 @@ export function companionFinishError(response: unknown): string {
       : null;
   const code = record?.error && typeof record.error.code === "string" ? record.error.code : "";
   if (code === "STALE_CLAIM") {
-    return "Athena could not confirm the end of this collection because the execution claim was missing or expired. Open Monitor and check this execution before collecting again.";
+    return "Athena could not confirm the end of this collection because the execution claim was missing or expired. Open Athena and check this analysis before collecting again.";
   }
   const message = record?.error && typeof record.error.message === "string" ? record.error.message.trim() : "";
   if (message) {
-    return `${message} Open Monitor and check this execution before collecting again.`;
+    return `${message} Open Athena and check this analysis before collecting again.`;
   }
-  return "Athena could not confirm the end of this collection. The saved families remain in Athena. Open Monitor and check this execution before collecting again.";
+  return "Athena could not confirm the end of this collection. Collected products remain in Athena. Open Athena and check this analysis before collecting again.";
 }
 
 export async function confirmCompanionFinish(input: {
   send: () => Promise<unknown>;
   sleep?: (ms: number) => Promise<void>;
   attempts?: number;
-}): Promise<{ confirmed: boolean; attempts: number; error: string | null }> {
+}): Promise<{ confirmed: boolean; attempts: number; error: string | null; serverStatus: string | null }> {
   const attempts = input.attempts ?? COMPANION_FINISH_ATTEMPTS;
   const sleep = input.sleep ?? ((ms: number) => new Promise((resolve) => setTimeout(resolve, ms)));
   let last: unknown = null;
@@ -71,9 +77,13 @@ export async function confirmCompanionFinish(input: {
       continue;
     }
     const disposition = companionFinishDisposition(last);
-    if (disposition === "confirmed") return { confirmed: true, attempts: used, error: null };
-    if (disposition === "rejected") return { confirmed: false, attempts: used, error: companionFinishError(last) };
+    if (disposition === "confirmed") {
+      return { confirmed: true, attempts: used, error: null, serverStatus: companionServerStatus(last) };
+    }
+    if (disposition === "rejected") {
+      return { confirmed: false, attempts: used, error: companionFinishError(last), serverStatus: companionServerStatus(last) };
+    }
     if (attempt < attempts) await sleep(200 * attempt);
   }
-  return { confirmed: false, attempts: used, error: companionFinishError(last) };
+  return { confirmed: false, attempts: used, error: companionFinishError(last), serverStatus: companionServerStatus(last) };
 }

@@ -48,7 +48,6 @@ function companionFamily(url: string, familyId: string): FamilyObservation {
     sizeOptions: [],
     lengthOptions: null,
     observedAt: "2026-12-01T00:00:00.000Z",
-    thresholdMatch: false,
     brand: "Bonobo",
   };
 }
@@ -236,7 +235,7 @@ describe("browser companion integration", () => {
     assert.equal(first.inserted, 1);
     assert.equal(first.duplicate, false);
     assert.deepEqual(first.repeatedLabels, ["NOIR"]);
-    assert.equal(first.thresholdMatches, 1);
+    assert.equal("thresholdMatches" in first, false);
     const stored = await store.listObservations(ORG_A, job.id);
     assert.equal(stored.length, 1);
     assert.equal(stored[0]?.payload.distinctVariationCount, 4);
@@ -270,7 +269,7 @@ describe("browser companion integration", () => {
         }),
       ],
     });
-    assert.equal(below.thresholdMatches, 0);
+    assert.equal("thresholdMatches" in below, false);
     const rows = await store.listObservations(ORG_A, job.id);
     assert.equal(rows.find((row) => row.familyId === "3612528222201")?.thresholdMatch, false);
   });
@@ -892,7 +891,7 @@ describe("browser companion integration", () => {
     });
     assert.equal(permanent.confirmed, false);
     assert.equal(permanentAttempts, 1);
-    assert.match(permanent.error ?? "", /Open Monitor and check this execution/);
+    assert.match(permanent.error ?? "", /Open Athena and check this analysis/);
 
     let serverAttempts = 0;
     const server = await confirmCompanionFinish({

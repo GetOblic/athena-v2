@@ -1,11 +1,11 @@
 {
   "manifest_version": 3,
-  "name": "Athena Monitor Companion",
-  "version": "0.1.1",
-  "description": "Extract product families from a Bonobo, Bréal, or Cache Cache page you already have open.",
+  "name": "Athena Intelligence Companion",
+  "version": "0.2.0",
+  "description": "Collect market intelligence from a retailer page you already have open and send it to Athena.",
   "action": {
     "default_popup": "popup.html",
-    "default_title": "Athena Monitor Companion"
+    "default_title": "Athena Intelligence Companion"
   },
   "background": {
     "service_worker": "background.js"

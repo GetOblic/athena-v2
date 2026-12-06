@@ -15,8 +15,10 @@ import {
   productScopeId,
   SAMPLE_FAMILY_TARGET,
   saveCollection,
+  PROGRESS_KEY,
   STORAGE_KEY,
   toObservation,
+  type CompanionLiveProgress,
   type CompanionExport,
   type CompanionRequest,
   type CompanionResult,
@@ -66,6 +68,10 @@ async function loadStore(): Promise<CompanionStore> {
 
 async function saveStore(store: CompanionStore): Promise<void> {
   await extensionChrome().storage.local.set({ [STORAGE_KEY]: store });
+}
+
+async function writeLive(progress: CompanionLiveProgress): Promise<void> {
+  await extensionChrome().storage.local.set({ [PROGRESS_KEY]: progress });
 }
 
 function renderedHtml(): string {
@@ -362,11 +368,10 @@ async function collectSample(): Promise<CompanionResult> {
       exportedAt: finishedAt,
     }),
   );
-  const matches = current.matchingFamilies.length;
   return {
     ok: true,
     export: current,
-    message: `${stoppedReason} ${matches} with at least 4 colors or patterns.`,
+    message: stoppedReason ?? "Collection stopped.",
   };
 }
 
@@ -398,7 +403,7 @@ async function discoverCategories(): Promise<{ ok: true; categories: ReturnType<
   return { ok: true, categories };
 }
 
-async function finishAssigned(jobId: string, outcome: string, categories: unknown): Promise<string | null> {
+async function finishAssigned(jobId: string, outcome: string, categories: unknown): Promise<{ error: string | null; serverStatus: string | null }> {
   const confirmation = await confirmCompanionFinish({
     send: () =>
       extensionRequest("/api/monitor/companion/finish", "POST", {
@@ -407,7 +412,7 @@ async function finishAssigned(jobId: string, outcome: string, categories: unknow
         categories,
       }),
   });
-  return confirmation.error;
+  return { error: confirmation.error, serverStatus: confirmation.serverStatus };
 }
 
 async function collectAssigned(): Promise<CompanionResult> {
@@ -418,12 +423,14 @@ async function collectAssigned(): Promise<CompanionResult> {
     | { jobId?: string; sourceId?: string; categoryUrls?: string[]; cancellationRequested?: boolean }
     | undefined;
   if (!assignment?.jobId || !assignment.sourceId || !Array.isArray(assignment.categoryUrls)) {
-    return { ok: false, error: "Start a browser collection in Athena, then collect from this retailer page." };
+    return { ok: false, error: "Start an intelligence analysis in Athena, then collect from this retailer page." };
   }
   if (SOURCE_HOST[assignment.sourceId] !== page.retailerId) {
-    return { ok: false, error: "This page belongs to a different retailer than the monitor." };
+    return { ok: false, error: "Open the selected retailer category." };
   }
   let batchNumber = 0;
+  let collected = 0;
+  await writeLive({ phase: "collecting", collected: 0, serverStatus: null });
   let result: Awaited<ReturnType<typeof runAssignedCollection>>;
   try {
     result = await runAssignedCollection({
@@ -469,6 +476,8 @@ async function collectAssigned(): Promise<CompanionResult> {
       if (response.ok !== true) {
         throw new Error("Athena rejected the observation batch.");
       }
+      collected += families.length;
+      await writeLive({ phase: "collecting", collected, serverStatus: null });
     },
     shouldStop: async () => {
       const next = await extensionRequest("/api/monitor/companion/session", "GET");
@@ -477,14 +486,26 @@ async function collectAssigned(): Promise<CompanionResult> {
     },
   });
   } catch (error) {
-    const finishError = await finishAssigned(assignment.jobId, "interrupted", []);
+    await writeLive({ phase: "finalizing", collected, serverStatus: null });
+    const finished = await finishAssigned(assignment.jobId, "interrupted", []);
+    await writeLive({ phase: "settled", collected, serverStatus: finished.serverStatus ?? "failed" });
     return {
       ok: false,
-      error: finishError ?? (error instanceof Error ? error.message : "Athena rejected the observation batch."),
+      error: finished.error ?? (error instanceof Error ? error.message : "Athena rejected the observation batch."),
     };
   }
-  const finishError = await finishAssigned(assignment.jobId, result.stop, result.categories);
-  if (finishError) return { ok: false, error: finishError };
+  await writeLive({ phase: "finalizing", collected: result.families.length, serverStatus: null });
+  const finished = await finishAssigned(assignment.jobId, result.stop, result.categories);
+  if (finished.error) {
+    await writeLive({ phase: "settled", collected: result.families.length, serverStatus: finished.serverStatus ?? "failed" });
+    return { ok: false, error: finished.error };
+  }
+  const serverStatus = finished.serverStatus;
+  await writeLive({
+    phase: "settled",
+    collected: result.families.length,
+    serverStatus,
+  });
   const now = new Date().toISOString();
   return {
     ok: true,
@@ -497,11 +518,9 @@ async function collectAssigned(): Promise<CompanionResult> {
       collectedAt: now,
       coverage: result.completeCategoryCoverage ? "completed-category" : result.stop === "cancelled" || result.stop === "interrupted" ? "interrupted" : "partial-sample",
       completeCategoryCoverage: result.completeCategoryCoverage,
-      minDistinctColorPatterns: 4,
       sampleFamilyTarget: result.families.length,
       counters: {
         distinctFamilies: result.families.length,
-        matchingMinimum: result.families.filter((family) => family.thresholdMatch).length,
         unidentified: 0,
         errors: result.errors.length,
         sampleFamilyTarget: result.families.length,
@@ -510,13 +529,12 @@ async function collectAssigned(): Promise<CompanionResult> {
       stoppedReason: result.stop,
       errors: result.errors,
       families: result.families,
-      matchingFamilies: result.families.filter((family) => family.thresholdMatch),
       withoutFamilyIdentity: [],
       duplicatesRemoved: 0,
     },
-    message: result.completeCategoryCoverage
-      ? "Category collection completed."
-      : "Coverage is partial. This collection did not finish every accessible category page.",
+    message: serverStatus === "completed" ? "completed" : serverStatus === "partial" ? "partial" : "settled",
+    serverStatus,
+    collected: result.families.length,
   };
 }
 

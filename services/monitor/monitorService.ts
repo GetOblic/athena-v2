@@ -32,6 +32,10 @@ import {
   type CompanionFinishReport,
   type CompanionObservationInput,
 } from "@/services/monitor/monitorCompanionIngest";
+import {
+  isCustomerGuidedConfiguration,
+  resolveCustomerMonitorConfiguration,
+} from "@/services/monitor/intelligenceCreation";
 import { parseMonitorConfiguration } from "@/services/monitor/monitorConfig";
 import { matchMonitorCriterion } from "@/services/monitor/monitorCriterion";
 import { boundMonitorDiagnostic } from "@/services/monitor/monitorDiagnostics";
@@ -245,7 +249,10 @@ export function createMonitorService(deps: {
     }): Promise<SavedMonitor> {
       const organizationId = assertUuid(input.organizationId);
       await requireFull(organizationId);
-      const configuration = parseMonitorConfiguration(input.configuration);
+      const configuration = resolveCustomerMonitorConfiguration({
+        configuration: input.configuration,
+        existing: null,
+      });
       const stamp = now().toISOString();
       return store.insertMonitor({
         id: randomUUID(),
@@ -268,17 +275,40 @@ export function createMonitorService(deps: {
     }): Promise<SavedMonitor> {
       const organizationId = assertUuid(input.organizationId);
       await requireFull(organizationId);
-      const configuration = parseMonitorConfiguration(input.configuration);
+      const monitorId = assertUuid(input.monitorId);
+      if (!isCustomerGuidedConfiguration(input.configuration)) {
+        const configuration = parseMonitorConfiguration(input.configuration);
+        const updated = await store.updateMonitorConfiguration({
+          id: monitorId,
+          organizationId,
+          name: configuration.name,
+          configurationVersion: MONITOR_CONFIGURATION_VERSION,
+          configuration,
+          lastSuccessfulJobId: null,
+          lastSuccessfulAt: null,
+          createdBy: null,
+          createdAt: now().toISOString(),
+          updatedAt: now().toISOString(),
+        });
+        if (!updated) throw new MonitorOperationError("NOT_FOUND");
+        return updated;
+      }
+      const current = await store.getMonitor(organizationId, monitorId);
+      if (!current) throw new MonitorOperationError("NOT_FOUND");
+      const configuration = resolveCustomerMonitorConfiguration({
+        configuration: input.configuration,
+        existing: current.configuration,
+      });
       const updated = await store.updateMonitorConfiguration({
-        id: assertUuid(input.monitorId),
+        id: monitorId,
         organizationId,
         name: configuration.name,
         configurationVersion: MONITOR_CONFIGURATION_VERSION,
         configuration,
-        lastSuccessfulJobId: null,
-        lastSuccessfulAt: null,
-        createdBy: null,
-        createdAt: now().toISOString(),
+        lastSuccessfulJobId: current.lastSuccessfulJobId,
+        lastSuccessfulAt: current.lastSuccessfulAt,
+        createdBy: current.createdBy,
+        createdAt: current.createdAt,
         updatedAt: now().toISOString(),
       });
       if (!updated) throw new MonitorOperationError("NOT_FOUND");
@@ -584,6 +614,31 @@ export function createMonitorService(deps: {
     async listMonitorCompanionCategories(organizationId: string, registeredSourceId: string) {
       await requireFull(assertUuid(organizationId));
       return store.listCompanionSuggestions(organizationId, registeredSourceId);
+    },
+
+    async authorizedCategoryLabels(organizationId: string, sourceIds: readonly string[]) {
+      await requireFull(assertUuid(organizationId));
+      const names = new Map<string, string>();
+      for (const sourceId of [...new Set(sourceIds)]) {
+        const suggestions = await store.listCompanionSuggestions(organizationId, sourceId);
+        for (const suggestion of suggestions) {
+          const label = suggestion.displayName.trim();
+          if (!label) continue;
+          names.set(suggestion.categoryKey, label);
+          names.set(suggestion.canonicalUrl, label);
+        }
+        const shared = await store.getSharedSourceByRegisteredId(sourceId);
+        if (!shared) continue;
+        const categories = await store.listSharedCategories(shared.id);
+        for (const category of categories) {
+          if (category.discoveryStatus === "removed") continue;
+          const label = category.displayName.trim();
+          if (!label) continue;
+          if (!names.has(category.categoryKey)) names.set(category.categoryKey, label);
+          if (!names.has(category.canonicalUrl)) names.set(category.canonicalUrl, label);
+        }
+      }
+      return names;
     },
 
     async getMonitorJob(organizationId: string, jobId: string): Promise<MonitorJob> {

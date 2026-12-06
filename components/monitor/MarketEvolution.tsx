@@ -1,0 +1,270 @@
+"use client";
+
+import { useState } from "react";
+
+import { ScoreIndicator } from "@/components/monitor/IntelligenceProductCard";
+import {
+  HISTORICAL_INTELLIGENCE_EVENTS,
+  type CustomerEvolutionProduct,
+  type CustomerEvolutionSummary,
+  type HistoricalIntelligenceEvent,
+  type HistoricalScoreSnapshot,
+} from "@/lib/monitor/historicalIntelligence";
+import type { ExactScoreTier } from "@/lib/monitor/intelligenceResult";
+import { humanCategoryLabel } from "@/lib/monitor/monitorDashboard";
+import { interpolateTenantMessage } from "@/lib/tenantI18n/interpolate";
+import type { TenantMessages } from "@/lib/tenantI18n/types";
+
+const fieldClass =
+  "mt-1 w-full rounded-2xl border border-white/10 bg-white/[0.03] px-3 py-2 text-sm text-white";
+const secondaryClass =
+  "inline-flex h-11 items-center justify-center rounded-full border border-white/15 px-5 text-sm font-semibold text-white/80 disabled:opacity-40";
+
+const SCORE_TIERS: readonly ExactScoreTier[] = [5, 4, 3];
+
+export type CustomerMarketEvolution = CustomerEvolutionSummary & {
+  products: CustomerEvolutionProduct[];
+};
+
+function classification(
+  score: HistoricalScoreSnapshot,
+  copy: TenantMessages["monitor"]["intelligence"]["resultsView"],
+): string {
+  if (score.classificationKey === "exceptional") return copy.classExceptional;
+  if (score.classificationKey === "strong") return copy.classStrong;
+  return copy.classEmerging;
+}
+
+function ScoreSlot({
+  score,
+  label,
+  empty,
+  copy,
+}: {
+  score: HistoricalScoreSnapshot | null;
+  label: string;
+  empty: string;
+  copy: TenantMessages["monitor"]["intelligence"]["resultsView"];
+}) {
+  if (!score) {
+    return (
+      <div data-score="none" className="text-sm text-white/55">
+        <p className="text-xs text-white/45">{label}</p>
+        <p className="mt-1">{empty}</p>
+      </div>
+    );
+  }
+  return (
+    <div>
+      <p className="mb-1 text-xs text-white/45">{label}</p>
+      <ScoreIndicator
+        score={score.score}
+        maximum={score.maximumScore}
+        classification={classification(score, copy)}
+        label={copy.bestsellerScore}
+      />
+    </div>
+  );
+}
+
+export function MarketEvolution({
+  copy,
+  locale,
+  evolution,
+  event,
+  score,
+  page,
+  pageCount,
+  onEvent,
+  onScore,
+  onPage,
+}: {
+  copy: TenantMessages["monitor"];
+  locale: string;
+  evolution: CustomerMarketEvolution;
+  event: string;
+  score: string;
+  page: number;
+  pageCount: number;
+  onEvent: (value: string) => void;
+  onScore: (value: string) => void;
+  onPage: (page: number) => void;
+}) {
+  const view = copy.evolution;
+  const counts = evolution.counts;
+  const summary = [
+    [view.rising, counts.risingSignals],
+    [view.declining, counts.decliningSignals],
+    [view.newOpportunities, counts.newOpportunities],
+    [view.stable, counts.stableSignals],
+    [view.newlyObserved, counts.newlyObserved],
+    [view.noLongerQualifying, counts.noLongerQualifying],
+    [view.noLongerObserved, counts.noLongerObserved],
+    [view.priceChanges, counts.priceChanges],
+  ] as const;
+  return (
+    <section data-market-evolution className="mb-8 rounded-[24px] border border-white/10 p-5">
+      <h2 className="text-2xl font-semibold tracking-tight text-white">{view.title}</h2>
+      <p className="mt-2 max-w-2xl text-sm leading-6 text-white/60">{view.derivedNow}</p>
+      <dl className="mt-5 grid grid-cols-2 gap-x-8 gap-y-3 text-sm lg:grid-cols-4">
+        <div>
+          <dt className="text-white/45">{view.earlier}</dt>
+          <dd>{evolution.earlierAt ? new Date(evolution.earlierAt).toLocaleString(locale) : "—"}</dd>
+        </div>
+        <div>
+          <dt className="text-white/45">{view.later}</dt>
+          <dd>{evolution.laterAt ? new Date(evolution.laterAt).toLocaleString(locale) : "—"}</dd>
+        </div>
+        <div>
+          <dt className="text-white/45">{copy.intelligence.name}</dt>
+          <dd>{evolution.monitorName || "—"}</dd>
+        </div>
+        <div>
+          <dt className="text-white/45">{copy.intelligence.source}</dt>
+          <dd>{evolution.sources.map((source) => source.retailer).join(", ") || "—"}</dd>
+        </div>
+        <div>
+          <dt className="text-white/45">{view.scoreType}</dt>
+          <dd>{view.bestsellerScore}</dd>
+        </div>
+        <div>
+          <dt className="text-white/45">{view.methodology}</dt>
+          <dd data-methodology-compatible={evolution.methodologyCompatible ? "true" : "false"}>
+            {evolution.methodologyCompatible ? view.methodologyCompatible : view.methodologyIncompatible}
+          </dd>
+        </div>
+      </dl>
+      {!evolution.comprehensive ? (
+        <p className="mt-4 text-sm text-amber-100" data-evolution-limitation>
+          {view.notComprehensive} {view.coverageLimitation}
+        </p>
+      ) : null}
+      {evolution.limitations.length > 0 ? (
+        <ul className="mt-2 space-y-1 text-sm text-white/60">
+          {evolution.limitations.map((item) => (
+            <li key={`${item.sourceId}-${item.reason}`}>{item.retailer}</li>
+          ))}
+        </ul>
+      ) : null}
+      <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4" data-evolution-counts>
+        {summary.map(([label, count]) => (
+          <div key={label} className="rounded-2xl border border-white/10 px-3 py-3">
+            <p className="text-2xl font-semibold text-white" data-evolution-count={count}>{count}</p>
+            <p className="text-xs text-white/55">{label}</p>
+          </div>
+        ))}
+      </div>
+      <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <label className="text-sm text-white/70">
+          {view.filterEvent}
+          <select className={fieldClass} value={event} aria-label={view.filterEvent} data-evolution-event onChange={(input) => onEvent(input.target.value)}>
+            <option value="">{view.allEvents}</option>
+            {HISTORICAL_INTELLIGENCE_EVENTS.map((key) => (
+              <option key={key} value={key}>{copy.changes[key]}</option>
+            ))}
+          </select>
+        </label>
+        <label className="text-sm text-white/70">
+          {view.filterScore}
+          <select className={fieldClass} value={score} aria-label={view.filterScore} data-evolution-score onChange={(input) => onScore(input.target.value)}>
+            <option value="">{view.allScores}</option>
+            {SCORE_TIERS.map((tier) => (
+              <option key={tier} value={String(tier)}>{tier}/5</option>
+            ))}
+          </select>
+        </label>
+      </div>
+      {evolution.products.length === 0 ? (
+        <p className="mt-5 text-sm text-white/60">{view.empty}</p>
+      ) : (
+        <div className="mt-5 grid grid-cols-1 gap-4 xl:grid-cols-2">
+          {evolution.products.map((product) => (
+            <EvolutionProduct key={product.key} product={product} copy={copy} />
+          ))}
+        </div>
+      )}
+      <div className="mt-4 flex items-center gap-3 text-sm">
+        <button type="button" className={secondaryClass} disabled={page <= 1} onClick={() => onPage(page - 1)}>
+          {copy.results.previous}
+        </button>
+        <span>{interpolateTenantMessage(copy.results.page, { page: String(page), pages: String(pageCount) })}</span>
+        <button type="button" className={secondaryClass} disabled={page >= pageCount} onClick={() => onPage(page + 1)}>
+          {copy.results.next}
+        </button>
+      </div>
+    </section>
+  );
+}
+
+function EvolutionPortrait({ src, alt, unavailable }: { src: string | null; alt: string; unavailable: string }) {
+  const [failed, setFailed] = useState(false);
+  if (!src || failed) {
+    return (
+      <div className="flex h-28 w-24 shrink-0 items-center justify-center rounded-2xl border border-white/10 px-2 text-center text-xs text-white/55" data-image-fallback>
+        {unavailable}
+      </div>
+    );
+  }
+  return (
+    <div className="h-28 w-24 shrink-0 overflow-hidden rounded-2xl bg-black/35" data-product-portrait>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={src} alt={alt} className="h-full w-full object-contain" onError={() => setFailed(true)} />
+    </div>
+  );
+}
+
+function EvolutionProduct({
+  product,
+  copy,
+}: {
+  product: CustomerEvolutionProduct;
+  copy: TenantMessages["monitor"];
+}) {
+  const view = copy.evolution;
+  const price = product.laterPriceAmount ?? product.earlierPriceAmount;
+  const priceLabel =
+    product.earlierPriceAmount && product.laterPriceAmount && product.earlierPriceAmount !== product.laterPriceAmount
+      ? `${product.earlierPriceAmount} → ${product.laterPriceAmount} ${product.currency ?? ""}`.trim()
+      : [price, product.currency].filter(Boolean).join(" ");
+  const category = product.category ? humanCategoryLabel(product.category) : "—";
+  return (
+    <article data-evolution-product={product.key} className="rounded-[24px] border border-white/10 p-4">
+      <div className="flex items-start gap-3">
+        <EvolutionPortrait src={product.imageUrl} alt={product.productName} unavailable={copy.states.imageUnavailable} />
+        <div className="min-w-0 flex-1">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <p className="text-xs font-medium uppercase tracking-[0.12em] text-[#ff6600]">{product.retailer}</p>
+          <h3 className="mt-1 text-base font-semibold text-white">{product.productName}</h3>
+          <p className="text-sm text-white/70">{category}</p>
+          <p className="text-sm text-white/85">{priceLabel || "—"}</p>
+        </div>
+        {product.direction ? (
+          <span
+            data-score-direction={product.direction}
+            className={product.direction === "up" ? "text-sm font-semibold text-emerald-400" : "text-sm font-semibold text-rose-400"}
+            aria-label={product.direction === "up" ? view.rising : view.declining}
+          >
+            {product.direction === "up" ? "↑" : "↓"}
+          </span>
+        ) : null}
+      </div>
+      <div className="mt-4 flex flex-wrap gap-4">
+        <ScoreSlot score={product.earlierScore} label={view.previousScore} empty={view.noScore} copy={copy.intelligence.resultsView} />
+        <ScoreSlot score={product.laterScore} label={view.currentScore} empty={view.noScore} copy={copy.intelligence.resultsView} />
+      </div>
+      <ul className="mt-3 flex flex-wrap gap-2 text-xs text-white/70">
+        {product.events.map((item) => (
+          <li key={item} className="rounded-full border border-white/10 px-2 py-1">{copy.changes[item]}</li>
+        ))}
+      </ul>
+      {product.productUrl ? (
+        <a className="mt-3 inline-flex text-sm font-medium text-[#ff6600]" href={product.productUrl} target="_blank" rel="noreferrer">
+          {copy.results.openProduct}
+        </a>
+      ) : null}
+        </div>
+      </div>
+    </article>
+  );
+}

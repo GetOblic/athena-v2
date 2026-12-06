@@ -44,6 +44,33 @@
     return destination.toString();
   }
 
+  // prototype/monitor/chrome-companion/src/copy.ts
+  var COMPANION_LANGUAGES = ["en", "fr", "es", "it", "de", "pt"];
+  var LANGUAGE_SET = new Set(COMPANION_LANGUAGES);
+  function acceptedCompanionLanguage(value) {
+    if (typeof value !== "string") return null;
+    const code = value.trim().toLowerCase().split("-")[0] ?? "";
+    return LANGUAGE_SET.has(code) ? code : null;
+  }
+
+  // prototype/monitor/limits.ts
+  var MONITOR_LIMITS = {
+    maxFamilies: 20,
+    maxListingPages: 2,
+    maxProductUrls: 80,
+    maxRequests: 40,
+    maxConcurrency: 1,
+    delayMs: 400,
+    pageTimeoutMs: 2e4,
+    siteDeadlineMs: 8 * 6e4,
+    maxHtmlBytes: 4e6,
+    maxTextLength: 300
+  };
+
+  // prototype/monitor/chrome-companion/src/model.ts
+  var LANGUAGE_KEY = "athenaCompanionLanguage";
+  var SAMPLE_FAMILY_TARGET = MONITOR_LIMITS.maxFamilies;
+
   // prototype/monitor/chrome-companion/src/background.ts
   var STORAGE_KEY = "athenaCompanionCredential";
   function chromeApi() {
@@ -51,6 +78,15 @@
   }
   function senderUrl(sender) {
     return sender.tab?.url ?? sender.url ?? "";
+  }
+  async function readLanguage() {
+    const stored = await chromeApi().storage.local.get(LANGUAGE_KEY);
+    return acceptedCompanionLanguage(stored[LANGUAGE_KEY]);
+  }
+  async function rememberLanguage(value) {
+    const language = acceptedCompanionLanguage(value);
+    if (!language) return;
+    await chromeApi().storage.local.set({ [LANGUAGE_KEY]: language });
   }
   async function readCredential() {
     const stored = await chromeApi().storage.local.get(STORAGE_KEY);
@@ -90,7 +126,10 @@
         sendResponse({ ok: false });
         return false;
       }
-      void chromeApi().storage.local.set({ [STORAGE_KEY]: paired }).then(() => {
+      void Promise.all([
+        chromeApi().storage.local.set({ [STORAGE_KEY]: paired }),
+        rememberLanguage(message.language)
+      ]).then(() => {
         sendResponse({ ok: true, connected: true });
       });
       return true;
@@ -100,7 +139,14 @@
       return true;
     }
     if (message?.type === "connection-status") {
-      void readCredential().then((credential) => sendResponse({ ok: true, connected: credential != null }));
+      void rememberLanguage(message.language).then(() => Promise.all([readCredential(), readLanguage()])).then(([credential, language]) => {
+        sendResponse({
+          ok: true,
+          connected: credential != null,
+          athenaOrigin: credential?.athenaOrigin ?? null,
+          language
+        });
+      });
       return true;
     }
     if (message?.type === "companion-api") {

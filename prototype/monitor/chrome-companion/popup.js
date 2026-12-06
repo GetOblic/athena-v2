@@ -1,33 +1,263 @@
 "use strict";
 (() => {
-  // prototype/monitor/publicPathPolicy.ts
-  var SFRA_PRODUCT_PATH = /-\d{12,}\.html$/i;
-  var SFRA_CATEGORY_PATH = /-(?:sc|c|tp)_[0-9a-z]+$/i;
-  function classifySfraEntryUrl(rawUrl) {
-    const path = new URL(rawUrl).pathname;
-    if (SFRA_PRODUCT_PATH.test(path)) return "product";
-    if (SFRA_CATEGORY_PATH.test(path)) return "category";
-    return "home";
-  }
-  function canonicalPublicUrl(rawUrl) {
-    try {
-      const parsed = new URL(rawUrl);
-      parsed.hash = "";
-      parsed.username = "";
-      parsed.password = "";
-      const dropKeys = [];
-      parsed.searchParams.forEach((_value, key) => {
-        if (/^(utm_|fbclid|gclid|mc_|session|sid|ref)$/i.test(key) || key.toLowerCase().startsWith("utm_")) {
-          dropKeys.push(key);
-        }
-      });
-      for (const key of dropKeys) parsed.searchParams.delete(key);
-      let href = parsed.toString();
-      if (parsed.pathname !== "/" && href.endsWith("/")) href = href.slice(0, -1);
-      return href;
-    } catch {
-      return null;
+  // prototype/monitor/chrome-companion/src/athenaOrigin.ts
+  var PRODUCTION_ATHENA_ORIGIN = "https://athena-v2.getoblic.com";
+
+  // prototype/monitor/chrome-companion/src/copy.ts
+  var COMPANION_LANGUAGES = ["en", "fr", "es", "it", "de", "pt"];
+  var copy = {
+    en: {
+      name: "Athena Intelligence Companion",
+      connect: "Connect to Athena",
+      disconnect: "Disconnect",
+      discover: "Discover available categories",
+      collect: "Collect market intelligence",
+      viewResults: "View intelligence results",
+      openAthena: "Open Athena",
+      unsupported: "This website is not currently part of your Athena Intelligence Network.",
+      disconnected: "Connect to Athena.",
+      idle: "Start an intelligence analysis in Athena.",
+      awaiting: "Open the selected retailer category.",
+      ready: "Collect market intelligence.",
+      collecting: "Collecting market intelligence. Keep this tab open.",
+      finalizing: "Preparing your intelligence.",
+      completed: "Your intelligence is ready. View results in Athena.",
+      partial: "Collection finished with limited coverage. View available intelligence in Athena.",
+      failed: "Collection stopped before Athena could finish it. Open the retailer category and try again, or view what is already in Athena.",
+      updateRequired: "This companion needs an update before it can collect market intelligence.",
+      updateHow: "Reload the unpacked companion in chrome://extensions, then connect to Athena again.",
+      retailer: "Retailer",
+      analysis: "Intelligence analysis",
+      scope: "Market scope",
+      collected: "Products collected",
+      noRetailer: "No retailer page",
+      connected: "Connected",
+      notConnected: "Not connected"
+    },
+    fr: {
+      name: "Compagnon d'intelligence Athena",
+      connect: "Se connecter \xE0 Athena",
+      disconnect: "D\xE9connecter",
+      discover: "D\xE9couvrir les cat\xE9gories disponibles",
+      collect: "Collecter l'intelligence de march\xE9",
+      viewResults: "Voir les r\xE9sultats d'intelligence",
+      openAthena: "Ouvrir Athena",
+      unsupported: "Ce site ne fait pas encore partie de votre r\xE9seau d'intelligence Athena.",
+      disconnected: "Connectez-vous \xE0 Athena.",
+      idle: "Lancez une analyse d'intelligence dans Athena.",
+      awaiting: "Ouvrez la cat\xE9gorie s\xE9lectionn\xE9e chez l'enseigne.",
+      ready: "Collectez l'intelligence de march\xE9.",
+      collecting: "Collecte de l'intelligence de march\xE9. Gardez cet onglet ouvert.",
+      finalizing: "Pr\xE9paration de votre intelligence.",
+      completed: "Votre intelligence est pr\xEAte. Consultez les r\xE9sultats dans Athena.",
+      partial: "La collecte s'est termin\xE9e avec une couverture limit\xE9e. Consultez l'intelligence disponible dans Athena.",
+      failed: "La collecte s'est arr\xEAt\xE9e avant la confirmation d'Athena. Ouvrez la cat\xE9gorie de l'enseigne et r\xE9essayez, ou consultez ce qui est d\xE9j\xE0 dans Athena.",
+      updateRequired: "Ce compagnon doit \xEAtre mis \xE0 jour avant de collecter l'intelligence de march\xE9.",
+      updateHow: "Rechargez le compagnon d\xE9compress\xE9 dans chrome://extensions, puis reconnectez-vous \xE0 Athena.",
+      retailer: "Enseigne",
+      analysis: "Analyse d'intelligence",
+      scope: "P\xE9rim\xE8tre de march\xE9",
+      collected: "Produits collect\xE9s",
+      noRetailer: "Aucune page d'enseigne",
+      connected: "Connect\xE9",
+      notConnected: "Non connect\xE9"
+    },
+    es: {
+      name: "Acompa\xF1ante de inteligencia de Athena",
+      connect: "Conectar con Athena",
+      disconnect: "Desconectar",
+      discover: "Descubrir categor\xEDas disponibles",
+      collect: "Recoger inteligencia de mercado",
+      viewResults: "Ver resultados de inteligencia",
+      openAthena: "Abrir Athena",
+      unsupported: "Este sitio no forma parte actualmente de su red de inteligencia de Athena.",
+      disconnected: "Conecte con Athena.",
+      idle: "Inicie un an\xE1lisis de inteligencia en Athena.",
+      awaiting: "Abra la categor\xEDa seleccionada del minorista.",
+      ready: "Recoja inteligencia de mercado.",
+      collecting: "Recogiendo inteligencia de mercado. Mantenga esta pesta\xF1a abierta.",
+      finalizing: "Preparando su inteligencia.",
+      completed: "Su inteligencia est\xE1 lista. Vea los resultados en Athena.",
+      partial: "La recolecci\xF3n termin\xF3 con cobertura limitada. Vea la inteligencia disponible en Athena.",
+      failed: "La recolecci\xF3n se detuvo antes de que Athena pudiera finalizarla. Abra la categor\xEDa del minorista e int\xE9ntelo de nuevo, o vea lo que ya est\xE1 en Athena.",
+      updateRequired: "Este acompa\xF1ante necesita una actualizaci\xF3n antes de recoger inteligencia de mercado.",
+      updateHow: "Vuelva a cargar el acompa\xF1ante sin empaquetar en chrome://extensions y con\xE9ctese de nuevo a Athena.",
+      retailer: "Minorista",
+      analysis: "An\xE1lisis de inteligencia",
+      scope: "Alcance de mercado",
+      collected: "Productos recogidos",
+      noRetailer: "Ninguna p\xE1gina de minorista",
+      connected: "Conectado",
+      notConnected: "No conectado"
+    },
+    it: {
+      name: "Compagno di intelligence Athena",
+      connect: "Connettersi ad Athena",
+      disconnect: "Disconnettere",
+      discover: "Scoprire le categorie disponibili",
+      collect: "Raccogliere intelligence di mercato",
+      viewResults: "Vedere i risultati di intelligence",
+      openAthena: "Aprire Athena",
+      unsupported: "Questo sito non fa attualmente parte della sua rete di intelligence Athena.",
+      disconnected: "Si connetta ad Athena.",
+      idle: "Avvii un'analisi di intelligence in Athena.",
+      awaiting: "Apra la categoria selezionata del rivenditore.",
+      ready: "Raccogli intelligence di mercato.",
+      collecting: "Raccolta dell'intelligence di mercato. Tenga aperta questa scheda.",
+      finalizing: "Preparazione della sua intelligence.",
+      completed: "La sua intelligence \xE8 pronta. Veda i risultati in Athena.",
+      partial: "La raccolta \xE8 terminata con copertura limitata. Veda l'intelligence disponibile in Athena.",
+      failed: "La raccolta si \xE8 interrotta prima della conferma di Athena. Apra la categoria del rivenditore e riprovi, oppure veda ci\xF2 che \xE8 gi\xE0 in Athena.",
+      updateRequired: "Questo compagno deve essere aggiornato prima di raccogliere intelligence di mercato.",
+      updateHow: "Ricarichi il compagno non compresso in chrome://extensions, poi si riconnetta ad Athena.",
+      retailer: "Rivenditore",
+      analysis: "Analisi di intelligence",
+      scope: "Ambito di mercato",
+      collected: "Prodotti raccolti",
+      noRetailer: "Nessuna pagina del rivenditore",
+      connected: "Connesso",
+      notConnected: "Non connesso"
+    },
+    de: {
+      name: "Athena Intelligence Companion",
+      connect: "Mit Athena verbinden",
+      disconnect: "Trennen",
+      discover: "Verf\xFCgbare Kategorien entdecken",
+      collect: "Marktintelligenz erfassen",
+      viewResults: "Intelligenzergebnisse ansehen",
+      openAthena: "Athena \xF6ffnen",
+      unsupported: "Diese Website geh\xF6rt derzeit nicht zu Ihrem Athena Intelligence Netzwerk.",
+      disconnected: "Verbinden Sie sich mit Athena.",
+      idle: "Starten Sie eine Intelligenzanalyse in Athena.",
+      awaiting: "\xD6ffnen Sie die ausgew\xE4hlte H\xE4ndlerkategorie.",
+      ready: "Marktintelligenz erfassen.",
+      collecting: "Marktintelligenz wird erfasst. Lassen Sie diesen Tab ge\xF6ffnet.",
+      finalizing: "Ihre Intelligenz wird vorbereitet.",
+      completed: "Ihre Intelligenz ist bereit. Ergebnisse in Athena ansehen.",
+      partial: "Die Erfassung endete mit begrenzter Abdeckung. Verf\xFCgbare Intelligenz in Athena ansehen.",
+      failed: "Die Erfassung wurde unterbrochen, bevor Athena sie abschlie\xDFen konnte. \xD6ffnen Sie die H\xE4ndlerkategorie und versuchen Sie es erneut, oder sehen Sie sich an, was bereits in Athena liegt.",
+      updateRequired: "Dieser Companion muss aktualisiert werden, bevor Marktintelligenz erfasst werden kann.",
+      updateHow: "Laden Sie den entpackten Companion unter chrome://extensions neu und verbinden Sie sich erneut mit Athena.",
+      retailer: "H\xE4ndler",
+      analysis: "Intelligenzanalyse",
+      scope: "Marktumfang",
+      collected: "Erfasste Produkte",
+      noRetailer: "Keine H\xE4ndlerseite",
+      connected: "Verbunden",
+      notConnected: "Nicht verbunden"
+    },
+    pt: {
+      name: "Companheiro de intelig\xEAncia Athena",
+      connect: "Ligar \xE0 Athena",
+      disconnect: "Desligar",
+      discover: "Descobrir categorias dispon\xEDveis",
+      collect: "Recolher intelig\xEAncia de mercado",
+      viewResults: "Ver resultados de intelig\xEAncia",
+      openAthena: "Abrir a Athena",
+      unsupported: "Este website n\xE3o faz atualmente parte da sua rede de intelig\xEAncia Athena.",
+      disconnected: "Ligue-se \xE0 Athena.",
+      idle: "Inicie uma an\xE1lise de intelig\xEAncia na Athena.",
+      awaiting: "Abra a categoria selecionada do retalhista.",
+      ready: "Recolha intelig\xEAncia de mercado.",
+      collecting: "A recolher intelig\xEAncia de mercado. Mantenha este separador aberto.",
+      finalizing: "A preparar a sua intelig\xEAncia.",
+      completed: "A sua intelig\xEAncia est\xE1 pronta. Veja os resultados na Athena.",
+      partial: "A recolha terminou com cobertura limitada. Veja a intelig\xEAncia dispon\xEDvel na Athena.",
+      failed: "A recolha parou antes de a Athena a concluir. Abra a categoria do retalhista e tente de novo, ou veja o que j\xE1 est\xE1 na Athena.",
+      updateRequired: "Este companheiro precisa de uma atualiza\xE7\xE3o antes de recolher intelig\xEAncia de mercado.",
+      updateHow: "Recarregue o companheiro descompactado em chrome://extensions e ligue-se novamente \xE0 Athena.",
+      retailer: "Retalhista",
+      analysis: "An\xE1lise de intelig\xEAncia",
+      scope: "\xC2mbito de mercado",
+      collected: "Produtos recolhidos",
+      noRetailer: "Nenhuma p\xE1gina de retalhista",
+      connected: "Ligado",
+      notConnected: "N\xE3o ligado"
     }
+  };
+  var LANGUAGE_SET = new Set(COMPANION_LANGUAGES);
+  function acceptedCompanionLanguage(value) {
+    if (typeof value !== "string") return null;
+    const code = value.trim().toLowerCase().split("-")[0] ?? "";
+    return LANGUAGE_SET.has(code) ? code : null;
+  }
+  function companionLanguage(preference, browserLanguages2) {
+    const preferred = acceptedCompanionLanguage(preference);
+    if (preferred) return preferred;
+    for (const tag of browserLanguages2) {
+      const accepted = acceptedCompanionLanguage(tag);
+      if (accepted) return accepted;
+    }
+    return "en";
+  }
+  function companionCopy(language) {
+    return copy[language];
+  }
+
+  // prototype/monitor/chrome-companion/src/interaction.ts
+  var COMPANION_ACQUISITION_CONTRACT = "m36";
+  function companionContractDecision(contract) {
+    if (contract == null || contract === "") return "compatible";
+    if (contract === COMPANION_ACQUISITION_CONTRACT) return "compatible";
+    return "update-required";
+  }
+  function collectionProgress(collected, expected) {
+    const count = Number.isInteger(collected) && collected >= 0 ? collected : 0;
+    if (expected != null && Number.isInteger(expected) && expected > 0 && count <= expected) {
+      return { mode: "determinate", collected: count, expected };
+    }
+    return { mode: "indeterminate", collected: count, expected: null };
+  }
+  function confirmedOutcome(serverStatus) {
+    if (serverStatus === "completed") return "completed";
+    if (serverStatus === "partial") return "partial";
+    if (serverStatus === "blocked" || serverStatus === "cancelled" || serverStatus === "failed") return "failed";
+    return "finalizing";
+  }
+  function companionView(input) {
+    if (!input.supportedRetailer) return "unsupported";
+    if (!input.connected) return "disconnected";
+    if (input.updateRequired || companionContractDecision(input.contract) === "update-required") {
+      return "update-required";
+    }
+    if (input.phase === "collecting") return "collecting";
+    if (input.phase === "finalizing") return "finalizing";
+    if (input.phase === "settled" && !input.hasAssignment) return confirmedOutcome(input.serverStatus);
+    if (!input.hasAssignment) return "idle";
+    if (!input.onSelectedCategory) return "awaiting-category";
+    return "ready";
+  }
+  function scopeLabel(categoryUrls) {
+    return categoryUrls.map((url) => {
+      try {
+        const leaf = decodeURIComponent(new URL(url).pathname).split("/").filter(Boolean).pop() ?? url;
+        const cleaned = leaf.replace(/\.html?$/i, "").replace(/-(?:sc|tp|cl|c)[_-][0-9a-z]+$/i, "").replace(/[_-]+/g, " ").trim();
+        return cleaned || url;
+      } catch {
+        return url;
+      }
+    }).filter(Boolean).join(", ");
+  }
+  function sameCategory(pageUrl, categoryUrls) {
+    let page;
+    try {
+      page = canonical(pageUrl);
+    } catch {
+      return false;
+    }
+    return categoryUrls.some((url) => {
+      try {
+        return canonical(url) === page;
+      } catch {
+        return false;
+      }
+    });
+  }
+  function canonical(rawUrl) {
+    const parsed = new URL(rawUrl);
+    parsed.hash = "";
+    parsed.search = "";
+    return `${parsed.origin}${decodeURIComponent(parsed.pathname).replace(/\/$/, "")}`.toLowerCase();
   }
 
   // prototype/monitor/limits.ts
@@ -45,101 +275,9 @@
   };
 
   // prototype/monitor/chrome-companion/src/model.ts
-  var STORAGE_KEY = "monitorCompanion";
-  var MIN_DISTINCT_COLOR_PATTERNS = 4;
+  var PROGRESS_KEY = "athenaCompanionLive";
+  var LANGUAGE_KEY = "athenaCompanionLanguage";
   var SAMPLE_FAMILY_TARGET = MONITOR_LIMITS.maxFamilies;
-  var STORE_PROTOTYPE = "athena-monitor-chrome-companion-store";
-  function categoryScopeId(retailerId, categoryUrl) {
-    return `category:${retailerId}:${categoryUrl}`;
-  }
-  function productScopeId(retailerId, productUrl) {
-    return `product:${retailerId}:${productUrl}`;
-  }
-  function sampleCounters(families, unidentified, errors) {
-    return {
-      distinctFamilies: families.length,
-      matchingMinimum: families.filter((family) => family.thresholdMatch).length,
-      unidentified: unidentified.length,
-      errors: errors.length,
-      sampleFamilyTarget: SAMPLE_FAMILY_TARGET
-    };
-  }
-  function buildCompanionExport(input) {
-    const families = [...input.families];
-    const unidentified = [...input.unidentified];
-    const retailer = input.retailer ?? "bonoboplanet.com";
-    return {
-      prototype: "athena-monitor-chrome-companion",
-      retailer,
-      scopeId: input.scopeId || `legacy:${retailer}`,
-      scopeKind: input.scopeKind ?? "category",
-      sourceCategoryUrl: input.sourceCategoryUrl ?? null,
-      collectedAt: input.collectedAt === void 0 ? input.exportedAt : input.collectedAt,
-      coverage: input.coverage ?? "partial-sample",
-      completeCategoryCoverage: input.coverage === "completed-category",
-      minDistinctColorPatterns: MIN_DISTINCT_COLOR_PATTERNS,
-      sampleFamilyTarget: SAMPLE_FAMILY_TARGET,
-      counters: sampleCounters(families, unidentified, input.errors),
-      exportedAt: input.exportedAt,
-      stoppedReason: input.stoppedReason,
-      errors: input.errors,
-      families,
-      matchingFamilies: families.filter((family) => family.thresholdMatch),
-      withoutFamilyIdentity: unidentified,
-      duplicatesRemoved: input.duplicatesRemoved
-    };
-  }
-  function isCompanionExport(value) {
-    if (!value || typeof value !== "object") return false;
-    const record = value;
-    return record.prototype === "athena-monitor-chrome-companion" && Array.isArray(record.families);
-  }
-  function emptyStore() {
-    return { prototype: STORE_PROTOTYPE, collections: {} };
-  }
-  function isCompanionStore(value) {
-    if (!value || typeof value !== "object") return false;
-    const record = value;
-    return record.prototype === STORE_PROTOTYPE && !!record.collections && typeof record.collections === "object" && !Array.isArray(record.collections);
-  }
-  function coerceExport(value, now) {
-    const retailer = typeof value.retailer === "string" && value.retailer ? value.retailer : "bonoboplanet.com";
-    return buildCompanionExport({
-      families: Array.isArray(value.families) ? value.families : [],
-      unidentified: Array.isArray(value.withoutFamilyIdentity) ? value.withoutFamilyIdentity : [],
-      duplicatesRemoved: typeof value.duplicatesRemoved === "number" ? value.duplicatesRemoved : 0,
-      errors: Array.isArray(value.errors) ? value.errors : [],
-      stoppedReason: value.stoppedReason ?? null,
-      exportedAt: value.exportedAt ?? now,
-      retailer,
-      scopeId: value.scopeId || `legacy:${retailer}`,
-      scopeKind: value.scopeKind ?? "category",
-      sourceCategoryUrl: value.sourceCategoryUrl ?? null,
-      collectedAt: value.collectedAt ?? value.exportedAt ?? now,
-      coverage: value.coverage ?? "partial-sample"
-    });
-  }
-  function normalizeStore(value, now) {
-    if (isCompanionStore(value)) {
-      const collections = {};
-      for (const [key, entry] of Object.entries(value.collections)) {
-        if (!isCompanionExport(entry)) continue;
-        const coerced = coerceExport(entry, now);
-        collections[coerced.scopeId || key] = coerced;
-      }
-      return { prototype: STORE_PROTOTYPE, collections };
-    }
-    if (isCompanionExport(value)) {
-      const coerced = coerceExport(value, now);
-      return { prototype: STORE_PROTOTYPE, collections: { [coerced.scopeId]: coerced } };
-    }
-    return emptyStore();
-  }
-  function clearCollection(store, scopeId) {
-    const collections = { ...store.collections };
-    delete collections[scopeId];
-    return { prototype: STORE_PROTOTYPE, collections };
-  }
 
   // prototype/monitor/chrome-companion/src/retailers.ts
   var RETAILERS = [
@@ -163,12 +301,13 @@
     const host = hostname.toLowerCase().replace(/^www\./, "");
     return RETAILERS.find((retailer) => retailer.id === host) ?? null;
   }
-  function supportedRetailerLabelList() {
-    return "Bonobo, Br\xE9al, or Cache Cache";
-  }
 
   // prototype/monitor/chrome-companion/src/popup.ts
-  var activeScopeId = null;
+  var SOURCE_HOST = {
+    bonobo: "bonoboplanet.com",
+    breal: "breal.net",
+    "cache-cache": "cache-cache.fr"
+  };
   function extensionChrome() {
     return globalThis.chrome;
   }
@@ -177,200 +316,43 @@
     if (!node) throw new Error(`MISSING_${id}`);
     return node;
   }
-  function shortUrl(url) {
-    if (url.length <= 72) return url;
-    return `${url.slice(0, 69)}\u2026`;
+  function browserLanguages() {
+    const languages = navigator.languages?.length ? [...navigator.languages] : [];
+    if (navigator.language) languages.push(navigator.language);
+    return languages;
   }
-  function showError(message) {
-    const node = element("error");
-    if (!message) {
-      node.hidden = true;
-      node.textContent = "";
-      return;
-    }
-    node.hidden = false;
-    node.textContent = message;
+  async function connection() {
+    const response = await extensionChrome().runtime.sendMessage({ type: "connection-status" });
+    const record = response && typeof response === "object" ? response : {};
+    return {
+      connected: record.connected === true,
+      origin: typeof record.athenaOrigin === "string" ? record.athenaOrigin : null,
+      language: record.language
+    };
   }
-  function addLine(parent, text, className) {
-    const line = document.createElement("p");
-    if (className) line.className = className;
-    line.textContent = text;
-    parent.append(line);
+  async function liveProgress() {
+    const stored = await extensionChrome().storage.local.get(PROGRESS_KEY);
+    const value = stored[PROGRESS_KEY];
+    if (!value || typeof value !== "object") return { phase: "idle", collected: 0, serverStatus: null };
+    const record = value;
+    const phase = record.phase === "collecting" || record.phase === "finalizing" || record.phase === "settled" ? record.phase : "idle";
+    return {
+      phase,
+      collected: typeof record.collected === "number" ? record.collected : 0,
+      serverStatus: typeof record.serverStatus === "string" ? record.serverStatus : null
+    };
   }
-  function renderObservation(observation) {
-    const item = document.createElement("li");
-    item.className = observation.thresholdMatch ? "match" : "below";
-    addLine(item, observation.productName ?? "Unnamed product", "name");
-    const identity = observation.familyId ?? "no reliable family id";
-    addLine(item, `${observation.distinctColorOrPatternCount} colors or patterns \xB7 ${identity}`, "meta");
-    if (observation.colorNames.length) addLine(item, observation.colorNames.join(", "), "meta");
-    if (observation.patternLabels.length) addLine(item, `Pattern: ${observation.patternLabels.join(", ")}`, "meta");
-    if (observation.price != null) {
-      addLine(item, `${observation.price} ${observation.currency ?? ""}`.trim(), "meta");
-    }
-    if (observation.sizeOptions.length) addLine(item, `Sizes: ${observation.sizeOptions.join(", ")}`, "meta");
-    if (observation.lengthOptions?.length) addLine(item, `Lengths: ${observation.lengthOptions.join(", ")}`, "meta");
-    addLine(item, observation.thresholdMatch ? "Matches minimum of 4" : "Below minimum of 4", "meta");
-    return item;
-  }
-  function renderExport(payload) {
-    const summary = element("summary");
-    const list = element("results");
-    const unidentified = element("unidentified");
-    const scope = element("scope");
-    list.replaceChildren();
-    if (payload?.coverage === "partial-sample" && payload.sourceCategoryUrl) {
-      scope.hidden = false;
-      const when = payload.collectedAt ? `Collected ${payload.collectedAt}. ` : "";
-      scope.textContent = `${when}Source category: ${payload.sourceCategoryUrl}. Coverage is partial.`;
-    } else {
-      scope.hidden = true;
-      scope.textContent = "";
-    }
-    const distinct = payload?.counters?.distinctFamilies ?? payload?.families.length ?? 0;
-    const matching = payload?.counters?.matchingMinimum ?? payload?.matchingFamilies.length ?? 0;
-    if (!payload || payload.families.length === 0 && payload.withoutFamilyIdentity.length === 0) {
-      summary.textContent = payload?.coverage === "partial-sample" ? "No families saved for this category sample." : "No saved families.";
-      unidentified.hidden = true;
-      unidentified.textContent = "";
-      return;
-    }
-    summary.textContent = payload.coverage === "single-product" ? `${distinct} product family on this page. ${matching} have at least 4 colors or patterns.` : `Partial category sample. ${distinct} distinct families. ${matching} have at least 4 colors or patterns.`;
-    for (const family of payload.families) list.append(renderObservation(family));
-    if (payload.withoutFamilyIdentity.length) {
-      unidentified.hidden = false;
-      unidentified.textContent = `${payload.withoutFamilyIdentity.length} product pages had no reliable family identifier and were kept separate.`;
-    } else {
-      unidentified.hidden = true;
-      unidentified.textContent = "";
-    }
-  }
-  async function storedCollection() {
-    if (!activeScopeId) return null;
-    const stored = await extensionChrome().storage.local.get(STORAGE_KEY);
-    const store = normalizeStore(stored[STORAGE_KEY], (/* @__PURE__ */ new Date()).toISOString());
-    return store.collections[activeScopeId] ?? null;
-  }
-  function download(payload) {
-    const file = { ...payload, exportedAt: (/* @__PURE__ */ new Date()).toISOString(), completeCategoryCoverage: false };
-    const blob = new Blob([JSON.stringify(file, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = detectSfraRetailer(payload.retailer)?.exportFilename ?? `${payload.retailer}-product-families.json`;
-    link.click();
-    URL.revokeObjectURL(url);
-  }
-  function setBusy(busy, pageKind, available) {
-    element("extract").disabled = busy || !available || pageKind !== "product";
-    element("collect").disabled = busy || !available || pageKind !== "category";
-    element("discover").disabled = busy || pageKind == null;
-    element("assigned").disabled = busy || !available;
-    element("export").disabled = busy;
-    element("clear").disabled = busy;
-  }
-  async function send(tabId, message) {
-    await extensionChrome().scripting.executeScript({
-      target: { tabId },
-      files: ["content.js"]
+  async function readAssignment() {
+    const response = await extensionChrome().runtime.sendMessage({
+      type: "companion-api",
+      path: "/api/monitor/companion/session",
+      method: "GET"
     });
-    return extensionChrome().tabs.sendMessage(tabId, message);
-  }
-  function isInspect(value) {
-    if (!value || typeof value !== "object") return false;
-    const record = value;
-    return record.ok === true && typeof record.url === "string" && typeof record.pageKind === "string" && typeof record.retailerId === "string";
-  }
-  function isResult(value) {
-    if (!value || typeof value !== "object") return false;
-    const record = value;
-    return record.ok === true || record.ok === false;
-  }
-  function pageLabel(pageKind) {
-    if (pageKind === "product") return "Product page";
-    if (pageKind === "category") return "Category page";
-    return "Other page";
-  }
-  function failureMessage(message) {
-    return /challenge|denying|unavailable|HTTP \d+|Collection stopped/i.test(message);
-  }
-  function scopeForUrl(retailerId, pageUrl) {
-    try {
-      const kind = classifySfraEntryUrl(pageUrl);
-      const canonical = canonicalPublicUrl(pageUrl) ?? pageUrl;
-      if (kind === "category") return categoryScopeId(retailerId, canonical);
-      if (kind === "product") return productScopeId(retailerId, canonical);
-    } catch {
-      return null;
-    }
-    return null;
-  }
-  async function refresh(tab, preserveError = false) {
-    const retailer = element("retailer");
-    const page = element("page");
-    if (!tab) {
-      activeScopeId = null;
-      retailer.textContent = "No retailer";
-      page.textContent = "Extraction is unavailable here.";
-      setBusy(false, null, false);
-      renderExport(null);
-      return;
-    }
-    retailer.textContent = `${tab.retailer.label} \xB7 ${tab.retailer.id}`;
-    activeScopeId = scopeForUrl(tab.retailer.id, tab.url);
-    renderExport(await storedCollection());
-    try {
-      const response = await send(tab.id, { type: "inspect" });
-      if (!isInspect(response)) {
-        if (!preserveError) showError("Extraction is unavailable on this page.");
-        setBusy(false, null, false);
-        return;
-      }
-      activeScopeId = response.scopeId;
-      retailer.textContent = `${response.retailer} \xB7 ${response.retailerId}`;
-      page.textContent = `${pageLabel(response.pageKind)} \xB7 ${shortUrl(response.url)}`;
-      renderExport(await storedCollection());
-      if (!preserveError) showError(response.unavailableReason);
-      setBusy(false, response.pageKind, response.unavailableReason == null);
-    } catch {
-      page.textContent = "Page not ready";
-      if (!preserveError) showError(`Reload this ${tab.retailer.label} page, then open the companion again.`);
-      setBusy(false, null, false);
-    }
-  }
-  async function runAction(tab, message) {
-    const status = element("status");
-    showError(null);
-    setBusy(true, null, false);
-    status.textContent = message.type === "collect-sample" ? "Collecting a bounded sample\u2026" : message.type === "collect-assigned" ? "Collecting the selected categories\u2026" : message.type === "discover-categories" ? "Reading category links\u2026" : "Extracting this product\u2026";
-    const timer = window.setInterval(() => {
-      void storedCollection().then((payload) => {
-        renderExport(payload);
-        if (payload?.stoppedReason) status.textContent = payload.stoppedReason;
-      });
-    }, 800);
-    try {
-      const response = await send(tab.id, message);
-      if (!isResult(response)) {
-        showError("Extraction is unavailable on this page.");
-        return;
-      }
-      if (!response.ok) {
-        showError(response.error);
-        status.textContent = "";
-        return;
-      }
-      activeScopeId = response.export.scopeId;
-      renderExport(response.export);
-      status.textContent = response.message;
-      if (failureMessage(response.message)) showError(response.message);
-      else showError(null);
-    } catch {
-      showError("Extraction is unavailable on this page.");
-    } finally {
-      window.clearInterval(timer);
-      await refresh(tab, true);
-    }
+    const record = response && typeof response === "object" ? response : {};
+    if (record.error?.code === "COMPANION_UPDATE_REQUIRED") return { assignment: null, updateRequired: true };
+    const assignment = record.assignment && typeof record.assignment === "object" ? record.assignment : null;
+    if (!assignment?.jobId || !Array.isArray(assignment.categoryUrls)) return { assignment: null, updateRequired: false };
+    return { assignment, updateRequired: false };
   }
   function supportedTab(tab) {
     if (!tab?.id || !tab.url) return null;
@@ -384,79 +366,185 @@
       return null;
     }
   }
+  function paint(input) {
+    document.documentElement.lang = document.documentElement.lang || "en";
+    element("title").textContent = input.copy.name;
+    element("connection").textContent = input.connected ? input.copy.connected : input.copy.notConnected;
+    element("retailer-label").textContent = input.copy.retailer;
+    element("analysis-label").textContent = input.copy.analysis;
+    element("scope-label").textContent = input.copy.scope;
+    element("retailer").textContent = input.retailer || input.copy.noRetailer;
+    element("analysis").textContent = input.analysis || "\u2014";
+    element("scope").textContent = input.scope || "\u2014";
+    const statement = {
+      unsupported: input.copy.unsupported,
+      disconnected: input.copy.disconnected,
+      "update-required": input.copy.updateRequired,
+      idle: input.copy.idle,
+      "awaiting-category": input.copy.awaiting,
+      ready: input.copy.ready,
+      collecting: input.copy.collecting,
+      finalizing: input.copy.finalizing,
+      completed: input.copy.completed,
+      partial: input.copy.partial,
+      failed: input.copy.failed
+    };
+    element("action").textContent = statement[input.view];
+    element("count").textContent = `${input.copy.collected}: ${input.collected}`;
+    const progress = element("progress");
+    const moving = input.view === "collecting" || input.view === "finalizing";
+    progress.hidden = !moving;
+    progress.dataset.mode = input.progressMode;
+    if (input.progressMode === "determinate" && input.expected) {
+      progress.style.setProperty("--progress", String(input.collected / input.expected));
+    }
+    const primary = element("primary");
+    const primaryLabel = input.view === "disconnected" ? input.copy.connect : input.view === "ready" ? input.copy.collect : input.view === "completed" || input.view === "partial" ? input.copy.viewResults : input.copy.openAthena;
+    primary.textContent = primaryLabel;
+    primary.hidden = input.view === "awaiting-category";
+    primary.disabled = input.busy || input.view === "collecting" || input.view === "finalizing" || input.view === "awaiting-category";
+    const discover = element("discover");
+    discover.textContent = input.copy.discover;
+    discover.hidden = !input.connected || input.view === "unsupported" || input.view === "collecting" || input.view === "finalizing";
+    discover.disabled = input.busy;
+    element("open").textContent = input.copy.openAthena;
+    const disconnect = element("disconnect");
+    disconnect.textContent = input.copy.disconnect;
+    disconnect.hidden = !input.connected;
+    const note = element("error");
+    if (input.view === "update-required") {
+      note.hidden = false;
+      note.textContent = input.copy.updateHow;
+    } else {
+      note.hidden = true;
+      note.textContent = "";
+    }
+  }
+  async function send(tabId, message) {
+    await extensionChrome().scripting.executeScript({ target: { tabId }, files: ["content.js"] });
+    return extensionChrome().tabs.sendMessage(tabId, message);
+  }
   async function main() {
+    const link = await connection();
+    let connected = link.connected;
+    const storedLanguage = await extensionChrome().storage.local.get(LANGUAGE_KEY);
+    const language = companionLanguage(link.language ?? storedLanguage[LANGUAGE_KEY], browserLanguages());
+    const copy2 = companionCopy(language);
+    document.documentElement.lang = language;
     const [tab] = await extensionChrome().tabs.query({ active: true, currentWindow: true });
     const active = supportedTab(tab);
-    if (!active) {
-      element("retailer").textContent = "No retailer";
-      element("page").textContent = "Extraction is unavailable here.";
-      showError(`Open a ${supportedRetailerLabelList()} page. This companion does not read other websites.`);
-      setBusy(false, null, false);
-      renderExport(null);
-    } else {
-      await refresh(active);
+    const origin = link.origin ?? PRODUCTION_ATHENA_ORIGIN;
+    let assignment = null;
+    let updateRequired = false;
+    let live = await liveProgress();
+    if (connected && active) {
+      try {
+        const session = await readAssignment();
+        assignment = session.assignment;
+        updateRequired = session.updateRequired;
+      } catch {
+        assignment = null;
+      }
     }
-    element("extract").addEventListener("click", () => {
-      if (!active) return;
-      void runAction(active, { type: "extract-current" });
-    });
-    element("collect").addEventListener("click", () => {
-      if (!active) return;
-      void runAction(active, { type: "collect-sample" });
+    const onSelected = Boolean(active && assignment?.categoryUrls && sameCategory(active.url, assignment.categoryUrls)) && (!assignment?.sourceId || SOURCE_HOST[assignment.sourceId] === active?.retailer.id);
+    const render = (busy) => {
+      const progress = collectionProgress(live.collected, null);
+      paint({
+        copy: copy2,
+        view: companionView({
+          supportedRetailer: Boolean(active),
+          connected,
+          contract: assignment?.contract,
+          updateRequired,
+          hasAssignment: Boolean(assignment?.jobId),
+          onSelectedCategory: onSelected,
+          phase: live.phase,
+          serverStatus: live.serverStatus
+        }),
+        retailer: active?.retailer.label ?? "",
+        analysis: assignment?.retailer ?? "",
+        scope: assignment?.categoryUrls?.length ? scopeLabel(assignment.categoryUrls) : "",
+        collected: progress.collected,
+        progressMode: progress.mode,
+        expected: progress.expected,
+        connected,
+        busy
+      });
+    };
+    render(false);
+    element("primary").addEventListener("click", () => {
+      const view = companionView({
+        supportedRetailer: Boolean(active),
+        connected,
+        contract: assignment?.contract,
+        updateRequired,
+        hasAssignment: Boolean(assignment?.jobId),
+        onSelectedCategory: onSelected,
+        phase: live.phase,
+        serverStatus: live.serverStatus
+      });
+      if (view === "disconnected" || view === "update-required" || view === "completed" || view === "partial" || view === "idle" || view === "failed" || view === "unsupported") {
+        void extensionChrome().tabs.create({ url: `${origin}/monitor` });
+        return;
+      }
+      if (view !== "ready" || !active) return;
+      void (async () => {
+        live = { phase: "collecting", collected: live.collected, serverStatus: null };
+        render(true);
+        const timer = window.setInterval(() => {
+          void liveProgress().then((next) => {
+            live = next.phase === "idle" ? { phase: "collecting", collected: next.collected, serverStatus: null } : next;
+            render(true);
+          });
+        }, 800);
+        try {
+          const response = await send(active.id, { type: "collect-assigned" });
+          const record = response && typeof response === "object" ? response : {};
+          live = await liveProgress();
+          if (record.ok !== true) {
+            live = { phase: "settled", collected: live.collected, serverStatus: live.serverStatus ?? "failed" };
+            element("error").hidden = false;
+            element("error").textContent = record.error ?? copy2.failed;
+          }
+        } catch {
+          live = { phase: "settled", collected: live.collected, serverStatus: "failed" };
+          element("error").hidden = false;
+          element("error").textContent = copy2.failed;
+        } finally {
+          window.clearInterval(timer);
+          render(false);
+        }
+      })();
     });
     element("discover").addEventListener("click", () => {
       if (!active) return;
       void (async () => {
-        showError(null);
-        setBusy(true, null, false);
-        element("status").textContent = "Reading category links\u2026";
+        render(true);
         try {
           const response = await send(active.id, { type: "discover-categories" });
           const record = response;
           if (!record.ok) {
-            showError(record.error ?? "Category discovery is unavailable on this page.");
-            return;
+            element("error").hidden = false;
+            element("error").textContent = record.error ?? copy2.failed;
           }
-          element("status").textContent = `${record.categories?.length ?? 0} categories sent to Athena.`;
         } catch {
-          showError("Category discovery is unavailable on this page.");
+          element("error").hidden = false;
+          element("error").textContent = copy2.failed;
         } finally {
-          await refresh(active, true);
+          render(false);
         }
       })();
     });
-    element("assigned").addEventListener("click", () => {
-      if (!active) return;
-      void runAction(active, { type: "collect-assigned" });
+    element("open").addEventListener("click", () => {
+      void extensionChrome().tabs.create({ url: `${origin}/monitor` });
     });
-    element("export").addEventListener("click", () => {
-      void storedCollection().then((payload) => {
-        if (!payload || payload.families.length === 0 && payload.withoutFamilyIdentity.length === 0) {
-          showError("There are no saved observations in this collection to export.");
-          return;
-        }
-        download(payload);
+    element("disconnect").addEventListener("click", () => {
+      void extensionChrome().runtime.sendMessage({ type: "revoke-local" }).then(() => {
+        connected = false;
+        assignment = null;
+        live = { phase: "idle", collected: 0, serverStatus: null };
+        render(false);
       });
-    });
-    element("clear").addEventListener("click", () => {
-      void (async () => {
-        const stored = await extensionChrome().storage.local.get(STORAGE_KEY);
-        const store = normalizeStore(stored[STORAGE_KEY], (/* @__PURE__ */ new Date()).toISOString());
-        if (!activeScopeId || !store.collections[activeScopeId]) {
-          element("status").textContent = "No saved results for this collection.";
-          showError(null);
-          return;
-        }
-        const next = clearCollection(store, activeScopeId);
-        if (Object.keys(next.collections).length === 0) {
-          await extensionChrome().storage.local.remove(STORAGE_KEY);
-        } else {
-          await extensionChrome().storage.local.set({ [STORAGE_KEY]: next });
-        }
-        element("status").textContent = "Saved results for this collection were cleared.";
-        showError(null);
-        await refresh(active, true);
-      })();
     });
   }
   void main();

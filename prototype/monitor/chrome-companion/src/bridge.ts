@@ -20,13 +20,14 @@ function chromeApi(): ChromeBridge {
 window.addEventListener("message", (event) => {
   const pageOrigin = bridgePairingTarget(window.location.href, event.origin, event.source === window);
   if (!pageOrigin) return;
-  const data = event.data as { source?: string; type?: string; token?: string; athenaOrigin?: string } | null;
+  const data = event.data as { source?: string; type?: string; token?: string; athenaOrigin?: string; language?: unknown } | null;
   if (!data || data.source !== SOURCE) return;
   if (data.type === "pair" && typeof data.token === "string") {
     void chromeApi().runtime.sendMessage({
       type: "pair",
       token: data.token,
       athenaOrigin: pageOrigin,
+      language: data.language,
     }).then((response) => {
       window.postMessage({ source: SOURCE, type: "paired", connected: response?.connected === true }, pageOrigin);
     });
@@ -37,7 +38,7 @@ window.addEventListener("message", (event) => {
     });
   }
   if (data.type === "status") {
-    void chromeApi().runtime.sendMessage({ type: "connection-status" }).then((response) => {
+    void chromeApi().runtime.sendMessage({ type: "connection-status", language: data.language }).then((response) => {
       window.postMessage({ source: SOURCE, type: "status", connected: response?.connected === true }, pageOrigin);
     });
   }

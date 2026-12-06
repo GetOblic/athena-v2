@@ -44,6 +44,8 @@ const MAX_AGE_MS = 48 * 60 * 60 * 1000;
 const BATCH_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{7,79}$/;
 const SFRA_PRODUCT = /-\d{12,}\.html$/i;
 
+export const COMPANION_ACQUISITION_CONTRACT = "m36";
+
 export type CompanionObservationInput = {
   sourceId?: unknown;
   familyId?: unknown;
@@ -165,9 +167,9 @@ export async function readCompanionAssignment(input: {
   sourceId: string;
   retailer: string;
   categoryUrls: string[];
-  minimum: number;
   cancellationRequested: boolean;
   status: MonitorJob["status"];
+  contract: typeof COMPANION_ACQUISITION_CONTRACT;
 }> {
   const credential = await resolveCompanionCredential(input);
   const jobs = await input.store.listJobs({
@@ -189,9 +191,9 @@ export async function readCompanionAssignment(input: {
     sourceId: source.sourceId,
     retailer: getMonitorSource(source.sourceId)?.displayName ?? source.sourceId,
     categoryUrls: [...source.selection.categoryUrls],
-    minimum: job.configurationSnapshot.criterion.minimum,
     cancellationRequested: job.cancellationRequestedAt != null,
     status: job.status,
+    contract: COMPANION_ACQUISITION_CONTRACT,
   };
 }
 
@@ -203,7 +205,7 @@ export async function ingestCompanionBatch(input: {
   jobId: string;
   batchId: string;
   observations: CompanionObservationInput[];
-}): Promise<{ inserted: number; duplicate: boolean; repeatedLabels: string[]; thresholdMatches: number }> {
+}): Promise<{ inserted: number; duplicate: boolean; repeatedLabels: string[] }> {
   const credential = await resolveCompanionCredential(input);
   if (!BATCH_ID.test(input.batchId)) {
     throw new MonitorOperationError("INVALID_REQUEST", "Batch identity is invalid.");
@@ -223,7 +225,7 @@ export async function ingestCompanionBatch(input: {
   }
   const knownBatches = job.progress.acceptedBatchIds ?? [];
   if (knownBatches.includes(input.batchId)) {
-    return { inserted: 0, duplicate: true, repeatedLabels: [], thresholdMatches: 0 };
+    return { inserted: 0, duplicate: true, repeatedLabels: [] };
   }
 
   const repeatedLabels: string[] = [];
@@ -246,6 +248,7 @@ export async function ingestCompanionBatch(input: {
     const familyId = typeof raw.familyId === "string" ? raw.familyId.trim() : "";
     const productUrl = typeof raw.productUrl === "string" ? raw.productUrl : "";
     assertProductBinding(sourceId, productUrl, familyId);
+    // Client match flags and client variation counts are not trusted.
     const colors = resolveColorIdentity({
       colorPatternIds: raw.colorPatternIds,
       colorPatternNames: raw.colorPatternNames,
@@ -369,7 +372,6 @@ export async function ingestCompanionBatch(input: {
     inserted: published.inserted,
     duplicate: false,
     repeatedLabels: [...new Set(repeatedLabels)],
-    thresholdMatches: built.filter((observation) => observation.thresholdMatch === true).length,
   };
 }
 

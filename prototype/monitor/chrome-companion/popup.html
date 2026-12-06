@@ -2,31 +2,29 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <title>Athena Monitor Companion</title>
+    <title>Athena Intelligence Companion</title>
     <link rel="stylesheet" href="popup.css" />
   </head>
   <body>
     <header>
-      <h1>Monitor companion</h1>
-      <p id="retailer" class="meta">Checking this page…</p>
-      <p id="page" class="meta"></p>
+      <p class="mark">ATHENA</p>
+      <h1 id="title">Athena Intelligence Companion</h1>
+      <p id="connection"></p>
     </header>
+    <section class="panel">
+      <p><span class="label" id="retailer-label"></span> <span id="retailer"></span></p>
+      <p><span class="label" id="analysis-label"></span> <span id="analysis"></span></p>
+      <p><span class="label" id="scope-label"></span> <span id="scope"></span></p>
+      <p id="action" class="action"></p>
+      <p id="count"></p>
+      <div id="progress" class="progress" hidden><span></span></div>
+    </section>
     <p id="error" class="error" hidden></p>
     <div class="actions">
-      <button id="extract" class="primary" type="button" disabled>Extract current product</button>
-      <button id="collect" class="secondary" type="button" disabled>Collect category sample</button>
-      <button id="discover" class="secondary" type="button">Discover categories</button>
-      <button id="assigned" class="primary" type="button">Collect selected categories</button>
-    </div>
-    <p id="status" class="meta"></p>
-    <p id="summary" class="summary">No saved families.</p>
-    <p id="scope" class="meta" hidden></p>
-    <ul id="results"></ul>
-    <p id="unidentified" class="meta" hidden></p>
-    <p class="note">Sizes and lengths are not counted as colors or patterns. Selected categories are sent to Athena. JSON export remains a diagnostic copy. A safety bound or an unfinished page is partial coverage.</p>
-    <div class="actions">
-      <button id="export" class="secondary" type="button">Export JSON</button>
-      <button id="clear" class="secondary" type="button">Clear saved results</button>
+      <button id="primary" class="primary" type="button"></button>
+      <button id="discover" class="secondary" type="button" hidden></button>
+      <button id="open" class="secondary" type="button"></button>
+      <button id="disconnect" class="secondary" type="button" hidden></button>
     </div>
     <script src="popup.js"></script>
   </body>

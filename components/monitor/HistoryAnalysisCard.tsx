@@ -1,0 +1,120 @@
+"use client";
+
+import { formatOpportunityCount } from "@/lib/monitor/intelligenceResult";
+import type { MonitorProgressView } from "@/lib/monitor/monitorWorkspaceModel";
+import type { TenantMessages } from "@/lib/tenantI18n/types";
+
+const secondaryClass =
+  "inline-flex h-11 items-center justify-center rounded-full border border-white/15 px-5 text-sm font-semibold text-white/80 disabled:opacity-40";
+
+export type HistoryAnalysisJob = {
+  id: string;
+  monitorId: string;
+  configurationSnapshot: { name: string };
+  intelligence?: { capabilityId: string | null; compatible: boolean } | null;
+  progress: Pick<
+    MonitorProgressView,
+    | "status"
+    | "terminal"
+    | "catalogComplete"
+    | "categories"
+    | "wholeCatalog"
+    | "familiesAnalyzed"
+    | "coverageClass"
+    | "sources"
+  >;
+  createdAt: string;
+  completedAt: string | null;
+  detectedOpportunities?: number | null;
+};
+
+export function HistoryAnalysisCard({
+  copy,
+  locale,
+  job,
+  latest,
+  selected,
+  designation,
+  onOpen,
+  onSelect,
+}: {
+  copy: TenantMessages["monitor"];
+  locale: string;
+  job: HistoryAnalysisJob;
+  latest: boolean;
+  selected: boolean;
+  designation: string | null;
+  onOpen: () => void;
+  onSelect: () => void;
+}) {
+  const capability =
+    job.intelligence?.capabilityId === "BESTSELLER_INTELLIGENCE"
+      ? copy.intelligence.capabilities.BESTSELLER_INTELLIGENCE.name
+      : copy.intelligence.unclassified;
+  const retailers = job.progress.sources.map((source) => source.retailer).filter(Boolean);
+  const scope = job.progress.wholeCatalog
+    ? copy.progress.wholeCatalog
+    : job.progress.categories.join(", ");
+  const when = job.completedAt ?? job.createdAt;
+  const status = copy.jobStatus[job.progress.status as keyof typeof copy.jobStatus] ?? job.progress.status;
+  const failure =
+    job.progress.status === "failed"
+      ? copy.errors.generic
+      : job.progress.status === "blocked" || job.progress.sources.some((source) => source.status === "blocked" || source.status === "failed")
+        ? copy.states.blockedBanner
+        : job.progress.terminal && !job.progress.catalogComplete
+          ? job.progress.coverageClass === "interrupted"
+            ? copy.states.interruptedCollection
+            : job.progress.coverageClass === "partial_sample"
+              ? copy.states.partialSample
+              : copy.states.notCompleteCatalog
+          : null;
+  return (
+    <li data-history-card={job.id} data-history-kind={latest ? "latest" : "historical"} className="rounded-[24px] border border-white/10 p-5">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-0 flex-1">
+          <p className="text-sm text-[#ff6600]">{latest ? copy.intelligence.resultsView.scopeLatest : copy.intelligence.resultsView.scopeHistorical}</p>
+          <h3 className="mt-1 text-xl font-semibold text-white">{job.configurationSnapshot.name}</h3>
+          <p className="mt-1 text-sm text-white/70">{[retailers.join(", "), scope].filter(Boolean).join(" · ") || "—"}</p>
+        </div>
+        <p className="text-sm font-medium text-white" data-history-status={job.progress.status}>{status}</p>
+      </div>
+      <dl className="mt-4 grid grid-cols-2 gap-x-8 gap-y-3 text-sm sm:grid-cols-4">
+        <div>
+          <dt className="text-white/45">{copy.intelligence.capability}</dt>
+          <dd className="mt-1 text-white">{capability}</dd>
+        </div>
+        <div>
+          <dt className="text-white/45">{copy.history.executedAt}</dt>
+          <dd className="mt-1 text-white">{new Date(when).toLocaleString(locale)}</dd>
+        </div>
+        <div>
+          <dt className="text-white/45">{copy.intelligence.modelsAnalyzed}</dt>
+          <dd className="mt-1 text-white" data-history-models={job.progress.familiesAnalyzed}>{job.progress.familiesAnalyzed}</dd>
+        </div>
+        <div>
+          <dt className="text-white/45">{copy.intelligence.detectedOpportunities}</dt>
+          <dd className="mt-1 text-white" data-history-opportunities={job.detectedOpportunities ?? ""}>
+            {job.detectedOpportunities == null
+              ? "—"
+              : formatOpportunityCount(
+                  job.detectedOpportunities,
+                  copy.intelligence.resultsView.opportunityCountOne,
+                  copy.intelligence.resultsView.opportunityCount,
+                )}
+          </dd>
+        </div>
+      </dl>
+      {designation ? <p className="mt-3 text-sm text-white/80" data-history-designation>{designation}</p> : null}
+      {failure ? <p className="mt-3 text-sm text-amber-100">{failure}</p> : null}
+      <div className="mt-4 flex flex-wrap gap-2">
+        <button type="button" className={secondaryClass} onClick={onOpen}>
+          {copy.actions.openHistory}
+        </button>
+        <button type="button" className={secondaryClass} aria-pressed={selected} onClick={onSelect}>
+          {selected ? copy.history.selectedComparison : copy.history.selectComparison}
+        </button>
+      </div>
+    </li>
+  );
+}

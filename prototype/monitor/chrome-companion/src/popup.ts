@@ -1,39 +1,51 @@
-import { canonicalPublicUrl, classifySfraEntryUrl } from "../../publicPathPolicy";
+import { PRODUCTION_ATHENA_ORIGIN } from "./athenaOrigin";
+import { companionCopy, companionLanguage, type CompanionCopy } from "./copy";
 import {
-  categoryScopeId,
-  clearCollection,
-  normalizeStore,
-  productScopeId,
-  STORAGE_KEY,
-  type CompanionExport,
-  type CompanionRequest,
-  type CompanionResult,
-  type FamilyObservation,
-  type InspectResult,
-} from "./model";
-import { detectSfraRetailer, supportedRetailerLabelList, type SfraRetailerConfig } from "./retailers";
+  collectionProgress,
+  companionView,
+  sameCategory,
+  scopeLabel,
+  type CompanionView,
+} from "./interaction";
+import { LANGUAGE_KEY, PROGRESS_KEY, type CompanionLiveProgress, type CompanionRequest } from "./model";
+import { detectSfraRetailer, type SfraRetailerConfig } from "./retailers";
 
 type Tab = { id?: number; url?: string };
 type ActiveTab = { id: number; url: string; retailer: SfraRetailerConfig };
+type Assignment = {
+  jobId?: string;
+  sourceId?: string;
+  retailer?: string;
+  categoryUrls?: string[];
+  contract?: unknown;
+  monitorId?: string;
+};
 
 type ExtensionChrome = {
   tabs: {
     query: (query: { active: boolean; currentWindow: boolean }) => Promise<Tab[]>;
     sendMessage: (tabId: number, message: CompanionRequest) => Promise<unknown>;
+    create: (properties: { url: string }) => Promise<unknown>;
   };
   scripting: {
     executeScript: (injection: { target: { tabId: number }; files: string[] }) => Promise<unknown>;
   };
+  runtime: {
+    sendMessage: (message: unknown) => Promise<unknown>;
+  };
   storage: {
     local: {
-      get: (keys: string) => Promise<Record<string, unknown>>;
+      get: (keys: string | string[]) => Promise<Record<string, unknown>>;
       set: (items: Record<string, unknown>) => Promise<void>;
-      remove: (keys: string) => Promise<void>;
     };
   };
 };
 
-let activeScopeId: string | null = null;
+const SOURCE_HOST: Record<string, string> = {
+  bonobo: "bonoboplanet.com",
+  breal: "breal.net",
+  "cache-cache": "cache-cache.fr",
+};
 
 function extensionChrome(): ExtensionChrome {
   return (globalThis as unknown as { chrome: ExtensionChrome }).chrome;
@@ -45,226 +57,46 @@ function element<T extends Element>(id: string): T {
   return node as T;
 }
 
-function shortUrl(url: string): string {
-  if (url.length <= 72) return url;
-  return `${url.slice(0, 69)}…`;
+function browserLanguages(): string[] {
+  const languages = navigator.languages?.length ? [...navigator.languages] : [];
+  if (navigator.language) languages.push(navigator.language);
+  return languages;
 }
 
-function showError(message: string | null): void {
-  const node = element<HTMLParagraphElement>("error");
-  if (!message) {
-    node.hidden = true;
-    node.textContent = "";
-    return;
-  }
-  node.hidden = false;
-  node.textContent = message;
+async function connection(): Promise<{ connected: boolean; origin: string | null; language: unknown }> {
+  const response = await extensionChrome().runtime.sendMessage({ type: "connection-status" });
+  const record = response && typeof response === "object" ? (response as { connected?: boolean; athenaOrigin?: unknown; language?: unknown }) : {};
+  return {
+    connected: record.connected === true,
+    origin: typeof record.athenaOrigin === "string" ? record.athenaOrigin : null,
+    language: record.language,
+  };
 }
 
-function addLine(parent: HTMLElement, text: string, className?: string): void {
-  const line = document.createElement("p");
-  if (className) line.className = className;
-  line.textContent = text;
-  parent.append(line);
+async function liveProgress(): Promise<CompanionLiveProgress> {
+  const stored = await extensionChrome().storage.local.get(PROGRESS_KEY);
+  const value = stored[PROGRESS_KEY];
+  if (!value || typeof value !== "object") return { phase: "idle", collected: 0, serverStatus: null };
+  const record = value as Partial<CompanionLiveProgress>;
+  const phase = record.phase === "collecting" || record.phase === "finalizing" || record.phase === "settled" ? record.phase : "idle";
+  return {
+    phase,
+    collected: typeof record.collected === "number" ? record.collected : 0,
+    serverStatus: typeof record.serverStatus === "string" ? record.serverStatus : null,
+  };
 }
 
-function renderObservation(observation: FamilyObservation): HTMLLIElement {
-  const item = document.createElement("li");
-  item.className = observation.thresholdMatch ? "match" : "below";
-  addLine(item, observation.productName ?? "Unnamed product", "name");
-  const identity = observation.familyId ?? "no reliable family id";
-  addLine(item, `${observation.distinctColorOrPatternCount} colors or patterns · ${identity}`, "meta");
-  if (observation.colorNames.length) addLine(item, observation.colorNames.join(", "), "meta");
-  if (observation.patternLabels.length) addLine(item, `Pattern: ${observation.patternLabels.join(", ")}`, "meta");
-  if (observation.price != null) {
-    addLine(item, `${observation.price} ${observation.currency ?? ""}`.trim(), "meta");
-  }
-  if (observation.sizeOptions.length) addLine(item, `Sizes: ${observation.sizeOptions.join(", ")}`, "meta");
-  if (observation.lengthOptions?.length) addLine(item, `Lengths: ${observation.lengthOptions.join(", ")}`, "meta");
-  addLine(item, observation.thresholdMatch ? "Matches minimum of 4" : "Below minimum of 4", "meta");
-  return item;
-}
-
-function renderExport(payload: CompanionExport | null): void {
-  const summary = element<HTMLParagraphElement>("summary");
-  const list = element<HTMLUListElement>("results");
-  const unidentified = element<HTMLParagraphElement>("unidentified");
-  const scope = element<HTMLParagraphElement>("scope");
-  list.replaceChildren();
-  if (payload?.coverage === "partial-sample" && payload.sourceCategoryUrl) {
-    scope.hidden = false;
-    const when = payload.collectedAt ? `Collected ${payload.collectedAt}. ` : "";
-    scope.textContent = `${when}Source category: ${payload.sourceCategoryUrl}. Coverage is partial.`;
-  } else {
-    scope.hidden = true;
-    scope.textContent = "";
-  }
-  const distinct = payload?.counters?.distinctFamilies ?? payload?.families.length ?? 0;
-  const matching = payload?.counters?.matchingMinimum ?? payload?.matchingFamilies.length ?? 0;
-  if (!payload || (payload.families.length === 0 && payload.withoutFamilyIdentity.length === 0)) {
-    summary.textContent =
-      payload?.coverage === "partial-sample" ? "No families saved for this category sample." : "No saved families.";
-    unidentified.hidden = true;
-    unidentified.textContent = "";
-    return;
-  }
-  summary.textContent =
-    payload.coverage === "single-product"
-      ? `${distinct} product family on this page. ${matching} have at least 4 colors or patterns.`
-      : `Partial category sample. ${distinct} distinct families. ${matching} have at least 4 colors or patterns.`;
-  for (const family of payload.families) list.append(renderObservation(family));
-  if (payload.withoutFamilyIdentity.length) {
-    unidentified.hidden = false;
-    unidentified.textContent = `${payload.withoutFamilyIdentity.length} product pages had no reliable family identifier and were kept separate.`;
-  } else {
-    unidentified.hidden = true;
-    unidentified.textContent = "";
-  }
-}
-
-async function storedCollection(): Promise<CompanionExport | null> {
-  if (!activeScopeId) return null;
-  const stored = await extensionChrome().storage.local.get(STORAGE_KEY);
-  const store = normalizeStore(stored[STORAGE_KEY], new Date().toISOString());
-  return store.collections[activeScopeId] ?? null;
-}
-
-function download(payload: CompanionExport): void {
-  const file = { ...payload, exportedAt: new Date().toISOString(), completeCategoryCoverage: false };
-  const blob = new Blob([JSON.stringify(file, null, 2)], { type: "application/json" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = detectSfraRetailer(payload.retailer)?.exportFilename ?? `${payload.retailer}-product-families.json`;
-  link.click();
-  URL.revokeObjectURL(url);
-}
-
-function setBusy(busy: boolean, pageKind: InspectResult["pageKind"] | null, available: boolean): void {
-  element<HTMLButtonElement>("extract").disabled = busy || !available || pageKind !== "product";
-  element<HTMLButtonElement>("collect").disabled = busy || !available || pageKind !== "category";
-  element<HTMLButtonElement>("discover").disabled = busy || pageKind == null;
-  element<HTMLButtonElement>("assigned").disabled = busy || !available;
-  element<HTMLButtonElement>("export").disabled = busy;
-  element<HTMLButtonElement>("clear").disabled = busy;
-}
-
-async function send(tabId: number, message: CompanionRequest): Promise<unknown> {
-  await extensionChrome().scripting.executeScript({
-    target: { tabId },
-    files: ["content.js"],
+async function readAssignment(): Promise<{ assignment: Assignment | null; updateRequired: boolean }> {
+  const response = await extensionChrome().runtime.sendMessage({
+    type: "companion-api",
+    path: "/api/monitor/companion/session",
+    method: "GET",
   });
-  return extensionChrome().tabs.sendMessage(tabId, message);
-}
-
-function isInspect(value: unknown): value is InspectResult {
-  if (!value || typeof value !== "object") return false;
-  const record = value as Partial<InspectResult>;
-  return record.ok === true && typeof record.url === "string" && typeof record.pageKind === "string" && typeof record.retailerId === "string";
-}
-
-function isResult(value: unknown): value is CompanionResult {
-  if (!value || typeof value !== "object") return false;
-  const record = value as { ok?: boolean };
-  return record.ok === true || record.ok === false;
-}
-
-function pageLabel(pageKind: InspectResult["pageKind"]): string {
-  if (pageKind === "product") return "Product page";
-  if (pageKind === "category") return "Category page";
-  return "Other page";
-}
-
-function failureMessage(message: string): boolean {
-  return /challenge|denying|unavailable|HTTP \d+|Collection stopped/i.test(message);
-}
-
-function scopeForUrl(retailerId: string, pageUrl: string): string | null {
-  try {
-    const kind = classifySfraEntryUrl(pageUrl);
-    const canonical = canonicalPublicUrl(pageUrl) ?? pageUrl;
-    if (kind === "category") return categoryScopeId(retailerId, canonical);
-    if (kind === "product") return productScopeId(retailerId, canonical);
-  } catch {
-    return null;
-  }
-  return null;
-}
-
-async function refresh(tab: ActiveTab | null, preserveError = false): Promise<void> {
-  const retailer = element<HTMLParagraphElement>("retailer");
-  const page = element<HTMLParagraphElement>("page");
-  if (!tab) {
-    activeScopeId = null;
-    retailer.textContent = "No retailer";
-    page.textContent = "Extraction is unavailable here.";
-    setBusy(false, null, false);
-    renderExport(null);
-    return;
-  }
-  retailer.textContent = `${tab.retailer.label} · ${tab.retailer.id}`;
-  activeScopeId = scopeForUrl(tab.retailer.id, tab.url);
-  renderExport(await storedCollection());
-  try {
-    const response = await send(tab.id, { type: "inspect" });
-    if (!isInspect(response)) {
-      if (!preserveError) showError("Extraction is unavailable on this page.");
-      setBusy(false, null, false);
-      return;
-    }
-    activeScopeId = response.scopeId;
-    retailer.textContent = `${response.retailer} · ${response.retailerId}`;
-    page.textContent = `${pageLabel(response.pageKind)} · ${shortUrl(response.url)}`;
-    renderExport(await storedCollection());
-    if (!preserveError) showError(response.unavailableReason);
-    setBusy(false, response.pageKind, response.unavailableReason == null);
-  } catch {
-    page.textContent = "Page not ready";
-    if (!preserveError) showError(`Reload this ${tab.retailer.label} page, then open the companion again.`);
-    setBusy(false, null, false);
-  }
-}
-
-async function runAction(tab: ActiveTab, message: CompanionRequest): Promise<void> {
-  const status = element<HTMLParagraphElement>("status");
-  showError(null);
-  setBusy(true, null, false);
-  status.textContent =
-    message.type === "collect-sample"
-      ? "Collecting a bounded sample…"
-      : message.type === "collect-assigned"
-        ? "Collecting the selected categories…"
-        : message.type === "discover-categories"
-          ? "Reading category links…"
-          : "Extracting this product…";
-  const timer = window.setInterval(() => {
-    void storedCollection().then((payload) => {
-      renderExport(payload);
-      if (payload?.stoppedReason) status.textContent = payload.stoppedReason;
-    });
-  }, 800);
-  try {
-    const response = await send(tab.id, message);
-    if (!isResult(response)) {
-      showError("Extraction is unavailable on this page.");
-      return;
-    }
-    if (!response.ok) {
-      showError(response.error);
-      status.textContent = "";
-      return;
-    }
-    activeScopeId = response.export.scopeId;
-    renderExport(response.export);
-    status.textContent = response.message;
-    if (failureMessage(response.message)) showError(response.message);
-    else showError(null);
-  } catch {
-    showError("Extraction is unavailable on this page.");
-  } finally {
-    window.clearInterval(timer);
-    await refresh(tab, true);
-  }
+  const record = response && typeof response === "object" ? (response as { ok?: boolean; assignment?: Assignment; error?: { code?: string } }) : {};
+  if (record.error?.code === "COMPANION_UPDATE_REQUIRED") return { assignment: null, updateRequired: true };
+  const assignment = record.assignment && typeof record.assignment === "object" ? record.assignment : null;
+  if (!assignment?.jobId || !Array.isArray(assignment.categoryUrls)) return { assignment: null, updateRequired: false };
+  return { assignment, updateRequired: false };
 }
 
 function supportedTab(tab: Tab | undefined): ActiveTab | null {
@@ -280,80 +112,210 @@ function supportedTab(tab: Tab | undefined): ActiveTab | null {
   }
 }
 
+function paint(input: {
+  copy: CompanionCopy;
+  view: CompanionView;
+  retailer: string;
+  analysis: string;
+  scope: string;
+  collected: number;
+  progressMode: "indeterminate" | "determinate";
+  expected: number | null;
+  connected: boolean;
+  busy: boolean;
+}): void {
+  document.documentElement.lang = document.documentElement.lang || "en";
+  element("title").textContent = input.copy.name;
+  element("connection").textContent = input.connected ? input.copy.connected : input.copy.notConnected;
+  element("retailer-label").textContent = input.copy.retailer;
+  element("analysis-label").textContent = input.copy.analysis;
+  element("scope-label").textContent = input.copy.scope;
+  element("retailer").textContent = input.retailer || input.copy.noRetailer;
+  element("analysis").textContent = input.analysis || "—";
+  element("scope").textContent = input.scope || "—";
+  const statement: Record<CompanionView, string> = {
+    unsupported: input.copy.unsupported,
+    disconnected: input.copy.disconnected,
+    "update-required": input.copy.updateRequired,
+    idle: input.copy.idle,
+    "awaiting-category": input.copy.awaiting,
+    ready: input.copy.ready,
+    collecting: input.copy.collecting,
+    finalizing: input.copy.finalizing,
+    completed: input.copy.completed,
+    partial: input.copy.partial,
+    failed: input.copy.failed,
+  };
+  element("action").textContent = statement[input.view];
+  element("count").textContent = `${input.copy.collected}: ${input.collected}`;
+  const progress = element<HTMLDivElement>("progress");
+  const moving = input.view === "collecting" || input.view === "finalizing";
+  progress.hidden = !moving;
+  progress.dataset.mode = input.progressMode;
+  if (input.progressMode === "determinate" && input.expected) {
+    progress.style.setProperty("--progress", String(input.collected / input.expected));
+  }
+  const primary = element<HTMLButtonElement>("primary");
+  const primaryLabel =
+    input.view === "disconnected"
+      ? input.copy.connect
+      : input.view === "ready"
+        ? input.copy.collect
+        : input.view === "completed" || input.view === "partial"
+          ? input.copy.viewResults
+          : input.copy.openAthena;
+  primary.textContent = primaryLabel;
+  primary.hidden = input.view === "awaiting-category";
+  primary.disabled = input.busy || input.view === "collecting" || input.view === "finalizing" || input.view === "awaiting-category";
+  const discover = element<HTMLButtonElement>("discover");
+  discover.textContent = input.copy.discover;
+  discover.hidden = !input.connected || input.view === "unsupported" || input.view === "collecting" || input.view === "finalizing";
+  discover.disabled = input.busy;
+  element<HTMLButtonElement>("open").textContent = input.copy.openAthena;
+  const disconnect = element<HTMLButtonElement>("disconnect");
+  disconnect.textContent = input.copy.disconnect;
+  disconnect.hidden = !input.connected;
+  const note = element<HTMLParagraphElement>("error");
+  if (input.view === "update-required") {
+    note.hidden = false;
+    note.textContent = input.copy.updateHow;
+  } else {
+    note.hidden = true;
+    note.textContent = "";
+  }
+}
+
+async function send(tabId: number, message: CompanionRequest): Promise<unknown> {
+  await extensionChrome().scripting.executeScript({ target: { tabId }, files: ["content.js"] });
+  return extensionChrome().tabs.sendMessage(tabId, message);
+}
+
 async function main(): Promise<void> {
+  const link = await connection();
+  let connected = link.connected;
+  const storedLanguage = await extensionChrome().storage.local.get(LANGUAGE_KEY);
+  const language = companionLanguage(link.language ?? storedLanguage[LANGUAGE_KEY], browserLanguages());
+  const copy = companionCopy(language);
+  document.documentElement.lang = language;
   const [tab] = await extensionChrome().tabs.query({ active: true, currentWindow: true });
   const active = supportedTab(tab);
-  if (!active) {
-    element<HTMLParagraphElement>("retailer").textContent = "No retailer";
-    element<HTMLParagraphElement>("page").textContent = "Extraction is unavailable here.";
-    showError(`Open a ${supportedRetailerLabelList()} page. This companion does not read other websites.`);
-    setBusy(false, null, false);
-    renderExport(null);
-  } else {
-    await refresh(active);
+  const origin = link.origin ?? PRODUCTION_ATHENA_ORIGIN;
+  let assignment: Assignment | null = null;
+  let updateRequired = false;
+  let live = await liveProgress();
+  if (connected && active) {
+    try {
+      const session = await readAssignment();
+      assignment = session.assignment;
+      updateRequired = session.updateRequired;
+    } catch {
+      assignment = null;
+    }
   }
+  const onSelected =
+    Boolean(active && assignment?.categoryUrls && sameCategory(active.url, assignment.categoryUrls)) &&
+    (!assignment?.sourceId || SOURCE_HOST[assignment.sourceId] === active?.retailer.id);
+  const render = (busy: boolean) => {
+    const progress = collectionProgress(live.collected, null);
+    paint({
+      copy,
+      view: companionView({
+        supportedRetailer: Boolean(active),
+        connected,
+        contract: assignment?.contract,
+        updateRequired,
+        hasAssignment: Boolean(assignment?.jobId),
+        onSelectedCategory: onSelected,
+        phase: live.phase,
+        serverStatus: live.serverStatus,
+      }),
+      retailer: active?.retailer.label ?? "",
+      analysis: assignment?.retailer ?? "",
+      scope: assignment?.categoryUrls?.length ? scopeLabel(assignment.categoryUrls) : "",
+      collected: progress.collected,
+      progressMode: progress.mode,
+      expected: progress.expected,
+      connected,
+      busy,
+    });
+  };
+  render(false);
 
-  element<HTMLButtonElement>("extract").addEventListener("click", () => {
-    if (!active) return;
-    void runAction(active, { type: "extract-current" });
+  element("primary").addEventListener("click", () => {
+    const view = companionView({
+      supportedRetailer: Boolean(active),
+      connected,
+      contract: assignment?.contract,
+      updateRequired,
+      hasAssignment: Boolean(assignment?.jobId),
+      onSelectedCategory: onSelected,
+      phase: live.phase,
+      serverStatus: live.serverStatus,
+    });
+    if (view === "disconnected" || view === "update-required" || view === "completed" || view === "partial" || view === "idle" || view === "failed" || view === "unsupported") {
+      void extensionChrome().tabs.create({ url: `${origin}/monitor` });
+      return;
+    }
+    if (view !== "ready" || !active) return;
+    void (async () => {
+      live = { phase: "collecting", collected: live.collected, serverStatus: null };
+      render(true);
+      const timer = window.setInterval(() => {
+        void liveProgress().then((next) => {
+          live = next.phase === "idle" ? { phase: "collecting", collected: next.collected, serverStatus: null } : next;
+          render(true);
+        });
+      }, 800);
+      try {
+        const response = await send(active.id, { type: "collect-assigned" });
+        const record = response && typeof response === "object" ? (response as { ok?: boolean; error?: string; serverStatus?: string | null; collected?: number }) : {};
+        live = await liveProgress();
+        if (record.ok !== true) {
+          live = { phase: "settled", collected: live.collected, serverStatus: live.serverStatus ?? "failed" };
+          element<HTMLParagraphElement>("error").hidden = false;
+          element<HTMLParagraphElement>("error").textContent = record.error ?? copy.failed;
+        }
+      } catch {
+        live = { phase: "settled", collected: live.collected, serverStatus: "failed" };
+        element<HTMLParagraphElement>("error").hidden = false;
+        element<HTMLParagraphElement>("error").textContent = copy.failed;
+      } finally {
+        window.clearInterval(timer);
+        render(false);
+      }
+    })();
   });
-  element<HTMLButtonElement>("collect").addEventListener("click", () => {
-    if (!active) return;
-    void runAction(active, { type: "collect-sample" });
-  });
-  element<HTMLButtonElement>("discover").addEventListener("click", () => {
+
+  element("discover").addEventListener("click", () => {
     if (!active) return;
     void (async () => {
-      showError(null);
-      setBusy(true, null, false);
-      element<HTMLParagraphElement>("status").textContent = "Reading category links…";
+      render(true);
       try {
         const response = await send(active.id, { type: "discover-categories" });
-        const record = response as { ok?: boolean; categories?: unknown[]; error?: string };
+        const record = response as { ok?: boolean; error?: string };
         if (!record.ok) {
-          showError(record.error ?? "Category discovery is unavailable on this page.");
-          return;
+          element<HTMLParagraphElement>("error").hidden = false;
+          element<HTMLParagraphElement>("error").textContent = record.error ?? copy.failed;
         }
-        element<HTMLParagraphElement>("status").textContent = `${record.categories?.length ?? 0} categories sent to Athena.`;
       } catch {
-        showError("Category discovery is unavailable on this page.");
+        element<HTMLParagraphElement>("error").hidden = false;
+        element<HTMLParagraphElement>("error").textContent = copy.failed;
       } finally {
-        await refresh(active, true);
+        render(false);
       }
     })();
   });
-  element<HTMLButtonElement>("assigned").addEventListener("click", () => {
-    if (!active) return;
-    void runAction(active, { type: "collect-assigned" });
+
+  element("open").addEventListener("click", () => {
+    void extensionChrome().tabs.create({ url: `${origin}/monitor` });
   });
-  element<HTMLButtonElement>("export").addEventListener("click", () => {
-    void storedCollection().then((payload) => {
-      if (!payload || (payload.families.length === 0 && payload.withoutFamilyIdentity.length === 0)) {
-        showError("There are no saved observations in this collection to export.");
-        return;
-      }
-      download(payload);
+  element("disconnect").addEventListener("click", () => {
+    void extensionChrome().runtime.sendMessage({ type: "revoke-local" }).then(() => {
+      connected = false;
+      assignment = null;
+      live = { phase: "idle", collected: 0, serverStatus: null };
+      render(false);
     });
-  });
-  element<HTMLButtonElement>("clear").addEventListener("click", () => {
-    void (async () => {
-      const stored = await extensionChrome().storage.local.get(STORAGE_KEY);
-      const store = normalizeStore(stored[STORAGE_KEY], new Date().toISOString());
-      if (!activeScopeId || !store.collections[activeScopeId]) {
-        element<HTMLParagraphElement>("status").textContent = "No saved results for this collection.";
-        showError(null);
-        return;
-      }
-      const next = clearCollection(store, activeScopeId);
-      if (Object.keys(next.collections).length === 0) {
-        await extensionChrome().storage.local.remove(STORAGE_KEY);
-      } else {
-        await extensionChrome().storage.local.set({ [STORAGE_KEY]: next });
-      }
-      element<HTMLParagraphElement>("status").textContent = "Saved results for this collection were cleared.";
-      showError(null);
-      await refresh(active, true);
-    })();
   });
 }
 

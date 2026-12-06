@@ -94,7 +94,7 @@ export const pt: TenantMessages = {
     convertOpportunities: "Converta oportunidades",
     convertOpportunitiesSubtitle: "Ganhe mais clientes",
     monitor: "Monitorização",
-    monitorSubtitle: "Sinais de sortido",
+    monitorSubtitle: "Inteligência de mercado",
     teachAthenaFirst: "Ensine a Athena primeiro",
     teachAthenaAction: "Ensinar a Athena →",
     buildVisibilityTeachAthena:

@@ -5,6 +5,8 @@
  */
 
 import { acceptCompanionPairing, approvedAthenaOrigin, companionApiDestination } from "./athenaOrigin";
+import { acceptedCompanionLanguage } from "./copy";
+import { LANGUAGE_KEY } from "./model";
 
 const STORAGE_KEY = "athenaCompanionCredential";
 
@@ -17,6 +19,7 @@ type ChromeMessage = {
   type?: string;
   token?: string;
   athenaOrigin?: string;
+  language?: unknown;
   path?: string;
   method?: string;
   body?: unknown;
@@ -45,6 +48,17 @@ function chromeApi(): {
 
 function senderUrl(sender: MessageSender): string {
   return sender.tab?.url ?? sender.url ?? "";
+}
+
+async function readLanguage(): Promise<string | null> {
+  const stored = await chromeApi().storage.local.get(LANGUAGE_KEY);
+  return acceptedCompanionLanguage(stored[LANGUAGE_KEY]);
+}
+
+async function rememberLanguage(value: unknown): Promise<void> {
+  const language = acceptedCompanionLanguage(value);
+  if (!language) return;
+  await chromeApi().storage.local.set({ [LANGUAGE_KEY]: language });
 }
 
 async function readCredential(): Promise<StoredCredential | null> {
@@ -87,7 +101,10 @@ chromeApi().runtime.onMessage.addListener((message, sender, sendResponse) => {
       sendResponse({ ok: false });
       return false;
     }
-    void chromeApi().storage.local.set({ [STORAGE_KEY]: paired }).then(() => {
+    void Promise.all([
+      chromeApi().storage.local.set({ [STORAGE_KEY]: paired }),
+      rememberLanguage(message.language),
+    ]).then(() => {
       sendResponse({ ok: true, connected: true });
     });
     return true;
@@ -97,7 +114,14 @@ chromeApi().runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
   if (message?.type === "connection-status") {
-    void readCredential().then((credential) => sendResponse({ ok: true, connected: credential != null }));
+    void rememberLanguage(message.language).then(() => Promise.all([readCredential(), readLanguage()])).then(([credential, language]) => {
+      sendResponse({
+        ok: true,
+        connected: credential != null,
+        athenaOrigin: credential?.athenaOrigin ?? null,
+        language,
+      });
+    });
     return true;
   }
   if (message?.type === "companion-api") {
