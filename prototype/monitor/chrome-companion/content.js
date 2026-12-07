@@ -502,11 +502,11 @@
       this.lastNode = null;
     }
     oncdatastart() {
-      const text3 = new Text2("");
-      const node = new CDATA2([text3]);
+      const text5 = new Text2("");
+      const node = new CDATA2([text5]);
       this.addNode(node);
-      text3.parent = node;
-      this.lastNode = text3;
+      text5.parent = node;
+      this.lastNode = text5;
     }
     oncdataend() {
       this.lastNode = null;
@@ -4740,13 +4740,13 @@
     };
   }
   var filters = {
-    contains(next2, text3, { adapter: adapter2 }) {
+    contains(next2, text5, { adapter: adapter2 }) {
       return function contains2(elem) {
-        return next2(elem) && adapter2.getText(elem).includes(text3);
+        return next2(elem) && adapter2.getText(elem).includes(text5);
       };
     },
-    icontains(next2, text3, { adapter: adapter2 }) {
-      const itext = text3.toLowerCase();
+    icontains(next2, text5, { adapter: adapter2 }) {
+      const itext = text5.toLowerCase();
       return function icontains(elem) {
         return next2(elem) && adapter2.getText(elem).toLowerCase().includes(itext);
       };
@@ -6815,8 +6815,8 @@
         this._err(ERR.noncharacterInInputStream);
       }
     }
-    retreat(count) {
-      this.pos -= count;
+    retreat(count3) {
+      this.pos -= count3;
       while (this.pos < this.lastGapPos) {
         this.lastGapPos = this.gapStack.pop();
         this.pos--;
@@ -8003,9 +8003,9 @@
       this.consumedAfterSnapshot++;
       return this.preprocessor.advance();
     }
-    _advanceBy(count) {
-      this.consumedAfterSnapshot += count;
-      for (let i = 0; i < count; i++) {
+    _advanceBy(count3) {
+      this.consumedAfterSnapshot += count3;
+      for (let i = 0; i < count3; i++) {
         this.preprocessor.advance();
       }
     }
@@ -10893,22 +10893,22 @@
         node.parentNode = null;
       }
     },
-    insertText(parentNode, text3) {
+    insertText(parentNode, text5) {
       if (parentNode.childNodes.length > 0) {
         const prevNode = parentNode.childNodes[parentNode.childNodes.length - 1];
         if (defaultTreeAdapter.isTextNode(prevNode)) {
-          prevNode.value += text3;
+          prevNode.value += text5;
           return;
         }
       }
-      defaultTreeAdapter.appendChild(parentNode, defaultTreeAdapter.createTextNode(text3));
+      defaultTreeAdapter.appendChild(parentNode, defaultTreeAdapter.createTextNode(text5));
     },
-    insertTextBefore(parentNode, text3, referenceNode) {
+    insertTextBefore(parentNode, text5, referenceNode) {
       const prevNode = parentNode.childNodes[parentNode.childNodes.indexOf(referenceNode) - 1];
       if (prevNode && defaultTreeAdapter.isTextNode(prevNode)) {
-        prevNode.value += text3;
+        prevNode.value += text5;
       } else {
-        defaultTreeAdapter.insertBefore(parentNode, defaultTreeAdapter.createTextNode(text3), referenceNode);
+        defaultTreeAdapter.insertBefore(parentNode, defaultTreeAdapter.createTextNode(text5), referenceNode);
       }
     },
     adoptAttributes(recipient, attrs) {
@@ -14607,20 +14607,20 @@
         node.parent = null;
       }
     },
-    insertText(parentNode, text3) {
+    insertText(parentNode, text5) {
       const lastChild = parentNode.children[parentNode.children.length - 1];
       if (lastChild && isText(lastChild)) {
-        lastChild.data += text3;
+        lastChild.data += text5;
       } else {
-        adapter.appendChild(parentNode, adapter.createTextNode(text3));
+        adapter.appendChild(parentNode, adapter.createTextNode(text5));
       }
     },
-    insertTextBefore(parentNode, text3, referenceNode) {
+    insertTextBefore(parentNode, text5, referenceNode) {
       const prevNode = parentNode.children[parentNode.children.indexOf(referenceNode) - 1];
       if (prevNode && isText(prevNode)) {
-        prevNode.data += text3;
+        prevNode.data += text5;
       } else {
-        adapter.insertBefore(parentNode, adapter.createTextNode(text3), referenceNode);
+        adapter.insertBefore(parentNode, adapter.createTextNode(text5), referenceNode);
       }
     },
     adoptAttributes(recipient, attrs) {
@@ -14776,8 +14776,8 @@
     if (typeof value === "string" && value.trim()) return value.trim();
     if (Array.isArray(value)) {
       for (const entry of value) {
-        const text3 = jsonLdString(entry);
-        if (text3) return text3;
+        const text5 = jsonLdString(entry);
+        if (text5) return text5;
       }
     }
     return null;
@@ -14804,20 +14804,20 @@
   var MAX_TEXT_LENGTH = 300;
   function cleanText(value, maxLength = MAX_TEXT_LENGTH) {
     if (value == null) return null;
-    const text3 = value.replace(/[\u0000-\u001F\u007F]+/g, " ").replace(/\s+/g, " ").trim();
-    if (!text3) return null;
-    return text3.slice(0, maxLength);
+    const text5 = value.replace(/[\u0000-\u001F\u007F]+/g, " ").replace(/\s+/g, " ").trim();
+    if (!text5) return null;
+    return text5.slice(0, maxLength);
   }
   function uniqueStrings(values) {
     const seen = /* @__PURE__ */ new Set();
     const result = [];
     for (const value of values) {
-      const text3 = cleanText(value, 80);
-      if (!text3) continue;
-      const key = text3.toLocaleLowerCase("fr");
+      const text5 = cleanText(value, 80);
+      if (!text5) continue;
+      const key = text5.toLocaleLowerCase("fr");
       if (seen.has(key)) continue;
       seen.add(key);
-      result.push(text3);
+      result.push(text5);
     }
     return result;
   }
@@ -14992,6 +14992,52 @@
     };
   }
 
+  // prototype/monitor/chrome-companion/src/assignmentState.ts
+  var PHASE_RANK = {
+    idle: 0,
+    collecting: 1,
+    finalizing: 2,
+    settled: 3
+  };
+  function assignmentStorageKey(jobId, sourceId) {
+    return `athenaCompanionLive:${jobId}:${sourceId}`;
+  }
+  function text3(value) {
+    return typeof value === "string" && value.trim() ? value : null;
+  }
+  function count(value) {
+    return typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.floor(value) : 0;
+  }
+  function parseAssignmentProgress(value) {
+    if (!value || typeof value !== "object") return null;
+    const record = value;
+    if (typeof record.jobId !== "string" || !record.jobId) return null;
+    if (typeof record.sourceId !== "string" || !record.sourceId) return null;
+    const phase = record.phase === "collecting" || record.phase === "finalizing" || record.phase === "settled" ? record.phase : "idle";
+    const prior = record.priorOutcome === "complete" || record.priorOutcome === "limited" || record.priorOutcome === "failed" ? record.priorOutcome : null;
+    return {
+      jobId: record.jobId,
+      sourceId: record.sourceId,
+      generation: typeof record.generation === "number" && Number.isFinite(record.generation) ? record.generation : 0,
+      phase,
+      collected: count(record.collected),
+      executionCollected: count(record.executionCollected),
+      serverStatus: text3(record.serverStatus),
+      nextUrl: text3(record.nextUrl),
+      nextRetailer: text3(record.nextRetailer),
+      priorOutcome: prior,
+      monitorName: text3(record.monitorName)
+    };
+  }
+  function commitAssignmentProgress(existing, update2) {
+    const current = parseAssignmentProgress(existing);
+    if (current && current.jobId === update2.jobId && current.sourceId === update2.sourceId) {
+      if (current.generation > update2.generation) return null;
+      if (current.generation === update2.generation && PHASE_RANK[current.phase] > PHASE_RANK[update2.phase]) return null;
+    }
+    return update2;
+  }
+
   // prototype/monitor/limits.ts
   var MONITOR_LIMITS = {
     maxFamilies: 20,
@@ -15105,14 +15151,14 @@
     }
     return null;
   }
-  function isGiftCardLink(href, text3, heading) {
+  function isGiftCardLink(href, text5, heading) {
     let path = href;
     try {
       path = decodeURIComponent(new URL(href, "https://www.bonoboplanet.com").pathname);
     } catch {
       path = href;
     }
-    return GIFT_LINK.test(path) || GIFT_LINK.test(text3) || GIFT_LINK.test(heading);
+    return GIFT_LINK.test(path) || GIFT_LINK.test(text5) || GIFT_LINK.test(heading);
   }
   function elementTokens(node) {
     const tokens = [];
@@ -15198,8 +15244,8 @@
       if (!tokens.some(isGridToken) || !tokens.some(isTileToken)) return;
       if (excludedByRegion(tags, tokens)) return;
       if (excludedByHeading($2, element)) return;
-      const text3 = [anchor.text(), anchor.attr("aria-label"), anchor.attr("title"), anchor.find("img").attr("alt")].filter((value) => Boolean(value)).join(" ").replace(/\s+/g, " ").trim();
-      if (isGiftCardLink(href, text3, "")) return;
+      const text5 = [anchor.text(), anchor.attr("aria-label"), anchor.attr("title"), anchor.find("img").attr("alt")].filter((value) => Boolean(value)).join(" ").replace(/\s+/g, " ").trim();
+      if (isGiftCardLink(href, text5, "")) return;
       let absolute;
       try {
         absolute = new URL(href, pageUrl);
@@ -15327,45 +15373,71 @@
     const value = Number(digits);
     return Number.isSafeInteger(value) ? value : null;
   }
+  var LISTING_TOTAL_LABEL = /(?:produits?|products?|articles?|r[ée]sultats?|results?)\b/i;
   function declaredListingCount($2) {
-    const nodes = $2(".result-count, .search-result-count, .product-count, [data-product-count], [data-result-count]");
     const totals = [];
+    const nodes = $2(".result-count, .search-result-count, .product-count, [data-product-count], [data-result-count]");
     nodes.each((_, element) => {
       const node = $2(element);
       const data2 = node.attr("data-product-count") ?? node.attr("data-result-count") ?? node.attr("data-count");
-      const text3 = node.text().replace(/\s+/g, " ").trim();
-      const source = data2 ?? text3;
+      const text5 = node.text().replace(/\s+/g, " ").trim();
+      const source = data2 ?? text5;
       if (!source) return;
       const ofTotal = source.match(/(?:\bof\b|\bsur\b)\s+(\d[\d\s.]*)/i);
       const labeled = source.match(/(\d[\d\s.]*)\s*(?:produits?|products?|articles?|r[ée]sultats?|results?)\b/i);
       const chosen = data2 != null ? parseListingCount(data2) : parseListingCount(ofTotal?.[1] ?? labeled?.[1] ?? "");
       if (chosen != null) totals.push(chosen);
     });
-    if (totals.length === 0) return null;
+    $2(".product-search-results").each((_, element) => {
+      const root2 = $2(element);
+      const countNode = root2.find(".product-search-count").first();
+      if (!countNode.length) return;
+      const compact = countNode.text().replace(/\s+/g, "");
+      if (!/^\d{1,6}$/.test(compact)) return;
+      if (!LISTING_TOTAL_LABEL.test(root2.text().replace(/\s+/g, " "))) return;
+      const chosen = Number(compact);
+      if (Number.isSafeInteger(chosen)) totals.push(chosen);
+    });
+    if (totals.length === 0) return { count: null, conflict: false };
     const first2 = totals[0];
-    return totals.every((value) => value === first2) ? first2 : null;
+    if (!totals.every((value) => value === first2)) return { count: null, conflict: true };
+    return { count: first2, conflict: false };
   }
   function controlIsDisabled(node) {
     const className = node.attr("class") ?? "";
     return node.attr("disabled") != null || (node.attr("aria-disabled") ?? "").toLowerCase() === "true" || /(^|\s)(disabled|is-disabled)(\s|$)/i.test(className);
   }
-  function enumerationMatchesListing(html3, pageUrl, declared) {
+  function enumerationMatchesListing(pageUrl, declared, enumeratedLinks) {
     const offset = listingOffset(pageUrl);
     if (offset == null) return false;
-    const links = collectCategoryGridLinks(html3, pageUrl);
-    if (links.length >= MONITOR_LIMITS.maxProductUrls) return false;
-    return offset + links.length === declared;
+    if (enumeratedLinks >= MONITOR_LIMITS.maxProductUrls) return false;
+    return offset + enumeratedLinks === declared;
+  }
+  function isProductImageCarouselControl(node) {
+    const className = node.attr("class") ?? "";
+    const href = node.attr("href") ?? "";
+    const slide = (node.attr("data-slide") ?? "").toLowerCase();
+    if (/(^|\s)carousel-control(\s|$)/i.test(className)) return true;
+    if (slide === "next" || slide === "prev" || slide === "previous") return true;
+    if (/^#carousel-/i.test(href)) return true;
+    return false;
+  }
+  function continuation(kind, evidence, declaredCount, enumeratedLinks, url) {
+    return url ? { kind, url, declaredCount, enumeratedLinks, evidence } : { kind, declaredCount, enumeratedLinks, evidence };
   }
   function listingContinuation(html3, pageUrl) {
     const $2 = load(html3);
+    const enumeratedLinks = collectCategoryGridLinks(html3, pageUrl).length;
+    const declared = declaredListingCount($2);
+    const declaredCount = declared.count;
     const nextHref = $2("a[rel='next']").attr("href") ?? $2("link[rel='next']").attr("href") ?? null;
     if (nextHref) {
       try {
         const next2 = acceptableListingUrl(new URL(nextHref, pageUrl).toString(), pageUrl);
-        if (next2) return { kind: "next", url: next2 };
-        return { kind: "unresolved" };
+        if (next2) return continuation("next", "next_page", declaredCount, enumeratedLinks, next2);
+        return continuation("unresolved", "unresolved", declaredCount, enumeratedLinks);
       } catch {
-        return { kind: "unresolved" };
+        return continuation("unresolved", "unresolved", declaredCount, enumeratedLinks);
       }
     }
     let currentStart = 0;
@@ -15375,7 +15447,7 @@
       currentStart = Number(current.searchParams.get("start") ?? "0");
       currentPage = Number(current.searchParams.get("page") ?? current.searchParams.get("pageNumber") ?? "1");
     } catch {
-      return { kind: "unresolved" };
+      return continuation("unresolved", "unresolved", declaredCount, enumeratedLinks);
     }
     const best = { url: "", rank: -1, found: false };
     let enabledLoadMore = false;
@@ -15385,11 +15457,12 @@
     let sawCurrentPage = false;
     $2("a[href], button").each((_, element) => {
       const node = $2(element);
-      const text3 = `${node.text()} ${node.attr("class") ?? ""} ${node.attr("aria-label") ?? ""} ${node.attr("rel") ?? ""}`;
+      if (isProductImageCarouselControl(node)) return;
+      const text5 = `${node.text()} ${node.attr("class") ?? ""} ${node.attr("aria-label") ?? ""} ${node.attr("rel") ?? ""}`;
       const href = node.attr("href");
       const disabled = controlIsDisabled(node);
       if (!href) {
-        if (LOAD_MORE.test(text3)) {
+        if (LOAD_MORE.test(text5)) {
           if (disabled) disabledTerminator = true;
           else enabledLoadMore = true;
         }
@@ -15425,21 +15498,20 @@
     $2("[aria-current='page']").each((_, element) => {
       if (/^\d+$/.test($2(element).text().replace(/\s+/g, ""))) sawCurrentPage = true;
     });
-    if (best.found) return { kind: "next", url: best.url };
-    if (enabledLoadMore) return { kind: "unresolved" };
-    const declared = declaredListingCount($2);
-    if (declared != null) {
-      return enumerationMatchesListing(html3, pageUrl, declared) ? { kind: "end" } : { kind: "unresolved" };
+    if (best.found) return continuation("next", "next_page", declaredCount, enumeratedLinks, best.url);
+    if (enabledLoadMore) return continuation("unresolved", "load_more", declaredCount, enumeratedLinks);
+    if (declaredCount != null) {
+      return enumerationMatchesListing(pageUrl, declaredCount, enumeratedLinks) ? continuation("end", "declared_count", declaredCount, enumeratedLinks) : continuation("unresolved", "declared_mismatch", declaredCount, enumeratedLinks);
     }
-    if (disabledForward) return { kind: "unresolved" };
-    if (sawEarlierPage) return { kind: "end" };
-    if (disabledTerminator && sawCurrentPage) return { kind: "end" };
-    return { kind: "unresolved" };
+    if (disabledForward) return continuation("unresolved", declared.conflict ? "declared_conflict" : "unresolved", null, enumeratedLinks);
+    if (sawEarlierPage) return continuation("end", "earlier_page", null, enumeratedLinks);
+    if (disabledTerminator && sawCurrentPage) return continuation("end", "disabled_pager", null, enumeratedLinks);
+    return continuation("unresolved", declared.conflict ? "declared_conflict" : "unresolved", null, enumeratedLinks);
   }
   function classifyAssignedStop(input) {
     if (input.cancelled) return { stop: "cancelled", completeCategoryCoverage: false };
     if (input.accessDenied) return { stop: "access_denied", completeCategoryCoverage: false };
-    if (input.safetyBoundHit || input.unresolvedContinuation) {
+    if (input.safetyBoundHit || input.unresolvedContinuation || input.unreliableRead || input.extractionFailed) {
       return { stop: "partial_sample", completeCategoryCoverage: false };
     }
     if (input.categoriesRequested > 0 && input.categoriesEnded === input.categoriesRequested) {
@@ -15448,10 +15520,138 @@
     return { stop: "interrupted", completeCategoryCoverage: false };
   }
 
+  // prototype/monitor/chrome-companion/src/requestBounds.ts
+  var ACQUISITION_TIMEOUTS_MS = {
+    listing: 25e3,
+    pagination: 25e3,
+    product: 2e4,
+    /** Variant fields are read from the product document. This bound is the separate-request ceiling. */
+    variant: 15e3,
+    session: 12e3,
+    batch: 2e4,
+    finish: 2e4,
+    categories: 15e3
+  };
+  var MAX_TRANSIENT_ATTEMPTS = 3;
+  var AcquisitionRequestError = class extends Error {
+    constructor(kind) {
+      super(kind === "timeout" ? "REQUEST_TIMEOUT" : "REQUEST_NETWORK");
+      this.name = "AcquisitionRequestError";
+      this.kind = kind;
+    }
+  };
+  function isAcquisitionRequestError(error) {
+    return error instanceof AcquisitionRequestError;
+  }
+  function timeoutWithinDeadline(requestedMs, deadlineAtMs, nowMs) {
+    const requested = Number.isFinite(requestedMs) && requestedMs > 0 ? requestedMs : 0;
+    if (!Number.isFinite(deadlineAtMs)) return requested;
+    const remaining = deadlineAtMs - nowMs;
+    if (remaining <= 0) return 0;
+    return Math.min(requested, remaining);
+  }
+  function transientAthenaStatus(status) {
+    return status === 408 || status === 429 || status === 502 || status === 503 || status === 504;
+  }
+  function transientRetailerStatus(status) {
+    return status === 408 || status === 502 || status === 504;
+  }
+  function retryAcquisition(input) {
+    const maxAttempts = input.maxAttempts ?? MAX_TRANSIENT_ATTEMPTS;
+    if (input.failure === "denied" || input.failure === "client") return "fail";
+    if (input.attempt >= maxAttempts) return "fail";
+    if (input.failure === "timeout" || input.failure === "network") return "retry";
+    if (input.failure === "http") {
+      const status = input.httpStatus ?? 0;
+      const transient = input.target === "retailer" ? transientRetailerStatus(status) : transientAthenaStatus(status);
+      return transient ? "retry" : "fail";
+    }
+    return "fail";
+  }
+  function raceTimeout(work, timeoutMs) {
+    if (timeoutMs <= 0) return Promise.reject(new AcquisitionRequestError("timeout"));
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new AcquisitionRequestError("timeout")), timeoutMs);
+      work.then(
+        (value) => {
+          clearTimeout(timer);
+          resolve(value);
+        },
+        (error) => {
+          clearTimeout(timer);
+          reject(error);
+        }
+      );
+    });
+  }
+  async function fetchWithTimeout(url, init, timeoutMs, fetchImpl = fetch) {
+    if (timeoutMs <= 0) throw new AcquisitionRequestError("timeout");
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const parent2 = init.signal;
+    const onParent = () => controller.abort();
+    parent2?.addEventListener("abort", onParent);
+    try {
+      return await fetchImpl(url, { ...init, signal: controller.signal });
+    } catch (error) {
+      if (parent2?.aborted) throw error;
+      if (controller.signal.aborted) throw new AcquisitionRequestError("timeout");
+      throw new AcquisitionRequestError("network");
+    } finally {
+      clearTimeout(timer);
+      parent2?.removeEventListener("abort", onParent);
+    }
+  }
+  async function readRetailerDocument(input) {
+    const fetchImpl = input.fetchImpl ?? fetch;
+    const sleep = input.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+    const maxAttempts = input.maxAttempts ?? MAX_TRANSIENT_ATTEMPTS;
+    let last2 = null;
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      try {
+        const response = await fetchWithTimeout(
+          input.url,
+          {
+            method: "GET",
+            credentials: "include",
+            redirect: "follow",
+            cache: "no-store",
+            ...input.init
+          },
+          input.timeoutMs,
+          fetchImpl
+        );
+        if (retryAcquisition({ attempt, maxAttempts, failure: "http", httpStatus: response.status, target: "retailer" }) === "retry") {
+          last2 = response.status;
+          if (attempt < maxAttempts) await sleep(150 * attempt);
+          continue;
+        }
+        const html3 = await raceTimeout(response.text(), input.timeoutMs);
+        return { status: response.status, html: html3, url: response.url || input.url };
+      } catch (error) {
+        last2 = error;
+        const failure = isAcquisitionRequestError(error) ? error.kind : "network";
+        if (retryAcquisition({ attempt, maxAttempts, failure, target: "retailer" }) === "fail") {
+          throw isAcquisitionRequestError(error) ? error : new AcquisitionRequestError("network");
+        }
+        if (attempt < maxAttempts) await sleep(150 * attempt);
+      }
+    }
+    throw isAcquisitionRequestError(last2) ? last2 : new AcquisitionRequestError("network");
+  }
+
   // prototype/monitor/chrome-companion/src/assignedCollection.ts
   async function runAssignedCollection(input) {
     const bounds = input.bounds ?? COMPANION_COLLECTION_BOUNDS;
-    const started = (input.now ?? Date.now)();
+    const now = input.now ?? Date.now;
+    const started = now();
+    const deadlineAt = input.deadlineAt ?? started + bounds.maxDurationMs;
+    const timeouts = input.timeouts ?? {
+      listingMs: ACQUISITION_TIMEOUTS_MS.listing,
+      productMs: ACQUISITION_TIMEOUTS_MS.product,
+      sessionMs: ACQUISITION_TIMEOUTS_MS.session,
+      batchMs: ACQUISITION_TIMEOUTS_MS.batch
+    };
     const categories = input.categoryUrls.slice(0, bounds.maxCategories);
     const families = [];
     const seenFamilies = /* @__PURE__ */ new Set();
@@ -15462,18 +15662,50 @@
     let unresolvedContinuation = false;
     let accessDenied = false;
     let cancelled = false;
+    let unreliableRead = false;
+    let extractionFailed = false;
     let pending = [];
     let pendingCategory = "";
+    const note = (kind, url, message) => {
+      input.onDiagnostic?.({ kind, url, message });
+    };
     const flush = async () => {
       if (pending.length === 0) return;
       const batch = pending;
       pending = [];
-      await input.submitBatch(
-        batch.map((item) => item.family),
-        batch[0]?.categoryUrl ?? pendingCategory
+      const timeoutMs = timeoutWithinDeadline(timeouts.batchMs, deadlineAt, now());
+      await raceTimeout(
+        input.submitBatch(
+          batch.map((item) => item.family),
+          batch[0]?.categoryUrl ?? pendingCategory
+        ),
+        timeoutMs
       );
     };
-    const bounded = () => families.length >= bounds.maxFamilies || requests >= bounds.maxRequests || (input.now ?? Date.now)() - started >= bounds.maxDurationMs;
+    const bounded = () => families.length >= bounds.maxFamilies || requests >= bounds.maxRequests || now() >= deadlineAt || now() - started >= bounds.maxDurationMs;
+    const readPage = async (url, kind) => {
+      const requested = kind === "product" ? timeouts.productMs : timeouts.listingMs;
+      const timeoutMs = timeoutWithinDeadline(requested, deadlineAt, now());
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        return await raceTimeout(input.fetchPage(url, { timeoutMs, signal: controller.signal }), timeoutMs);
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+    const stopRequested = async () => {
+      const timeoutMs = timeoutWithinDeadline(timeouts.sessionMs, deadlineAt, now());
+      try {
+        return await raceTimeout(input.shouldStop(), timeoutMs);
+      } catch (error) {
+        if (isAcquisitionRequestError(error)) {
+          note("session-timeout");
+          return "continue";
+        }
+        throw error;
+      }
+    };
     for (const categoryUrl of categories) {
       if (accessDenied || cancelled || safetyBoundHit) break;
       let pageUrl = categoryUrl;
@@ -15483,30 +15715,56 @@
       let naturalEnd = false;
       let categoryBound = false;
       let categoryDenied = false;
+      let declaredListingCount2 = null;
+      let enumeratedProductLinks = 0;
+      const enumeratedSeen = /* @__PURE__ */ new Set();
+      let naturalEndEvidence = null;
+      let paginationTermination = null;
+      let extractionFailures = 0;
+      let requestTimeouts = 0;
+      let collectorStopReason = null;
+      let categoryFamilies = 0;
       while (pageUrl && !accessDenied && !cancelled && !safetyBoundHit) {
         if (seenPages.has(pageUrl) || pagesRead >= bounds.maxListingPagesPerCategory) {
           categoryBound = true;
           safetyBoundHit = true;
           unresolvedContinuation = true;
+          collectorStopReason = "safety_bound";
           break;
         }
         if (bounded()) {
           categoryBound = true;
           safetyBoundHit = true;
+          collectorStopReason = "safety_bound";
           break;
         }
-        if (await input.shouldStop() === "cancel") {
+        if (await stopRequested() === "cancel") {
           cancelled = true;
+          collectorStopReason = "cancelled";
           break;
         }
         seenPages.add(pageUrl);
         requests += 1;
         pagesRead += 1;
-        const page = await input.fetchPage(pageUrl);
+        note("listing", pageUrl);
+        let page;
+        try {
+          page = await readPage(pageUrl, "listing");
+        } catch (error) {
+          if (!isAcquisitionRequestError(error)) throw error;
+          unreliableRead = true;
+          unresolvedContinuation = true;
+          requestTimeouts += 1;
+          collectorStopReason = error.kind === "timeout" ? "request_timeout" : "request_network";
+          errors.push({ url: pageUrl, message: error.message });
+          note(error.kind === "timeout" ? "request-timeout" : "request-network", pageUrl, error.message);
+          break;
+        }
         const blocked = accessBlockReason(page.status, page.html);
         if (blocked) {
           accessDenied = true;
           categoryDenied = true;
+          collectorStopReason = "access_denied";
           errors.push({ url: page.url, message: blocked });
           break;
         }
@@ -15517,28 +15775,45 @@
             return false;
           }
         });
+        for (const link of links) enumeratedSeen.add(link);
+        enumeratedProductLinks = enumeratedSeen.size;
         if (links.length >= MONITOR_LIMITS.maxProductUrls) {
           categoryBound = true;
           safetyBoundHit = true;
           unresolvedContinuation = true;
+          collectorStopReason = "safety_bound";
           break;
         }
         for (const productUrl of links) {
           if (bounded()) {
             categoryBound = true;
             safetyBoundHit = true;
+            collectorStopReason = "safety_bound";
             break;
           }
-          if (await input.shouldStop() === "cancel") {
+          if (await stopRequested() === "cancel") {
             cancelled = true;
+            collectorStopReason = "cancelled";
             break;
           }
           requests += 1;
-          const product = await input.fetchPage(productUrl);
+          let product;
+          try {
+            product = await readPage(productUrl, "product");
+          } catch (error) {
+            if (!isAcquisitionRequestError(error)) throw error;
+            unreliableRead = true;
+            requestTimeouts += 1;
+            collectorStopReason ??= error.kind === "timeout" ? "request_timeout" : "request_network";
+            errors.push({ url: productUrl, message: error.message });
+            note(error.kind === "timeout" ? "request-timeout" : "request-network", productUrl, error.message);
+            continue;
+          }
           const productBlock = accessBlockReason(product.status, product.html);
           if (productBlock) {
             accessDenied = true;
             categoryDenied = true;
+            collectorStopReason = "access_denied";
             errors.push({ url: product.url, message: productBlock });
             break;
           }
@@ -15546,39 +15821,66 @@
           if ("blocked" in read) {
             accessDenied = true;
             categoryDenied = true;
+            collectorStopReason = "access_denied";
             errors.push({ url: product.url, message: read.blocked });
             break;
           }
           if ("error" in read) {
+            extractionFailed = true;
+            extractionFailures += 1;
+            collectorStopReason = "extraction_failure";
             errors.push({ url: product.url, message: read.error });
+            note("extraction-failure", product.url, read.error);
             continue;
           }
+          note("product", product.url);
           const key = read.observation.familyId ?? read.observation.canonicalProductUrl;
           if (!key || seenFamilies.has(key) || read.observation.retailer !== input.retailerId) continue;
           seenFamilies.add(key);
           families.push(read.observation);
+          categoryFamilies += 1;
           pending.push({ family: read.observation, categoryUrl });
           if (pending.length >= 10) await flush();
         }
         if (accessDenied || cancelled || safetyBoundHit) break;
-        const continuation = listingContinuation(page.html, page.url);
-        if (continuation.kind === "next") {
-          pageUrl = continuation.url;
+        const continuation2 = listingContinuation(page.html, page.url);
+        declaredListingCount2 = continuation2.declaredCount;
+        naturalEndEvidence = continuation2.evidence;
+        paginationTermination = continuation2.evidence;
+        if (continuation2.kind === "next" && continuation2.url) {
+          pageUrl = continuation2.url;
           continue;
         }
-        if (continuation.kind === "unresolved") {
+        if (continuation2.kind === "unresolved") {
           unresolvedContinuation = true;
+          collectorStopReason ??= continuation2.evidence === "declared_mismatch" || continuation2.evidence === "declared_conflict" ? continuation2.evidence : "unresolved";
           break;
         }
         naturalEnd = true;
+        collectorStopReason ??= "natural_end";
         pageUrl = null;
+      }
+      let categoryId = null;
+      try {
+        categoryId = decodeURIComponent(new URL(categoryUrl).pathname).replace(/^\/+/, "").toLowerCase().slice(0, 200);
+      } catch {
+        categoryId = null;
       }
       reports.push({
         categoryUrl,
+        categoryId,
         pagesRead,
         naturalEnd,
         safetyBoundHit: categoryBound,
-        accessDenied: categoryDenied
+        accessDenied: categoryDenied,
+        declaredListingCount: declaredListingCount2,
+        enumeratedProductLinks,
+        uniqueFamilies: categoryFamilies,
+        naturalEndEvidence,
+        paginationTermination,
+        extractionFailures,
+        requestTimeouts,
+        collectorStopReason
       });
       await flush();
     }
@@ -15589,7 +15891,9 @@
       safetyBoundHit,
       unresolvedContinuation,
       accessDenied,
-      cancelled
+      cancelled,
+      unreliableRead,
+      extractionFailed
     });
     return {
       stop: classified.stop,
@@ -15602,7 +15906,6 @@
 
   // prototype/monitor/chrome-companion/src/model.ts
   var STORAGE_KEY = "monitorCompanion";
-  var PROGRESS_KEY = "athenaCompanionLive";
   var SAMPLE_FAMILY_TARGET = MONITOR_LIMITS.maxFamilies;
   var STORE_PROTOTYPE = "athena-monitor-chrome-companion-store";
   function categoryScopeId(retailerId, categoryUrl) {
@@ -15880,7 +16183,10 @@
     "UNSUPPORTED_SOURCE",
     "INCOMPLETE_COVERAGE",
     "SERVER_ACQUISITION_REQUIRED",
-    "INVALID_CONFIGURATION"
+    "INVALID_CONFIGURATION",
+    "COMPANION_UPDATE_REQUIRED",
+    "WRONG_RETAILER",
+    "STALE_ASSIGNMENT"
   ]);
   function companionFinishDisposition(response) {
     if (!response || typeof response !== "object") return "retry";
@@ -15890,10 +16196,30 @@
     if (PERMANENT_FINISH_CODES.has(code)) return "rejected";
     return "retry";
   }
+  function companionContinuationDetails(response) {
+    if (!response || typeof response !== "object") return { kind: null, nextUrl: null, nextRetailer: null, priorOutcome: null };
+    const continuation2 = response.continuation;
+    const kind = continuation2 && typeof continuation2.kind === "string" ? continuation2.kind : null;
+    const urls = continuation2 && Array.isArray(continuation2.categoryUrls) ? continuation2.categoryUrls : [];
+    const nextUrl = typeof urls[0] === "string" ? urls[0] : null;
+    const nextRetailer = continuation2 && typeof continuation2.retailer === "string" ? continuation2.retailer : null;
+    const prior = continuation2?.priorOutcome;
+    const priorOutcome = prior === "complete" || prior === "limited" || prior === "failed" ? prior : null;
+    return { kind, nextUrl, nextRetailer, priorOutcome };
+  }
   function companionServerStatus(response) {
     if (!response || typeof response !== "object") return null;
+    const details = companionContinuationDetails(response);
     const job = response.job;
-    return job && typeof job.status === "string" ? job.status : null;
+    const status = job && typeof job.status === "string" ? job.status : null;
+    if (details.kind === "next_retailer") return "next_retailer";
+    if (details.kind === "execution_complete") return "completed";
+    if (details.kind === "execution_limited") return "partial";
+    if (details.kind === "execution_stopped") {
+      if (status === "blocked" || status === "cancelled" || status === "failed" || status === "partial") return status;
+      return "failed";
+    }
+    return status;
   }
   function companionFinishError(response) {
     const record = response && typeof response === "object" ? response : null;
@@ -15923,18 +16249,243 @@
       }
       const disposition = companionFinishDisposition(last2);
       if (disposition === "confirmed") {
-        return { confirmed: true, attempts: used, error: null, serverStatus: companionServerStatus(last2) };
+        const details = companionContinuationDetails(last2);
+        return {
+          confirmed: true,
+          attempts: used,
+          error: null,
+          serverStatus: companionServerStatus(last2),
+          nextUrl: details.nextUrl,
+          nextRetailer: details.nextRetailer,
+          priorOutcome: details.priorOutcome
+        };
       }
       if (disposition === "rejected") {
-        return { confirmed: false, attempts: used, error: companionFinishError(last2), serverStatus: companionServerStatus(last2) };
+        return {
+          confirmed: false,
+          attempts: used,
+          error: companionFinishError(last2),
+          serverStatus: companionServerStatus(last2),
+          nextUrl: null,
+          nextRetailer: null,
+          priorOutcome: null
+        };
       }
       if (attempt < attempts) await sleep(200 * attempt);
     }
-    return { confirmed: false, attempts: used, error: companionFinishError(last2), serverStatus: companionServerStatus(last2) };
+    return {
+      confirmed: false,
+      attempts: used,
+      error: companionFinishError(last2),
+      serverStatus: companionServerStatus(last2),
+      nextUrl: null,
+      nextRetailer: null,
+      priorOutcome: null
+    };
+  }
+
+  // prototype/monitor/chrome-companion/src/interaction.ts
+  var COMPANION_SEQUENTIAL_CONTRACT = "m38j";
+
+  // prototype/monitor/chrome-companion/src/supervision.ts
+  var SUPERVISION_STORAGE_KEY = "athenaCompanionSupervision";
+  var TERMINAL_WATCH_KEY = "athenaCompanionTerminalWatch";
+  var DIAGNOSTIC_TEXT = 300;
+  var CATEGORY_EVIDENCE_LIMIT = 8;
+  function diagnosticStorageKey(jobId, sourceId) {
+    return `athenaCompanionDiagnostic:${jobId}:${sourceId}`;
+  }
+  function text4(value) {
+    if (typeof value !== "string") return null;
+    const trimmed = value.trim();
+    if (!trimmed) return null;
+    return trimmed.slice(0, DIAGNOSTIC_TEXT);
+  }
+  function count2(value) {
+    return typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.floor(value) : 0;
+  }
+  function emptyDiagnostic(jobId, sourceId, generation = 0) {
+    return {
+      jobId,
+      sourceId,
+      generation,
+      startedAt: null,
+      categoryUrl: null,
+      listingPage: 0,
+      lastProductUrl: null,
+      lastAcceptedBatchId: null,
+      requestTimeout: null,
+      extractionFailure: null,
+      contextLost: false,
+      stopReason: null,
+      finalizationAttempted: false,
+      finalizationStatus: null,
+      retailerTransition: null,
+      categories: []
+    };
+  }
+  function evidenceToken(value) {
+    if (typeof value !== "string") return null;
+    const trimmed = value.trim().toLowerCase().replace(/[^a-z0-9_]+/g, "_").replace(/^_+|_+$/g, "");
+    if (!trimmed) return null;
+    return trimmed.slice(0, 80);
+  }
+  function nullableCount(value) {
+    if (value == null) return null;
+    if (typeof value !== "number" || !Number.isFinite(value) || value < 0) return null;
+    return Math.floor(value);
+  }
+  function emptyCategoryEvidence(categoryUrl) {
+    return {
+      categoryUrl,
+      categoryId: null,
+      pagesRead: 0,
+      declaredListingCount: null,
+      enumeratedProductLinks: 0,
+      uniqueFamilies: 0,
+      naturalEnd: false,
+      naturalEndEvidence: null,
+      paginationTermination: null,
+      safetyBound: false,
+      accessDenied: false,
+      extractionFailures: 0,
+      requestTimeouts: 0,
+      collectorStopReason: null,
+      submittedFinishOutcome: null,
+      serverConfirmedOutcome: null
+    };
+  }
+  function categoryEvidence(value) {
+    if (!value || typeof value !== "object") return null;
+    const record = value;
+    const categoryUrl = text4(record.categoryUrl);
+    if (!categoryUrl) return null;
+    return {
+      categoryUrl,
+      categoryId: text4(record.categoryId),
+      pagesRead: count2(record.pagesRead),
+      declaredListingCount: nullableCount(record.declaredListingCount),
+      enumeratedProductLinks: count2(record.enumeratedProductLinks),
+      uniqueFamilies: count2(record.uniqueFamilies),
+      naturalEnd: record.naturalEnd === true,
+      naturalEndEvidence: evidenceToken(record.naturalEndEvidence),
+      paginationTermination: evidenceToken(record.paginationTermination),
+      safetyBound: record.safetyBound === true,
+      accessDenied: record.accessDenied === true,
+      extractionFailures: count2(record.extractionFailures),
+      requestTimeouts: count2(record.requestTimeouts),
+      collectorStopReason: evidenceToken(record.collectorStopReason),
+      submittedFinishOutcome: evidenceToken(record.submittedFinishOutcome),
+      serverConfirmedOutcome: text4(record.serverConfirmedOutcome)
+    };
+  }
+  function categoryEvidenceList(value) {
+    if (!Array.isArray(value)) return [];
+    const seen = /* @__PURE__ */ new Set();
+    const evidence = [];
+    for (const item of value) {
+      const parsed = categoryEvidence(item);
+      if (!parsed || seen.has(parsed.categoryUrl)) continue;
+      seen.add(parsed.categoryUrl);
+      evidence.push(parsed);
+      if (evidence.length >= CATEGORY_EVIDENCE_LIMIT) break;
+    }
+    return evidence;
+  }
+  function mergeCategoryEvidence(existing, incoming) {
+    if (!Array.isArray(incoming)) return categoryEvidenceList(existing);
+    const byUrl = new Map(categoryEvidenceList(existing).map((item) => [item.categoryUrl, item]));
+    const order = [...byUrl.keys()];
+    for (const item of incoming) {
+      if (!item || typeof item !== "object") continue;
+      const record = item;
+      const categoryUrl = text4(record.categoryUrl);
+      if (!categoryUrl) continue;
+      const current = byUrl.get(categoryUrl) ?? emptyCategoryEvidence(categoryUrl);
+      const next2 = { ...current, categoryUrl };
+      for (const [key, value] of Object.entries(record)) {
+        if (key === "categoryUrl" || value === void 0) continue;
+        next2[key] = value;
+      }
+      const parsed = categoryEvidence(next2);
+      if (!parsed) continue;
+      if (!byUrl.has(categoryUrl)) order.push(categoryUrl);
+      byUrl.set(categoryUrl, parsed);
+    }
+    return order.flatMap((url) => {
+      const item = byUrl.get(url);
+      return item ? [item] : [];
+    }).slice(0, CATEGORY_EVIDENCE_LIMIT);
+  }
+  function parseDiagnostic(value) {
+    if (!value || typeof value !== "object") return null;
+    const record = value;
+    if (typeof record.jobId !== "string" || !record.jobId) return null;
+    if (typeof record.sourceId !== "string" || !record.sourceId) return null;
+    return {
+      ...emptyDiagnostic(record.jobId, record.sourceId, count2(record.generation)),
+      startedAt: text4(record.startedAt),
+      categoryUrl: text4(record.categoryUrl),
+      listingPage: count2(record.listingPage),
+      lastProductUrl: text4(record.lastProductUrl),
+      lastAcceptedBatchId: text4(record.lastAcceptedBatchId),
+      requestTimeout: text4(record.requestTimeout),
+      extractionFailure: text4(record.extractionFailure),
+      contextLost: record.contextLost === true,
+      stopReason: text4(record.stopReason),
+      finalizationAttempted: record.finalizationAttempted === true,
+      finalizationStatus: text4(record.finalizationStatus),
+      retailerTransition: text4(record.retailerTransition),
+      categories: categoryEvidenceList(record.categories)
+    };
+  }
+  function mergeDiagnostic(existing, patch) {
+    const current = parseDiagnostic(existing) ?? emptyDiagnostic(patch.jobId, patch.sourceId);
+    if (current.jobId !== patch.jobId || current.sourceId !== patch.sourceId) {
+      return mergeDiagnostic(null, patch);
+    }
+    const next2 = { ...current };
+    const generationChanged = typeof patch.generation === "number" && patch.generation !== current.generation;
+    for (const [key, value] of Object.entries(patch)) {
+      if (value === void 0 || key === "categories") continue;
+      next2[key] = value;
+    }
+    if (patch.categories !== void 0) {
+      next2.categories = mergeCategoryEvidence(generationChanged ? [] : current.categories, patch.categories);
+    } else if (generationChanged) {
+      next2.categories = [];
+    }
+    next2.jobId = patch.jobId;
+    next2.sourceId = patch.sourceId;
+    return parseDiagnostic(next2) ?? current;
+  }
+  function parseSupervision(value) {
+    if (!value || typeof value !== "object") return null;
+    const record = value;
+    if (typeof record.jobId !== "string" || !record.jobId) return null;
+    if (typeof record.sourceId !== "string" || !record.sourceId) return null;
+    if (typeof record.tabId !== "number" || !Number.isInteger(record.tabId)) return null;
+    const phase = record.phase === "collecting" || record.phase === "finalizing" || record.phase === "settled" || record.phase === "interrupted" ? record.phase : null;
+    if (!phase) return null;
+    return {
+      jobId: record.jobId,
+      sourceId: record.sourceId,
+      monitorId: text4(record.monitorId),
+      monitorName: text4(record.monitorName),
+      tabId: record.tabId,
+      generation: count2(record.generation),
+      contract: text4(record.contract),
+      startedAt: text4(record.startedAt) ?? (/* @__PURE__ */ new Date(0)).toISOString(),
+      absoluteCapAt: text4(record.absoluteCapAt),
+      lastProgressAt: text4(record.lastProgressAt) ?? text4(record.startedAt) ?? (/* @__PURE__ */ new Date(0)).toISOString(),
+      phase,
+      finishAttempts: count2(record.finishAttempts)
+    };
   }
 
   // prototype/monitor/chrome-companion/src/content.ts
   var MARKER2 = "__ATHENA_MONITOR_COMPANION__";
+  var activeCollection = null;
   function extensionChrome() {
     return globalThis.chrome;
   }
@@ -15951,7 +16502,31 @@
     await extensionChrome().storage.local.set({ [STORAGE_KEY]: store });
   }
   async function writeLive(progress) {
-    await extensionChrome().storage.local.set({ [PROGRESS_KEY]: progress });
+    const key = assignmentStorageKey(progress.jobId, progress.sourceId);
+    const stored = await extensionChrome().storage.local.get(key);
+    const next2 = commitAssignmentProgress(stored[key], progress);
+    if (!next2) return;
+    await extensionChrome().storage.local.set({ [key]: next2 });
+  }
+  var diagnosticChain = Promise.resolve();
+  async function writeDiagnostic(patch) {
+    const run = diagnosticChain.then(async () => {
+      const key = diagnosticStorageKey(patch.jobId, patch.sourceId);
+      const stored = await extensionChrome().storage.local.get(key);
+      await extensionChrome().storage.local.set({ [key]: mergeDiagnostic(stored[key], patch) });
+    });
+    diagnosticChain = run.then(
+      () => void 0,
+      () => void 0
+    );
+    return run;
+  }
+  async function supervise(message) {
+    const chromeApi = extensionChrome();
+    try {
+      await chromeApi.runtime.sendMessage(message);
+    } catch {
+    }
   }
   function renderedHtml() {
     return document.documentElement?.outerHTML ?? "";
@@ -16075,13 +16650,15 @@
     }
     let response;
     try {
-      response = await fetch(url, {
-        method: "GET",
-        credentials: "same-origin",
-        redirect: "follow",
-        cache: "no-store"
+      response = await readRetailerDocument({
+        url,
+        timeoutMs: ACQUISITION_TIMEOUTS_MS.product,
+        init: { credentials: "same-origin" }
       });
-    } catch {
+    } catch (error) {
+      if (isAcquisitionRequestError(error) && error.kind === "timeout") {
+        return { kind: "skip", message: "The product page did not respond in time." };
+      }
       return { kind: "stop", message: "The product page could not be read. Collection stopped." };
     }
     const finalUrl = response.url || url;
@@ -16093,22 +16670,14 @@
     }
     const statusBlocked = accessBlockReason(response.status, "");
     if (statusBlocked) return { kind: "stop", message: statusBlocked };
-    const declaredLength = Number(response.headers.get("content-length") ?? "0");
-    if (Number.isFinite(declaredLength) && declaredLength > MONITOR_LIMITS.maxHtmlBytes) {
-      return { kind: "skip", message: "The product page is too large to extract." };
-    }
-    const html3 = await response.text();
+    const html3 = response.html;
     if (html3.length > MONITOR_LIMITS.maxHtmlBytes) {
       return { kind: "skip", message: "The product page is too large to extract." };
     }
     const blocked = accessBlockReason(response.status, html3);
     if (blocked) return { kind: "stop", message: blocked };
-    if (!response.ok) {
+    if (response.status < 200 || response.status >= 300) {
       return { kind: "skip", message: `The product page returned HTTP ${response.status}.` };
-    }
-    const contentType = response.headers.get("content-type") ?? "";
-    if (contentType && !/html|xml/i.test(contentType)) {
-      return { kind: "skip", message: "The product page did not return HTML." };
     }
     const read = readFamily(html3, finalUrl);
     if ("ok" in read) return { kind: "skip", message: read.error };
@@ -16230,10 +16799,23 @@
     breal: "breal.net",
     "cache-cache": "cache-cache.fr"
   };
-  async function extensionRequest(path, method, body) {
+  async function extensionRequest(path, method, body, timeoutMs = ACQUISITION_TIMEOUTS_MS.session) {
     const chromeApi = extensionChrome();
-    const response = await chromeApi.runtime.sendMessage({ type: "companion-api", path, method, body });
-    return response && typeof response === "object" ? response : { ok: false };
+    const attempts = method === "GET" ? 3 : 1;
+    let last2 = { ok: false };
+    for (let attempt = 1; attempt <= attempts; attempt += 1) {
+      try {
+        const response = await chromeApi.runtime.sendMessage({ type: "companion-api", path, method, body, timeoutMs });
+        last2 = response && typeof response === "object" ? response : { ok: false };
+      } catch (error) {
+        last2 = { ok: false, error: { code: isAcquisitionRequestError(error) ? error.message : "REQUEST_NETWORK" } };
+      }
+      if (last2.ok === true || method !== "GET" || attempt === attempts) return last2;
+      const code = last2.error && typeof last2.error === "object" && typeof last2.error.code === "string" ? last2.error.code : "";
+      if (code && code !== "REQUEST_FAILED" && code !== "REQUEST_TIMEOUT" && code !== "REQUEST_NETWORK") return last2;
+      await delay(150 * attempt);
+    }
+    return last2;
   }
   async function discoverCategories() {
     const page = inspectPage();
@@ -16248,15 +16830,31 @@
     });
     return { ok: true, categories };
   }
-  async function finishAssigned(jobId, outcome, categories) {
+  async function finishAssigned(jobId, sourceId, outcome, categories) {
     const confirmation = await confirmCompanionFinish({
       send: () => extensionRequest("/api/monitor/companion/finish", "POST", {
         jobId,
+        sourceId,
         outcome,
-        categories
+        categories,
+        contract: COMPANION_SEQUENTIAL_CONTRACT
       })
     });
-    return { error: confirmation.error, serverStatus: confirmation.serverStatus };
+    return {
+      error: confirmation.error,
+      serverStatus: confirmation.serverStatus,
+      nextUrl: confirmation.nextUrl,
+      nextRetailer: confirmation.nextRetailer,
+      priorOutcome: confirmation.priorOutcome
+    };
+  }
+  async function markSupervisionPhase(jobId, sourceId, generation, phase) {
+    const stored = await extensionChrome().storage.local.get(SUPERVISION_STORAGE_KEY);
+    const current = parseSupervision(stored[SUPERVISION_STORAGE_KEY]);
+    if (!current || current.jobId !== jobId || current.sourceId !== sourceId || current.generation !== generation) return;
+    const next2 = { ...current, phase, lastProgressAt: (/* @__PURE__ */ new Date()).toISOString() };
+    await extensionChrome().storage.local.set({ [SUPERVISION_STORAGE_KEY]: next2 });
+    await supervise({ type: "supervise-phase", record: next2 });
   }
   async function collectAssigned() {
     const page = inspectPage();
@@ -16266,21 +16864,99 @@
     if (!assignment?.jobId || !assignment.sourceId || !Array.isArray(assignment.categoryUrls)) {
       return { ok: false, error: "Start an intelligence analysis in Athena, then collect from this retailer page." };
     }
-    if (SOURCE_HOST[assignment.sourceId] !== page.retailerId) {
+    const jobId = assignment.jobId;
+    const sourceId = assignment.sourceId;
+    const absoluteCapAt = typeof assignment.absoluteCapAt === "string" ? assignment.absoluteCapAt : null;
+    const monitorId = typeof assignment.monitorId === "string" ? assignment.monitorId : null;
+    const serverTotal = typeof assignment.acceptedTotal === "number" ? assignment.acceptedTotal : 0;
+    const serverRetailer = typeof assignment.retailerAccepted === "number" ? assignment.retailerAccepted : 0;
+    const priorAccepted = Math.max(0, serverTotal - serverRetailer);
+    const generation = Date.now();
+    const monitorName = typeof assignment.monitorName === "string" ? assignment.monitorName : null;
+    const publish = (input) => writeLive({
+      jobId,
+      sourceId,
+      generation,
+      phase: input.phase,
+      collected: input.collected,
+      executionCollected: priorAccepted + input.collected,
+      serverStatus: input.serverStatus,
+      nextUrl: input.nextUrl ?? null,
+      nextRetailer: input.nextRetailer ?? null,
+      priorOutcome: input.priorOutcome ?? null,
+      monitorName
+    });
+    if (assignment.cancellationRequested) {
+      const finished2 = await finishAssigned(jobId, sourceId, "cancelled", []);
+      await publish({
+        phase: "settled",
+        collected: serverRetailer,
+        serverStatus: finished2.serverStatus ?? "cancelled",
+        priorOutcome: finished2.priorOutcome
+      });
+      return { ok: false, error: finished2.error ?? "This analysis was cancelled." };
+    }
+    if (SOURCE_HOST[sourceId] !== page.retailerId) {
       return { ok: false, error: "Open the selected retailer category." };
     }
+    const capMs = absoluteCapAt ? Date.parse(absoluteCapAt) : Number.POSITIVE_INFINITY;
+    const deadlineAt = Math.min(Date.now() + COMPANION_COLLECTION_BOUNDS.maxDurationMs, Number.isFinite(capMs) ? capMs : Date.now() + COMPANION_COLLECTION_BOUNDS.maxDurationMs);
+    const startedAt = (/* @__PURE__ */ new Date()).toISOString();
+    activeCollection = { jobId, sourceId, generation };
+    const supervision = {
+      jobId,
+      sourceId,
+      monitorId,
+      monitorName,
+      tabId: 0,
+      generation,
+      contract: typeof assignment.contract === "string" ? assignment.contract : COMPANION_SEQUENTIAL_CONTRACT,
+      startedAt,
+      absoluteCapAt,
+      lastProgressAt: startedAt,
+      phase: "collecting",
+      finishAttempts: 0
+    };
+    await extensionChrome().storage.local.set({
+      [SUPERVISION_STORAGE_KEY]: supervision,
+      [TERMINAL_WATCH_KEY]: { jobId, monitorId, sourceId }
+    });
+    await writeDiagnostic({ jobId, sourceId, generation, startedAt, contextLost: false });
+    await supervise({ type: "supervise-start", record: supervision });
     let batchNumber = 0;
-    let collected = 0;
-    await writeLive({ phase: "collecting", collected: 0, serverStatus: null });
+    let listingPage = 0;
+    let collected = serverRetailer;
+    await publish({ phase: "collecting", collected, serverStatus: null });
     let result;
     try {
       result = await runAssignedCollection({
         categoryUrls: assignment.categoryUrls,
         retailerId: page.retailerId,
-        fetchPage: async (url) => {
-          const response = await fetch(url, { credentials: "include", redirect: "follow" });
-          const html3 = await response.text();
-          return { status: response.status, html: html3.slice(0, MONITOR_LIMITS.maxHtmlBytes), url: response.url || url };
+        deadlineAt,
+        onDiagnostic: (event) => {
+          if (event.kind === "listing") listingPage += 1;
+          const patch = { jobId, sourceId, generation, listingPage };
+          if (event.kind === "listing" && event.url) patch.categoryUrl = event.url;
+          if (event.kind === "product" && event.url) patch.lastProductUrl = event.url;
+          if (event.kind === "request-timeout") patch.requestTimeout = event.url ?? event.message ?? "timeout";
+          if (event.kind === "extraction-failure") patch.extractionFailure = event.message ?? null;
+          void writeDiagnostic(patch);
+          void supervise({
+            type: "supervise-progress",
+            jobId,
+            sourceId,
+            generation,
+            at: (/* @__PURE__ */ new Date()).toISOString()
+          });
+        },
+        fetchPage: async (url, control) => {
+          const timeoutMs = control?.timeoutMs && control.timeoutMs > 0 ? control.timeoutMs : timeoutWithinDeadline(ACQUISITION_TIMEOUTS_MS.product, deadlineAt, Date.now());
+          const document2 = await readRetailerDocument({
+            url,
+            timeoutMs,
+            init: { credentials: "include", redirect: "follow", signal: control?.signal }
+          });
+          return { status: document2.status, html: document2.html.slice(0, MONITOR_LIMITS.maxHtmlBytes), url: document2.url };
         },
         readProduct: (html3, url) => {
           const read = readFamily(html3, url);
@@ -16294,11 +16970,13 @@
         submitBatch: async (families, categoryUrl) => {
           batchNumber += 1;
           const nonce = Math.random().toString(36).slice(2, 10);
-          const response = await extensionRequest("/api/monitor/companion/observations", "POST", {
-            jobId: assignment.jobId,
-            batchId: `b${batchNumber}-${nonce}`,
+          const batchId = `b${batchNumber}-${nonce}`;
+          const payload = {
+            jobId,
+            batchId,
+            contract: supervision.contract ?? COMPANION_SEQUENTIAL_CONTRACT,
             observations: families.map((family) => ({
-              sourceId: assignment.sourceId,
+              sourceId,
               familyId: family.familyId,
               productUrl: family.canonicalProductUrl,
               categoryUrl,
@@ -16313,12 +16991,25 @@
               imageUrl: family.imageUrl,
               observedAt: family.observedAt
             }))
-          });
+          };
+          let response = { ok: false };
+          for (let attempt = 1; attempt <= 3; attempt += 1) {
+            const timeoutMs = timeoutWithinDeadline(ACQUISITION_TIMEOUTS_MS.batch, deadlineAt, Date.now());
+            response = await extensionRequest("/api/monitor/companion/observations", "POST", payload, timeoutMs);
+            if (response.ok === true) break;
+            const code = response.error && typeof response.error === "object" && typeof response.error.code === "string" ? response.error.code : "";
+            const retryable = !code || code === "REQUEST_FAILED" || code === "REQUEST_TIMEOUT" || code === "REQUEST_NETWORK";
+            if (!retryable || attempt === 3) break;
+            await delay(200 * attempt);
+          }
           if (response.ok !== true) {
             throw new Error("Athena rejected the observation batch.");
           }
-          collected += families.length;
-          await writeLive({ phase: "collecting", collected, serverStatus: null });
+          const ingestion = response.ingestion;
+          const duplicate = Boolean(ingestion && typeof ingestion === "object" && ingestion.duplicate === true);
+          if (!duplicate) collected += families.length;
+          await writeDiagnostic({ jobId, sourceId, generation, lastAcceptedBatchId: batchId });
+          await publish({ phase: "collecting", collected, serverStatus: null });
         },
         shouldStop: async () => {
           const next2 = await extensionRequest("/api/monitor/companion/session", "GET");
@@ -16327,25 +17018,108 @@
         }
       });
     } catch (error) {
-      await writeLive({ phase: "finalizing", collected, serverStatus: null });
-      const finished2 = await finishAssigned(assignment.jobId, "interrupted", []);
-      await writeLive({ phase: "settled", collected, serverStatus: finished2.serverStatus ?? "failed" });
+      await markSupervisionPhase(jobId, sourceId, generation, "finalizing");
+      await publish({ phase: "finalizing", collected, serverStatus: null });
+      const finished2 = await finishAssigned(jobId, sourceId, "interrupted", []);
+      await writeDiagnostic({
+        jobId,
+        sourceId,
+        generation,
+        stopReason: "interrupted",
+        finalizationAttempted: true,
+        finalizationStatus: finished2.serverStatus,
+        retailerTransition: finished2.nextRetailer
+      });
+      await markSupervisionPhase(jobId, sourceId, generation, "settled");
+      await publish({
+        phase: "settled",
+        collected,
+        serverStatus: finished2.serverStatus ?? "failed",
+        nextUrl: finished2.nextUrl,
+        nextRetailer: finished2.nextRetailer,
+        priorOutcome: finished2.priorOutcome
+      });
+      if (activeCollection?.generation === generation) activeCollection = null;
       return {
         ok: false,
         error: finished2.error ?? (error instanceof Error ? error.message : "Athena rejected the observation batch.")
       };
     }
-    await writeLive({ phase: "finalizing", collected: result.families.length, serverStatus: null });
-    const finished = await finishAssigned(assignment.jobId, result.stop, result.categories);
+    const accepted = Math.max(collected, serverRetailer + result.families.length);
+    const categoryEvidence2 = result.categories.map((report) => ({
+      categoryUrl: report.categoryUrl,
+      categoryId: report.categoryId,
+      pagesRead: report.pagesRead,
+      declaredListingCount: report.declaredListingCount,
+      enumeratedProductLinks: report.enumeratedProductLinks,
+      uniqueFamilies: report.uniqueFamilies,
+      naturalEnd: report.naturalEnd,
+      naturalEndEvidence: report.naturalEndEvidence,
+      paginationTermination: report.paginationTermination,
+      safetyBound: report.safetyBoundHit,
+      accessDenied: report.accessDenied,
+      extractionFailures: report.extractionFailures,
+      requestTimeouts: report.requestTimeouts,
+      collectorStopReason: report.collectorStopReason,
+      submittedFinishOutcome: result.stop,
+      serverConfirmedOutcome: null
+    }));
+    await writeDiagnostic({
+      jobId,
+      sourceId,
+      generation,
+      categoryUrl: result.categories.at(-1)?.categoryUrl,
+      categories: categoryEvidence2
+    });
+    await markSupervisionPhase(jobId, sourceId, generation, "finalizing");
+    await publish({ phase: "finalizing", collected: accepted, serverStatus: null });
+    const finished = await finishAssigned(
+      jobId,
+      sourceId,
+      result.stop,
+      result.categories.map((report) => ({
+        categoryUrl: report.categoryUrl,
+        pagesRead: report.pagesRead,
+        naturalEnd: report.naturalEnd,
+        safetyBoundHit: report.safetyBoundHit,
+        accessDenied: report.accessDenied
+      }))
+    );
+    await writeDiagnostic({
+      jobId,
+      sourceId,
+      generation,
+      stopReason: result.stop,
+      finalizationAttempted: true,
+      finalizationStatus: finished.serverStatus,
+      retailerTransition: finished.nextRetailer,
+      categories: categoryEvidence2.map((report) => ({
+        categoryUrl: report.categoryUrl,
+        serverConfirmedOutcome: finished.serverStatus
+      }))
+    });
+    await markSupervisionPhase(jobId, sourceId, generation, "settled");
     if (finished.error) {
-      await writeLive({ phase: "settled", collected: result.families.length, serverStatus: finished.serverStatus ?? "failed" });
+      if (activeCollection?.generation === generation) activeCollection = null;
+      await publish({
+        phase: "settled",
+        collected: accepted,
+        serverStatus: finished.serverStatus ?? "failed",
+        nextUrl: null,
+        nextRetailer: null,
+        priorOutcome: finished.priorOutcome
+      });
       return { ok: false, error: finished.error };
     }
     const serverStatus = finished.serverStatus;
-    await writeLive({
+    if (activeCollection?.generation === generation) activeCollection = null;
+    await publish({
       phase: "settled",
-      collected: result.families.length,
-      serverStatus
+      collected: accepted,
+      serverStatus,
+      nextUrl: finished.nextUrl,
+      nextRetailer: finished.nextRetailer,
+      priorOutcome: finished.priorOutcome
     });
     const now = (/* @__PURE__ */ new Date()).toISOString();
     return {
@@ -16385,6 +17159,18 @@
     let busy = false;
     extensionChrome().runtime.onMessage.addListener((message, _sender, sendResponse) => {
       const request = message;
+      if (request?.type === "collection-ping") {
+        const alive = Boolean(
+          activeCollection && activeCollection.jobId === request.jobId && activeCollection.sourceId === request.sourceId && activeCollection.generation === request.generation
+        );
+        sendResponse({
+          alive,
+          jobId: activeCollection?.jobId ?? null,
+          sourceId: activeCollection?.sourceId ?? null,
+          generation: activeCollection?.generation ?? null
+        });
+        return false;
+      }
       void (async () => {
         if (request?.type === "inspect") {
           sendResponse(inspectPage());

@@ -1,6 +1,7 @@
 "use client";
 
 import { formatOpportunityCount } from "@/lib/monitor/intelligenceResult";
+import { retailerChecklist, type RetailerChecklistState } from "@/lib/monitor/monitorNavigation";
 import type { MonitorProgressView } from "@/lib/monitor/monitorWorkspaceModel";
 import type { TenantMessages } from "@/lib/tenantI18n/types";
 
@@ -22,7 +23,10 @@ export type HistoryAnalysisJob = {
     | "familiesAnalyzed"
     | "coverageClass"
     | "sources"
-  >;
+  > & {
+    currentSourceId?: string | null;
+    acquisitionMode?: MonitorProgressView["acquisitionMode"];
+  };
   createdAt: string;
   completedAt: string | null;
   detectedOpportunities?: number | null;
@@ -57,6 +61,26 @@ export function HistoryAnalysisCard({
     : job.progress.categories.join(", ");
   const when = job.completedAt ?? job.createdAt;
   const status = copy.jobStatus[job.progress.status as keyof typeof copy.jobStatus] ?? job.progress.status;
+  const historyState = (state: RetailerChecklistState, familiesAnalyzed: number): string => {
+    const tasks = copy.tasks;
+    if (state === "completed") return tasks.retailerCompleteCoverage;
+    if (state === "limited") return tasks.retailerLimited;
+    if (state === "interrupted") return familiesAnalyzed > 0 ? tasks.retailerInterruptedLimited : tasks.retailerInterrupted;
+    if (state === "failed") return tasks.retailerFailed;
+    if (state === "not_reached") return tasks.retailerNotReached;
+    if (state === "collecting") return tasks.retailerCurrentlyCollecting;
+    if (state === "awaiting") return tasks.retailerAwaiting;
+    if (state === "unknown") return tasks.retailerUnknown;
+    return tasks.retailerInteraction;
+  };
+  const retailersOnExecution = retailerChecklist({
+    status: job.progress.status,
+    terminal: job.progress.terminal,
+    acquisitionMode: job.progress.acquisitionMode ?? "SERVER",
+    companionPhase: null,
+    currentSourceId: job.progress.currentSourceId ?? null,
+    sources: job.progress.sources,
+  });
   const failure =
     job.progress.status === "failed"
       ? copy.errors.generic
@@ -74,6 +98,11 @@ export function HistoryAnalysisCard({
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0 flex-1">
           <p className="text-sm text-[#ff6600]">{latest ? copy.intelligence.resultsView.scopeLatest : copy.intelligence.resultsView.scopeHistorical}</p>
+          {latest ? (
+            <p className="mt-1 text-xs font-medium uppercase tracking-[0.14em] text-white/55" data-history-baseline>
+              {copy.history.baseline}
+            </p>
+          ) : null}
           <h3 className="mt-1 text-xl font-semibold text-white">{job.configurationSnapshot.name}</h3>
           <p className="mt-1 text-sm text-white/70">{[retailers.join(", "), scope].filter(Boolean).join(" · ") || "—"}</p>
         </div>
@@ -105,6 +134,22 @@ export function HistoryAnalysisCard({
           </dd>
         </div>
       </dl>
+      {retailersOnExecution.length > 0 ? (
+        <ul className="mt-4 space-y-1" data-history-retailers>
+          {retailersOnExecution.map((item) => (
+            <li
+              key={item.sourceId}
+              data-retailer-id={item.sourceId}
+              data-retailer-state={item.state}
+              data-retailer-current="false"
+              className="flex items-center justify-between gap-3 text-sm text-white/75"
+            >
+              <span>{item.retailer}</span>
+              <span>{historyState(item.state, item.familiesAnalyzed)}</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
       {designation ? <p className="mt-3 text-sm text-white/80" data-history-designation>{designation}</p> : null}
       {failure ? <p className="mt-3 text-sm text-amber-100">{failure}</p> : null}
       <div className="mt-4 flex flex-wrap gap-2">

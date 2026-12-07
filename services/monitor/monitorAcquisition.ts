@@ -25,24 +25,49 @@ export function browserCompanionWaitingDeadline(now: Date): string {
   return new Date(now.getTime() + BROWSER_COMPANION_WAITING_MS).toISOString();
 }
 
-export function browserCompanionAbsoluteCap(createdAt: string): number {
+/**
+ * One slot per retailer in the immutable snapshot.
+ * A single-retailer execution keeps the original 30 + 20 + 2 minute cap.
+ * Additional retailers add the same bounded slot. The count cannot grow after enqueue.
+ */
+export function browserCompanionRetailerCount(sourceCount: number): number {
+  return Number.isInteger(sourceCount) && sourceCount > 0 ? sourceCount : 1;
+}
+
+export function browserCompanionAbsoluteCap(createdAt: string, retailerCount = 1): number {
   return (
     Date.parse(createdAt) +
-    BROWSER_COMPANION_WAITING_MS +
-    BROWSER_COMPANION_COLLECTION_MS +
-    BROWSER_COMPANION_FINALIZATION_GRACE_MS
+    browserCompanionRetailerCount(retailerCount) *
+      (BROWSER_COMPANION_WAITING_MS + BROWSER_COMPANION_COLLECTION_MS + BROWSER_COMPANION_FINALIZATION_GRACE_MS)
   );
 }
 
-/** One collection window from the first accepted batch, never later than the absolute cap. */
-export function browserCompanionCollectionDeadline(createdAt: string, now: Date): string {
+/** One collection window from the first accepted batch of the current retailer, never later than the absolute cap. */
+export function browserCompanionCollectionDeadline(createdAt: string, now: Date, retailerCount = 1): string {
   const proposed = now.getTime() + BROWSER_COMPANION_COLLECTION_MS + BROWSER_COMPANION_FINALIZATION_GRACE_MS;
-  return new Date(Math.min(proposed, browserCompanionAbsoluteCap(createdAt))).toISOString();
+  return new Date(Math.min(proposed, browserCompanionAbsoluteCap(createdAt, retailerCount))).toISOString();
 }
 
-export function boundedBrowserCompanionDeadline(createdAt: string, requestedDeadlineAt: string): string {
+/** The next retailer may wait, but only inside the snapshot cap and never earlier than the current deadline. */
+export function browserCompanionNextRetailerDeadline(
+  createdAt: string,
+  currentDeadlineAt: string | null,
+  requestedDeadlineAt: string,
+  retailerCount = 1,
+): string {
+  const bounded = Date.parse(boundedBrowserCompanionDeadline(createdAt, requestedDeadlineAt, retailerCount));
+  const current = currentDeadlineAt ? Date.parse(currentDeadlineAt) : 0;
+  const cap = browserCompanionAbsoluteCap(createdAt, retailerCount);
+  return new Date(Math.min(Math.max(Number.isFinite(current) ? current : 0, bounded), cap)).toISOString();
+}
+
+export function boundedBrowserCompanionDeadline(
+  createdAt: string,
+  requestedDeadlineAt: string,
+  retailerCount = 1,
+): string {
   const requested = Date.parse(requestedDeadlineAt);
-  const cap = browserCompanionAbsoluteCap(createdAt);
+  const cap = browserCompanionAbsoluteCap(createdAt, retailerCount);
   const bounded = Math.min(Number.isFinite(requested) ? requested : cap, cap);
   return new Date(bounded).toISOString();
 }
@@ -79,6 +104,52 @@ export function isBrowserCompanionJob(job: Pick<MonitorJob, "progress" | "claime
 /** The server worker may claim Toscane and any earlier server job. It may not claim companion collection. */
 export function serverWorkerMayClaim(job: Pick<MonitorJob, "progress" | "claimedBy">): boolean {
   return !isBrowserCompanionJob(job);
+}
+
+const TERMINAL_BROWSER_COVERAGE = new Set<MonitorSourceCoverage["status"]>([
+  "completed",
+  "partial",
+  "failed",
+  "blocked",
+  "cancelled",
+]);
+
+export type BrowserCompanionRetailerOutcome = "completed" | "partial" | "failed" | "blocked" | "cancelled";
+
+/** Outcome stored beside coverage. Partial covers limited coverage and an interrupted open retailer. */
+export function browserCompanionRetailerOutcome(
+  status: MonitorSourceCoverage["status"],
+): BrowserCompanionRetailerOutcome {
+  if (status === "completed" || status === "failed" || status === "blocked" || status === "cancelled") {
+    return status;
+  }
+  return "partial";
+}
+
+/**
+ * Expiration keeps every finished retailer and interrupts only open scopes.
+ * The outcome map is rebuilt from that coverage so the two records cannot disagree.
+ */
+export function recoverBrowserCompanionCoverage(coverage: readonly MonitorSourceCoverage[]): {
+  sourceCoverage: MonitorSourceCoverage[];
+  retailerOutcomes: Partial<Record<string, BrowserCompanionRetailerOutcome>>;
+} {
+  const sourceCoverage = coverage.map((source) =>
+    TERMINAL_BROWSER_COVERAGE.has(source.status)
+      ? source
+      : {
+          ...source,
+          status: "partial" as const,
+          discoveryStatus: "partial" as const,
+          discoveryCoverageId: null,
+          errorCode: "COLLECTION_INTERRUPTED",
+        },
+  );
+  const retailerOutcomes: Partial<Record<string, BrowserCompanionRetailerOutcome>> = {};
+  for (const source of sourceCoverage) {
+    retailerOutcomes[source.sourceId] = browserCompanionRetailerOutcome(source.status);
+  }
+  return { sourceCoverage, retailerOutcomes };
 }
 
 export function buildBrowserCompanionCoverage(

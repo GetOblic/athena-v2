@@ -177,6 +177,13 @@ export type MonitorProgress = {
   companionPhase?: "awaiting" | "collecting" | null;
   /** Replay protection for companion batches. The token itself is never stored here. */
   acceptedBatchIds?: string[];
+  /**
+   * Retailer outcomes recorded from persisted source coverage.
+   * Recovery rewrites this map from the coverage it keeps, including interrupted open retailers.
+   */
+  retailerOutcomes?: Partial<
+    Record<string, "completed" | "partial" | "failed" | "blocked" | "cancelled">
+  >;
 };
 
 export type MonitorJob = {

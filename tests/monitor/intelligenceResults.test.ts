@@ -22,6 +22,7 @@ import {
   acceptsFutureScoreResult,
   assertServerScoringBoundary,
   assertSupportedScoreType,
+  consolidateCurrentOpportunities,
   countQualifyingBestsellerObservations,
   countScoreTiers,
   deriveBestsellerScore,
@@ -330,12 +331,57 @@ describe("global intelligence results", () => {
     const monitors = await readMonitors(service);
     assert.equal(monitors.monitors[0]?.detectedOpportunities, 2);
     assert.notEqual(monitors.monitors[0]?.detectedOpportunities, 20);
+    assert.deepEqual(monitors.monitors[0]?.scoreDistribution, { exceptional: 1, strong: 0, emerging: 1 });
+    assert.equal(monitors.overview.complete, true);
+    assert.equal(monitors.overview.detectedOpportunities, 2);
+    assert.equal(monitors.overview.overlappingFamilies, 0);
+    assert.deepEqual(monitors.overview.distribution, { exceptional: 1, strong: 0, emerging: 1 });
 
     const free = createFoundation({ plans: { [ORG_A]: "free" } });
     await assert.rejects(
       () => readResults(free.service, queued.id, new URLSearchParams()),
       (error: unknown) => error instanceof MonitorOperationError && error.code === "ENTITLEMENT_REQUIRED",
     );
+  });
+
+  it("keeps completed opportunity figures when a later analysis fails", async () => {
+    const { service } = createFoundation({ plans: { [ORG_A]: "full" } });
+    const monitor = await service.createMonitor({
+      organizationId: ORG_A,
+      userId: USER_A,
+      configuration: toscaneConfiguration({ name: "Baseline preservation", minimum: 4 }),
+    });
+    const first = await service.enqueueMonitorJob({ organizationId: ORG_A, monitorId: monitor.id });
+    const claimed = await service.claimNextMonitorJob();
+    await service.persistMonitorObservations({
+      jobId: claimed!.job.id,
+      claimToken: claimed!.job.claimToken!,
+      observations: [
+        observationDraft("kept-one", 1, { imageUrl: null }),
+        observationDraft("kept-two", 2),
+        observationDraft("kept-four", 4, { priceAmount: "12.00" }),
+      ],
+    });
+    await service.finalizeMonitorJob({
+      jobId: claimed!.job.id,
+      claimToken: claimed!.job.claimToken!,
+      status: "completed",
+      sourceCoverage: completedCoverage(claimed!.job),
+    });
+    const failed = await service.enqueueMonitorJob({ organizationId: ORG_A, monitorId: monitor.id });
+    const failedClaim = await service.claimNextMonitorJob();
+    await service.finalizeMonitorJob({
+      jobId: failedClaim!.job.id,
+      claimToken: failedClaim!.job.claimToken!,
+      status: "failed",
+      sourceCoverage: failedClaim!.job.sourceCoverage,
+    });
+    const saved = await service.getMonitor(ORG_A, monitor.id);
+    assert.equal(saved?.lastSuccessfulJobId, first.id);
+    assert.notEqual(saved?.lastSuccessfulJobId, failed.id);
+    const monitors = await readMonitors(service);
+    assert.equal(monitors.monitors[0]?.detectedOpportunities, 2);
+    assert.equal(monitors.overview.detectedOpportunities, 2);
   });
 });
 
@@ -480,6 +526,148 @@ function businessQuery(facts: ReturnType<typeof fact>[]) {
     changesByObservationId: new Map(),
   };
 }
+
+describe("consolidated current opportunities", () => {
+  it("counts each monitor's latest execution once and collapses shared product families", () => {
+    const shared = fact({
+      id: "00000000-0000-4000-8000-000000000101",
+      sourceId: "bonobo",
+      familyId: "shared-family",
+      distinctVariationCount: 4,
+    });
+    const earlierShared = fact({
+      id: "00000000-0000-4000-8000-000000000102",
+      sourceId: "bonobo",
+      familyId: "shared-family",
+      distinctVariationCount: 2,
+    });
+    const onlyFirst = fact({
+      id: "00000000-0000-4000-8000-000000000103",
+      sourceId: "toscane",
+      familyId: "toscane-only",
+      distinctVariationCount: 3,
+    });
+    const repeated = fact({
+      id: "00000000-0000-4000-8000-000000000104",
+      sourceId: "breal",
+      familyId: "breal-repeat",
+      distinctVariationCount: 2,
+    });
+    const repeatedAgain = fact({
+      id: "00000000-0000-4000-8000-000000000105",
+      sourceId: "breal",
+      familyId: "breal-repeat",
+      distinctVariationCount: 2,
+    });
+    const unqualified = fact({
+      id: "00000000-0000-4000-8000-000000000106",
+      sourceId: "toscane",
+      familyId: "not-current",
+      distinctVariationCount: 1,
+    });
+    const consolidated = consolidateCurrentOpportunities([
+      {
+        monitorId: "monitor-a",
+        executedAt: "2026-12-02T10:00:00.000Z",
+        facts: [shared, onlyFirst, unqualified],
+      },
+      {
+        monitorId: "monitor-b",
+        executedAt: "2026-12-06T10:00:00.000Z",
+        facts: [earlierShared],
+      },
+      {
+        monitorId: "monitor-c",
+        executedAt: "2026-12-04T10:00:00.000Z",
+        facts: [repeated, repeatedAgain],
+      },
+    ]);
+    assert.equal(consolidated.overlappingFamilies, 1);
+    assert.equal(consolidated.detectedOpportunities, 4);
+    assert.deepEqual(consolidated.distribution, { exceptional: 0, strong: 1, emerging: 3 });
+    const withoutHistory = consolidateCurrentOpportunities([
+      {
+        monitorId: "monitor-a",
+        executedAt: "2026-12-06T10:00:00.000Z",
+        facts: [onlyFirst],
+      },
+    ]);
+    assert.deepEqual(withoutHistory, {
+      detectedOpportunities: 1,
+      distribution: { exceptional: 0, strong: 1, emerging: 0 },
+      overlappingFamilies: 0,
+    });
+  });
+});
+
+describe("results selection state", () => {
+  const base = {
+    copy: en.monitor,
+    locale: "en",
+    loading: false,
+    results: [],
+    total: 0,
+    page: 1,
+    pageCount: 1,
+    level: "all" as const,
+    sort: "score" as const,
+    website: "",
+    category: "",
+    maxPrice: "",
+    change: "",
+    exactScore: null,
+    distribution: { exceptional: 0, strong: 0, emerging: 0 },
+    filterSources: [],
+    filterCategories: [],
+    scope: {
+      monitorName: null,
+      execution: "unavailable" as const,
+      retailers: [],
+      categories: [],
+      wholeCatalog: false,
+      executedAt: null,
+    },
+    onLevel: () => undefined,
+    onSort: () => undefined,
+    onWebsite: () => undefined,
+    onCategory: () => undefined,
+    onMaxPrice: () => undefined,
+    onChange: () => undefined,
+    onExactScore: () => undefined,
+    onApply: () => undefined,
+    onReset: () => undefined,
+    onPage: () => undefined,
+    monitors: [{ id: "breal", name: "Bréal denim" }],
+    onMonitor: () => undefined,
+  };
+
+  it("does not present a missing selection as an empty analysis", () => {
+    const unselected = renderToStaticMarkup(
+      createElement(IntelligenceResults, { ...base, selection: "unselected", selectedMonitorId: null }),
+    );
+    assert.match(unselected, /data-results-monitor-selector/);
+    assert.match(unselected, /data-results-selection="unselected"/);
+    assert.match(unselected, /Select a monitor/);
+    assert.doesNotMatch(unselected, /No qualifying opportunities/);
+    const unanalyzed = renderToStaticMarkup(
+      createElement(IntelligenceResults, { ...base, selection: "unanalyzed", selectedMonitorId: "breal" }),
+    );
+    assert.match(unanalyzed, /data-results-selection="unanalyzed"/);
+    assert.match(unanalyzed, /Not analyzed yet/);
+    assert.doesNotMatch(unanalyzed, /No qualifying opportunities/);
+    const emptyAnalysis = renderToStaticMarkup(
+      createElement(IntelligenceResults, {
+        ...base,
+        selection: "ready",
+        selectedMonitorId: "breal",
+        scope: { ...base.scope, monitorName: "Bréal denim", execution: "latest", retailers: ["Bréal"] },
+      }),
+    );
+    assert.match(emptyAnalysis, /data-results-selection="ready"/);
+    assert.match(emptyAnalysis, /data-intelligence-empty/);
+    assert.match(emptyAnalysis, /No qualifying opportunities/);
+  });
+});
 
 describe("results corrections", () => {
   it("counts every score tier before pagination and under business filters", () => {
@@ -647,6 +835,7 @@ describe("results corrections", () => {
         historicalComparisonAvailable: true,
       }),
     );
+    assert.match(view, /data-results-selection="ready"/);
     assert.match(view, /data-results-monitor/);
     assert.match(view, /Bonobo — Bestseller Signals/);
     assert.match(view, /data-results-execution="latest"/);

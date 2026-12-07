@@ -118,6 +118,9 @@ describe("Athena Intelligence Companion boundary", () => {
     const issued = await service.issueMonitorCompanionCredential({ organizationId: ORG_A, userId: USER_A });
     const assignment = await service.readMonitorCompanionAssignment(issued.token);
     assert.equal(assignment.contract, "m36");
+    assert.equal(assignment.monitorName, "Bonobo colors");
+    assert.equal(assignment.acceptedTotal, 0);
+    assert.equal(assignment.retailerAccepted, 0);
     assert.equal(typeof assignment.jobId, "string");
     assert.equal(assignment.sourceId, "bonobo");
     assert.deepEqual(assignment.categoryUrls, [CATEGORY]);
@@ -126,6 +129,7 @@ describe("Athena Intelligence Companion boundary", () => {
     assert.equal(payload.includes("minimum"), false);
     assert.equal(payload.includes("criterion"), false);
     assert.equal(payload.includes("threshold"), false);
+    assert.equal(payload.includes("objective"), false);
     const stored = await service.getMonitorJob(ORG_A, assignment.jobId);
     assert.equal(stored.configurationSnapshot.criterion.minimum, 4);
   });
@@ -158,6 +162,7 @@ describe("Athena Intelligence Companion boundary", () => {
     assert.equal(companionContractDecision(undefined), "compatible");
     assert.equal(companionContractDecision(null), "compatible");
     assert.equal(companionContractDecision("m36"), "compatible");
+    assert.equal(companionContractDecision("m38j"), "compatible");
     assert.equal(companionContractDecision("m35"), "update-required");
     assert.equal(
       companionView({
@@ -240,6 +245,29 @@ describe("Athena Intelligence Companion boundary", () => {
     );
     assert.equal(
       companionView({
+        ...connectedView,
+        contract: "m38j",
+        hasAssignment: true,
+        onSelectedCategory: true,
+        phase: "settled",
+        serverStatus: "next_retailer",
+      }),
+      "ready",
+    );
+    assert.equal(
+      companionView({
+        ...connectedView,
+        contract: "m38j",
+        hasAssignment: true,
+        onSelectedCategory: false,
+        phase: "settled",
+        serverStatus: "next_retailer",
+      }),
+      "next-retailer",
+    );
+    assert.notEqual(confirmedOutcome("next_retailer"), "completed");
+    assert.equal(
+      companionView({
         supportedRetailer: false,
         connected: true,
         contract: "m36",
@@ -271,7 +299,9 @@ describe("Athena Intelligence Companion boundary", () => {
       assert.equal(joined.includes("threshold"), false, language);
       assert.equal(joined.includes("bestseller score"), false, language);
     }
-    assert.equal(english.connect, "Connect to Athena");
+    assert.equal(english.connect, "Open Athena to connect");
+    assert.equal(english.disconnected, "Pairing is completed within Athena.");
+    assert.match(english.pairingRefresh, /refresh that page/i);
     assert.equal(english.unsupported, "This website is not currently part of your Athena Intelligence Network.");
     assert.equal(english.collecting, "Collecting market intelligence. Keep this tab open.");
     const workspace = [monitorCopyEn, monitorCopyFr, monitorCopyEs, monitorCopyIt, monitorCopyDe, monitorCopyPt];

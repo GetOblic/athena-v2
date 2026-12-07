@@ -222,10 +222,15 @@ export interface MonitorStore {
     jobId: string;
     claimExpiresAt: string;
     /**
-     * Present only when collection is activated.
-     * A later batch must not move the execution deadline later.
+     * Present only when collection is activated, or when the server opens the next retailer.
+     * A later batch of the same retailer must not move the execution deadline later.
      */
     executionDeadlineAt?: string | null;
+    /**
+     * Server-only. Opens the bounded waiting window for the next retailer.
+     * It cannot move the deadline past the snapshot retailer cap, and a client batch must not set it.
+     */
+    refreshExecutionDeadline?: boolean;
     progress: MonitorProgress;
     sourceCoverage: MonitorSourceCoverage[];
   }): Promise<MonitorJob | null>;

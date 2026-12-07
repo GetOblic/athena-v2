@@ -5,7 +5,11 @@
  * This adapter is not executed by the Gate 3B tests.
  */
 
-import { BROWSER_COMPANION_ACTOR, boundedBrowserCompanionDeadline } from "@/services/monitor/monitorAcquisition";
+import {
+  BROWSER_COMPANION_ACTOR,
+  boundedBrowserCompanionDeadline,
+  browserCompanionNextRetailerDeadline,
+} from "@/services/monitor/monitorAcquisition";
 import type {
   CompanionCategorySuggestion,
   CompanionCredentialRecord,
@@ -850,11 +854,21 @@ export async function createSupabaseMonitorStore(client?: SupabaseLike): Promise
       if (job.progress.acquisitionMode !== "BROWSER_COMPANION") return null;
       if (job.status !== "processing" && job.status !== "queued") return null;
       const stamp = new Date().toISOString();
+      const retailerCount = Math.max(1, job.configurationSnapshot.sources.length);
       const activating = job.progress.companionPhase !== "collecting";
+      const refreshedDeadline =
+        input.refreshExecutionDeadline && input.executionDeadlineAt
+          ? browserCompanionNextRetailerDeadline(
+              job.createdAt,
+              job.executionDeadlineAt,
+              input.executionDeadlineAt,
+              retailerCount,
+            )
+          : null;
       const executionDeadlineAt =
         activating && input.executionDeadlineAt
-          ? boundedBrowserCompanionDeadline(job.createdAt, input.executionDeadlineAt)
-          : job.executionDeadlineAt;
+          ? boundedBrowserCompanionDeadline(job.createdAt, input.executionDeadlineAt, retailerCount)
+          : (refreshedDeadline ?? job.executionDeadlineAt);
       const claimExpiresAt =
         executionDeadlineAt && input.claimExpiresAt > executionDeadlineAt
           ? executionDeadlineAt
@@ -867,11 +881,13 @@ export async function createSupabaseMonitorStore(client?: SupabaseLike): Promise
           claim_expires_at: claimExpiresAt,
           heartbeat_at: stamp,
           started_at: job.startedAt ?? stamp,
-          ...(activating && input.executionDeadlineAt && executionDeadlineAt
-            ? {
-                execution_deadline_at: executionDeadlineAt,
-                batch_deadline_at: executionDeadlineAt,
-              }
+          ...((activating && input.executionDeadlineAt) || input.refreshExecutionDeadline
+            ? executionDeadlineAt
+              ? {
+                  execution_deadline_at: executionDeadlineAt,
+                  batch_deadline_at: executionDeadlineAt,
+                }
+              : {}
             : {}),
           progress: input.progress,
           source_coverage: input.sourceCoverage,
@@ -1047,6 +1063,11 @@ function factFromResultRow(row: Record<string, unknown>): MonitorObservationFact
         : null,
     publicObservationId: String(row.publicObservationId ?? row.public_observation_id ?? ""),
     category: typeof row.category === "string" ? row.category : null,
+    categoryIds: Array.isArray(row.categoryIds)
+      ? row.categoryIds.filter((item): item is string => typeof item === "string")
+      : Array.isArray(row.category_ids)
+        ? row.category_ids.filter((item): item is string => typeof item === "string")
+        : [],
     priceAmount: typeof row.priceAmount === "string"
       ? row.priceAmount
       : typeof row.price_amount === "string"

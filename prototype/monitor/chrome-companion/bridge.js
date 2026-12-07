@@ -26,10 +26,44 @@
     return pageOrigin;
   }
 
+  // prototype/monitor/chrome-companion/src/extensionContext.ts
+  function extensionContextMessage(error) {
+    if (error instanceof Error) return error.message;
+    if (typeof error === "string") return error;
+    return "";
+  }
+  function isExtensionContextInvalidated(error) {
+    return /extension context invalidated/i.test(extensionContextMessage(error));
+  }
+
   // prototype/monitor/chrome-companion/src/bridge.ts
   var SOURCE = "athena-monitor-companion";
   function chromeApi() {
     return globalThis.chrome;
+  }
+  function postStatus(pageOrigin, connected, reason) {
+    window.postMessage({ source: SOURCE, type: "status", connected, reason }, pageOrigin);
+  }
+  async function sendRuntime(message) {
+    try {
+      const runtime = chromeApi()?.runtime ?? null;
+      if (!runtime || typeof runtime.sendMessage !== "function") return "unavailable";
+      const response = await runtime.sendMessage(message);
+      return response ?? { connected: false };
+    } catch (error) {
+      return isExtensionContextInvalidated(error) ? "invalidated" : "unavailable";
+    }
+  }
+  function publish(pageOrigin, reply) {
+    if (reply === "invalidated") {
+      postStatus(pageOrigin, false, "context-invalidated");
+      return;
+    }
+    if (reply === "unavailable") {
+      postStatus(pageOrigin, false, null);
+      return;
+    }
+    postStatus(pageOrigin, reply.connected === true, null);
   }
   window.addEventListener("message", (event) => {
     const pageOrigin = bridgePairingTarget(window.location.href, event.origin, event.source === window);
@@ -37,23 +71,35 @@
     const data = event.data;
     if (!data || data.source !== SOURCE) return;
     if (data.type === "pair" && typeof data.token === "string") {
-      void chromeApi().runtime.sendMessage({
+      void sendRuntime({
         type: "pair",
         token: data.token,
         athenaOrigin: pageOrigin,
         language: data.language
-      }).then((response) => {
-        window.postMessage({ source: SOURCE, type: "paired", connected: response?.connected === true }, pageOrigin);
+      }).then((reply) => {
+        if (reply === "invalidated") {
+          postStatus(pageOrigin, false, "context-invalidated");
+          return;
+        }
+        if (reply === "unavailable") {
+          postStatus(pageOrigin, false, null);
+          return;
+        }
+        window.postMessage({ source: SOURCE, type: "paired", connected: reply.connected === true, reason: null }, pageOrigin);
       });
     }
     if (data.type === "revoke") {
-      void chromeApi().runtime.sendMessage({ type: "revoke-local" }).then(() => {
-        window.postMessage({ source: SOURCE, type: "status", connected: false }, pageOrigin);
+      void sendRuntime({ type: "revoke-local" }).then((reply) => {
+        if (reply === "invalidated") {
+          postStatus(pageOrigin, false, "context-invalidated");
+          return;
+        }
+        postStatus(pageOrigin, false, null);
       });
     }
     if (data.type === "status") {
-      void chromeApi().runtime.sendMessage({ type: "connection-status", language: data.language }).then((response) => {
-        window.postMessage({ source: SOURCE, type: "status", connected: response?.connected === true }, pageOrigin);
+      void sendRuntime({ type: "connection-status", language: data.language }).then((reply) => {
+        publish(pageOrigin, reply);
       });
     }
   });

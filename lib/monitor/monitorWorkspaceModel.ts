@@ -13,6 +13,7 @@ import {
 } from "@/services/monitor/monitorResultPage";
 import { getMonitorSource } from "@/services/monitor/monitorSources";
 import { resolveHistoricalCategoryLabel } from "@/lib/monitor/monitorDashboard";
+import { selectLatestIntelligence } from "@/lib/monitor/monitorNavigation";
 import {
   isTerminalMonitorStatus,
   type MonitorJob,
@@ -109,6 +110,8 @@ export type MonitorProgressView = {
     familiesExtracted: number;
     familiesReused: number;
     familiesFailed: number;
+    errorCode?: string | null;
+    discoveredAt?: string | null;
   }>;
 };
 
@@ -210,7 +213,10 @@ export function presentMonitorProgress(
     catalogComplete: catalogIsComplete({ status, sourceCoverage: job.sourceCoverage }),
     elapsedSeconds,
     currentSourceId: job.progress.currentSourceId ?? null,
-    currentRetailer: job.progress.currentSourceId ? retailerName(job.progress.currentSourceId) : null,
+    currentRetailer:
+      isTerminalMonitorStatus(status) || !job.progress.currentSourceId
+        ? null
+        : retailerName(job.progress.currentSourceId),
     phase: job.progress.phase ?? null,
     categories: selections.flatMap((selection) => selection.categories),
     wholeCatalog: selections.some((selection) => selection.wholeCatalog),
@@ -233,6 +239,8 @@ export function presentMonitorProgress(
       familiesExtracted: source.familiesExtracted ?? 0,
       familiesReused: source.familiesReused ?? 0,
       familiesFailed: source.familiesFailed ?? 0,
+      errorCode: source.errorCode,
+      discoveredAt: source.discoveredAt ?? null,
     })),
   };
 }
@@ -397,6 +405,86 @@ export function selectResultsExecution(input: {
   if (input.intent === "historical") return input.historicalJobId ?? null;
   if (input.intent === "latest") return input.lastSuccessfulJobId ?? input.selectedJobId ?? null;
   return input.selectedJobId ?? input.lastSuccessfulJobId ?? null;
+}
+
+export type ResultsSelectionState = "unselected" | "unanalyzed" | "ready";
+
+export type ResultsSelectionTarget = {
+  monitorId: string | null;
+  jobId: string | null;
+  state: ResultsSelectionState;
+};
+
+/**
+ * Chooses the execution shown in Results.
+ * An existing monitor selection is kept. With no selection, the most recent successful execution is used.
+ * A monitor with no completed execution stays unanalyzed, which is distinct from an empty result set.
+ */
+export function defaultResultsTarget(input: {
+  selectedMonitorId: string | null;
+  selectedJobId: string | null;
+  monitors: readonly {
+    id: string;
+    lastSuccessfulJobId: string | null;
+    lastSuccessfulAt?: string | null;
+  }[];
+  jobs: readonly { id: string; monitorId: string; createdAt: string; status: string }[];
+}): ResultsSelectionTarget {
+  if (input.selectedJobId) {
+    const job = input.jobs.find((item) => item.id === input.selectedJobId);
+    return {
+      monitorId: job?.monitorId ?? input.selectedMonitorId,
+      jobId: input.selectedJobId,
+      state: "ready",
+    };
+  }
+  if (input.selectedMonitorId) {
+    const monitor = input.monitors.find((item) => item.id === input.selectedMonitorId) ?? null;
+    const owned = input.jobs.filter((job) => job.monitorId === input.selectedMonitorId);
+    const selection = selectLatestIntelligence({
+      lastSuccessfulJobId: monitor?.lastSuccessfulJobId ?? null,
+      jobs: owned.map((job) => ({
+        id: job.id,
+        status: job.status,
+        createdAt: job.createdAt,
+        familiesAnalyzed: "familiesAnalyzed" in job && typeof job.familiesAnalyzed === "number" ? job.familiesAnalyzed : job.status === "partial" ? 1 : 0,
+      })),
+    });
+    if (selection.jobId) return { monitorId: input.selectedMonitorId, jobId: selection.jobId, state: "ready" };
+    const latestTerminal = owned
+      .filter(
+        (job) =>
+          job.monitorId === input.selectedMonitorId &&
+          job.status !== "queued" &&
+          job.status !== "processing",
+      )
+      .sort((left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt))[0];
+    if (latestTerminal) {
+      return { monitorId: input.selectedMonitorId, jobId: latestTerminal.id, state: "ready" };
+    }
+    return { monitorId: input.selectedMonitorId, jobId: null, state: "unanalyzed" };
+  }
+  let best: { monitorId: string; jobId: string; at: string } | null = null;
+  for (const monitor of input.monitors) {
+    if (!monitor.lastSuccessfulJobId) continue;
+    const job = input.jobs.find((item) => item.id === monitor.lastSuccessfulJobId);
+    const at = job?.createdAt || monitor.lastSuccessfulAt || "";
+    if (!best || at > best.at) {
+      best = { monitorId: monitor.id, jobId: monitor.lastSuccessfulJobId, at };
+    }
+  }
+  if (!best) return { monitorId: null, jobId: null, state: "unselected" };
+  return { monitorId: best.monitorId, jobId: best.jobId, state: "ready" };
+}
+
+export function monitorAcquisitionKind(sourceIds: readonly string[]): "automatic" | "companion" | null {
+  const modes = new Set<string>();
+  for (const sourceId of sourceIds) {
+    const mode = getMonitorSource(sourceId)?.acquisitionMode;
+    if (mode) modes.add(mode);
+  }
+  if (modes.size !== 1) return null;
+  return modes.has("BROWSER_COMPANION") ? "companion" : "automatic";
 }
 
 export type DisplayedMinimum =

@@ -50,6 +50,7 @@ psql_q -f "$ROOT/supabase/migrations/20261124000001_create_athena_monitors.sql"
 psql_q -f "$ROOT/supabase/migrations/20261126000001_reconcile_athena_monitor_source_categories.sql"
 psql_q -f "$ROOT/supabase/migrations/20261201180000_browser_companion.sql"
 psql_q -f "$ROOT/supabase/migrations/20261202150000_recover_browser_companion_jobs.sql"
+psql_q -f "$ROOT/supabase/migrations/20261207033000_preserve_companion_retailer_coverage.sql"
 psql_q -f "$ROOT/tests/monitor/integration/reconcile_categories.sql"
 
 echo "Running deterministic concurrent publication sessions."

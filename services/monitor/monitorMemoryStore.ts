@@ -26,7 +26,9 @@ import {
 import {
   BROWSER_COMPANION_ACTOR,
   boundedBrowserCompanionDeadline,
+  browserCompanionNextRetailerDeadline,
   isBrowserCompanionJob,
+  recoverBrowserCompanionCoverage,
   serverWorkerMayClaim,
 } from "@/services/monitor/monitorAcquisition";
 import type {
@@ -337,21 +339,18 @@ export function createMemoryMonitorStore(deps?: {
         }
         if (!job.executionDeadlineAt || Date.parse(job.executionDeadlineAt) > now().getTime()) continue;
         if (isBrowserCompanionJob(job)) {
-          const awaiting = job.progress.companionPhase !== "collecting";
+          const awaiting =
+            job.progress.companionPhase === "awaiting" && (job.progress.familiesPersisted ?? 0) === 0;
+          const recoveredCoverage = recoverBrowserCompanionCoverage(job.sourceCoverage);
           job.status = "partial";
+          job.sourceCoverage = recoveredCoverage.sourceCoverage;
           job.progress = {
             ...job.progress,
             coverageClass: "partial_sample",
             companionPhase: null,
             updatedAt: stamp,
+            retailerOutcomes: recoveredCoverage.retailerOutcomes,
           };
-          job.sourceCoverage = job.sourceCoverage.map((source) => ({
-            ...source,
-            status: "partial",
-            discoveryStatus: "partial",
-            discoveryCoverageId: null,
-            errorCode: "COLLECTION_INTERRUPTED",
-          }));
           stampTerminal(
             job,
             stamp,
@@ -970,9 +969,19 @@ export function createMemoryMonitorStore(deps?: {
       if (!job || job.progress.acquisitionMode !== "BROWSER_COMPANION") return null;
       if (job.status !== "processing" && job.status !== "queued") return null;
       const stamp = instant();
+      const retailerCount = Math.max(1, job.configurationSnapshot.sources.length);
       const activating = job.progress.companionPhase !== "collecting";
       if (activating && input.executionDeadlineAt) {
-        const deadline = boundedBrowserCompanionDeadline(job.createdAt, input.executionDeadlineAt);
+        const deadline = boundedBrowserCompanionDeadline(job.createdAt, input.executionDeadlineAt, retailerCount);
+        job.executionDeadlineAt = deadline;
+        job.batchDeadlineAt = deadline;
+      } else if (input.refreshExecutionDeadline && input.executionDeadlineAt) {
+        const deadline = browserCompanionNextRetailerDeadline(
+          job.createdAt,
+          job.executionDeadlineAt,
+          input.executionDeadlineAt,
+          retailerCount,
+        );
         job.executionDeadlineAt = deadline;
         job.batchDeadlineAt = deadline;
       }

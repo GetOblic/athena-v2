@@ -69,6 +69,8 @@ export type CompanionLiveProgress = {
   phase: "idle" | "collecting" | "finalizing" | "settled";
   collected: number;
   serverStatus: string | null;
+  nextUrl?: string | null;
+  nextRetailer?: string | null;
 };
 
 export type CompanionStore = {

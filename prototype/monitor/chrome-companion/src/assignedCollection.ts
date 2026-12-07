@@ -14,6 +14,12 @@ import {
   type AssignedStop,
 } from "./collectionPlan";
 import type { FamilyObservation } from "./model";
+import {
+  ACQUISITION_TIMEOUTS_MS,
+  isAcquisitionRequestError,
+  raceTimeout,
+  timeoutWithinDeadline,
+} from "./requestBounds";
 
 export type PageRead = { status: number; html: string; url: string };
 export type ProductRead = { observation: FamilyObservation } | { error: string } | { blocked: string };
@@ -25,25 +31,46 @@ export type AssignedCollectionResult = {
   errors: Array<{ url: string; message: string }>;
   categories: Array<{
     categoryUrl: string;
+    categoryId: string | null;
     pagesRead: number;
     naturalEnd: boolean;
     safetyBoundHit: boolean;
     accessDenied: boolean;
+    declaredListingCount: number | null;
+    enumeratedProductLinks: number;
+    uniqueFamilies: number;
+    naturalEndEvidence: string | null;
+    paginationTermination: string | null;
+    extractionFailures: number;
+    requestTimeouts: number;
+    collectorStopReason: string | null;
   }>;
 };
 
 export async function runAssignedCollection(input: {
   categoryUrls: readonly string[];
   retailerId: string;
-  fetchPage: (url: string) => Promise<PageRead>;
+  fetchPage: (url: string, control?: { timeoutMs: number; signal: AbortSignal }) => Promise<PageRead>;
   readProduct: (html: string, url: string) => ProductRead;
   submitBatch: (families: readonly FamilyObservation[], categoryUrl: string) => Promise<void>;
   shouldStop: () => Promise<"continue" | "cancel">;
   now?: () => number;
   bounds?: typeof COMPANION_COLLECTION_BOUNDS;
+  /** Absolute collection end. Request timeouts cannot extend it. */
+  deadlineAt?: number;
+  timeouts?: { listingMs: number; productMs: number; sessionMs: number; batchMs: number };
+  onDiagnostic?: (event: { kind: string; url?: string; message?: string }) => void;
 }): Promise<AssignedCollectionResult> {
   const bounds = input.bounds ?? COMPANION_COLLECTION_BOUNDS;
-  const started = (input.now ?? Date.now)();
+  const now = input.now ?? Date.now;
+  const started = now();
+  const deadlineAt = input.deadlineAt ?? started + bounds.maxDurationMs;
+  const timeouts = input.timeouts ?? {
+    listingMs: ACQUISITION_TIMEOUTS_MS.listing,
+    productMs: ACQUISITION_TIMEOUTS_MS.product,
+    sessionMs: ACQUISITION_TIMEOUTS_MS.session,
+    batchMs: ACQUISITION_TIMEOUTS_MS.batch,
+  };
   const categories = input.categoryUrls.slice(0, bounds.maxCategories);
   const families: FamilyObservation[] = [];
   const seenFamilies = new Set<string>();
@@ -54,23 +81,59 @@ export async function runAssignedCollection(input: {
   let unresolvedContinuation = false;
   let accessDenied = false;
   let cancelled = false;
+  let unreliableRead = false;
+  let extractionFailed = false;
   let pending: Array<{ family: FamilyObservation; categoryUrl: string }> = [];
   let pendingCategory = "";
+
+  const note = (kind: string, url?: string, message?: string) => {
+    input.onDiagnostic?.({ kind, url, message });
+  };
 
   const flush = async () => {
     if (pending.length === 0) return;
     const batch = pending;
     pending = [];
-    await input.submitBatch(
-      batch.map((item) => item.family),
-      batch[0]?.categoryUrl ?? pendingCategory,
+    const timeoutMs = timeoutWithinDeadline(timeouts.batchMs, deadlineAt, now());
+    await raceTimeout(
+      input.submitBatch(
+        batch.map((item) => item.family),
+        batch[0]?.categoryUrl ?? pendingCategory,
+      ),
+      timeoutMs,
     );
   };
 
   const bounded = () =>
     families.length >= bounds.maxFamilies ||
     requests >= bounds.maxRequests ||
-    (input.now ?? Date.now)() - started >= bounds.maxDurationMs;
+    now() >= deadlineAt ||
+    now() - started >= bounds.maxDurationMs;
+
+  const readPage = async (url: string, kind: "listing" | "product") => {
+    const requested = kind === "product" ? timeouts.productMs : timeouts.listingMs;
+    const timeoutMs = timeoutWithinDeadline(requested, deadlineAt, now());
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      return await raceTimeout(input.fetchPage(url, { timeoutMs, signal: controller.signal }), timeoutMs);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  const stopRequested = async () => {
+    const timeoutMs = timeoutWithinDeadline(timeouts.sessionMs, deadlineAt, now());
+    try {
+      return await raceTimeout(input.shouldStop(), timeoutMs);
+    } catch (error) {
+      if (isAcquisitionRequestError(error)) {
+        note("session-timeout");
+        return "continue" as const;
+      }
+      throw error;
+    }
+  };
 
   for (const categoryUrl of categories) {
     if (accessDenied || cancelled || safetyBoundHit) break;
@@ -81,30 +144,56 @@ export async function runAssignedCollection(input: {
     let naturalEnd = false;
     let categoryBound = false;
     let categoryDenied = false;
+    let declaredListingCount: number | null = null;
+    let enumeratedProductLinks = 0;
+    const enumeratedSeen = new Set<string>();
+    let naturalEndEvidence: string | null = null;
+    let paginationTermination: string | null = null;
+    let extractionFailures = 0;
+    let requestTimeouts = 0;
+    let collectorStopReason: string | null = null;
+    let categoryFamilies = 0;
     while (pageUrl && !accessDenied && !cancelled && !safetyBoundHit) {
       if (seenPages.has(pageUrl) || pagesRead >= bounds.maxListingPagesPerCategory) {
         categoryBound = true;
         safetyBoundHit = true;
         unresolvedContinuation = true;
+        collectorStopReason = "safety_bound";
         break;
       }
       if (bounded()) {
         categoryBound = true;
         safetyBoundHit = true;
+        collectorStopReason = "safety_bound";
         break;
       }
-      if ((await input.shouldStop()) === "cancel") {
+      if ((await stopRequested()) === "cancel") {
         cancelled = true;
+        collectorStopReason = "cancelled";
         break;
       }
       seenPages.add(pageUrl);
       requests += 1;
       pagesRead += 1;
-      const page = await input.fetchPage(pageUrl);
+      note("listing", pageUrl);
+      let page: PageRead;
+      try {
+        page = await readPage(pageUrl, "listing");
+      } catch (error) {
+        if (!isAcquisitionRequestError(error)) throw error;
+        unreliableRead = true;
+        unresolvedContinuation = true;
+        requestTimeouts += 1;
+        collectorStopReason = error.kind === "timeout" ? "request_timeout" : "request_network";
+        errors.push({ url: pageUrl, message: error.message });
+        note(error.kind === "timeout" ? "request-timeout" : "request-network", pageUrl, error.message);
+        break;
+      }
       const blocked = accessBlockReason(page.status, page.html);
       if (blocked) {
         accessDenied = true;
         categoryDenied = true;
+        collectorStopReason = "access_denied";
         errors.push({ url: page.url, message: blocked });
         break;
       }
@@ -115,28 +204,45 @@ export async function runAssignedCollection(input: {
           return false;
         }
       });
+      for (const link of links) enumeratedSeen.add(link);
+      enumeratedProductLinks = enumeratedSeen.size;
       if (links.length >= MONITOR_LIMITS.maxProductUrls) {
         categoryBound = true;
         safetyBoundHit = true;
         unresolvedContinuation = true;
+        collectorStopReason = "safety_bound";
         break;
       }
       for (const productUrl of links) {
         if (bounded()) {
           categoryBound = true;
           safetyBoundHit = true;
+          collectorStopReason = "safety_bound";
           break;
         }
-        if ((await input.shouldStop()) === "cancel") {
+        if ((await stopRequested()) === "cancel") {
           cancelled = true;
+          collectorStopReason = "cancelled";
           break;
         }
         requests += 1;
-        const product = await input.fetchPage(productUrl);
+        let product: PageRead;
+        try {
+          product = await readPage(productUrl, "product");
+        } catch (error) {
+          if (!isAcquisitionRequestError(error)) throw error;
+          unreliableRead = true;
+          requestTimeouts += 1;
+          collectorStopReason ??= error.kind === "timeout" ? "request_timeout" : "request_network";
+          errors.push({ url: productUrl, message: error.message });
+          note(error.kind === "timeout" ? "request-timeout" : "request-network", productUrl, error.message);
+          continue;
+        }
         const productBlock = accessBlockReason(product.status, product.html);
         if (productBlock) {
           accessDenied = true;
           categoryDenied = true;
+          collectorStopReason = "access_denied";
           errors.push({ url: product.url, message: productBlock });
           break;
         }
@@ -144,39 +250,68 @@ export async function runAssignedCollection(input: {
         if ("blocked" in read) {
           accessDenied = true;
           categoryDenied = true;
+          collectorStopReason = "access_denied";
           errors.push({ url: product.url, message: read.blocked });
           break;
         }
         if ("error" in read) {
+          extractionFailed = true;
+          extractionFailures += 1;
+          collectorStopReason = "extraction_failure";
           errors.push({ url: product.url, message: read.error });
+          note("extraction-failure", product.url, read.error);
           continue;
         }
+        note("product", product.url);
         const key = read.observation.familyId ?? read.observation.canonicalProductUrl;
         if (!key || seenFamilies.has(key) || read.observation.retailer !== input.retailerId) continue;
         seenFamilies.add(key);
         families.push(read.observation);
+        categoryFamilies += 1;
         pending.push({ family: read.observation, categoryUrl });
         if (pending.length >= 10) await flush();
       }
       if (accessDenied || cancelled || safetyBoundHit) break;
       const continuation = listingContinuation(page.html, page.url);
-      if (continuation.kind === "next") {
+      declaredListingCount = continuation.declaredCount;
+      naturalEndEvidence = continuation.evidence;
+      paginationTermination = continuation.evidence;
+      if (continuation.kind === "next" && continuation.url) {
         pageUrl = continuation.url;
         continue;
       }
       if (continuation.kind === "unresolved") {
         unresolvedContinuation = true;
+        collectorStopReason ??= continuation.evidence === "declared_mismatch" || continuation.evidence === "declared_conflict"
+          ? continuation.evidence
+          : "unresolved";
         break;
       }
       naturalEnd = true;
+      collectorStopReason ??= "natural_end";
       pageUrl = null;
+    }
+    let categoryId: string | null = null;
+    try {
+      categoryId = decodeURIComponent(new URL(categoryUrl).pathname).replace(/^\/+/, "").toLowerCase().slice(0, 200);
+    } catch {
+      categoryId = null;
     }
     reports.push({
       categoryUrl,
+      categoryId,
       pagesRead,
       naturalEnd,
       safetyBoundHit: categoryBound,
       accessDenied: categoryDenied,
+      declaredListingCount,
+      enumeratedProductLinks,
+      uniqueFamilies: categoryFamilies,
+      naturalEndEvidence,
+      paginationTermination,
+      extractionFailures,
+      requestTimeouts,
+      collectorStopReason,
     });
     await flush();
   }
@@ -189,6 +324,8 @@ export async function runAssignedCollection(input: {
     unresolvedContinuation,
     accessDenied,
     cancelled,
+    unreliableRead,
+    extractionFailed,
   });
   return {
     stop: classified.stop,

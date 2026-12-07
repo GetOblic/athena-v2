@@ -12,11 +12,21 @@
       <p id="connection"></p>
     </header>
     <section class="panel">
-      <p><span class="label" id="retailer-label"></span> <span id="retailer"></span></p>
-      <p><span class="label" id="analysis-label"></span> <span id="analysis"></span></p>
-      <p><span class="label" id="scope-label"></span> <span id="scope"></span></p>
+      <div id="assignment">
+        <p><span class="label" id="retailer-label"></span> <span id="retailer"></span></p>
+        <p><span class="label" id="analysis-label"></span> <span id="analysis"></span></p>
+        <p><span class="label" id="scope-label"></span> <span id="scope"></span></p>
+        <p id="position-row" hidden><span id="position"></span></p>
+        <p id="count"></p>
+        <p id="total"></p>
+      </div>
+      <div id="terminal" hidden>
+        <p><span class="label" id="terminal-monitor-label"></span> <span id="terminal-monitor"></span></p>
+        <p><span class="label" id="terminal-retailers-label"></span> <span id="terminal-retailers"></span></p>
+        <p><span class="label" id="terminal-outcome-label"></span> <span id="terminal-outcome"></span></p>
+        <p id="terminal-count"></p>
+      </div>
       <p id="action" class="action"></p>
-      <p id="count"></p>
       <div id="progress" class="progress" hidden><span></span></div>
     </section>
     <p id="error" class="error" hidden></p>

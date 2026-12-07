@@ -4,6 +4,7 @@
  */
 
 export const COMPANION_ACQUISITION_CONTRACT = "m36";
+export const COMPANION_SEQUENTIAL_CONTRACT = "m38j";
 
 export type CompanionView =
   | "unsupported"
@@ -16,7 +17,8 @@ export type CompanionView =
   | "finalizing"
   | "completed"
   | "partial"
-  | "failed";
+  | "failed"
+  | "next-retailer";
 
 export type CollectionProgress = {
   mode: "indeterminate" | "determinate";
@@ -26,7 +28,7 @@ export type CollectionProgress = {
 
 export function companionContractDecision(contract: unknown): "compatible" | "update-required" {
   if (contract == null || contract === "") return "compatible";
-  if (contract === COMPANION_ACQUISITION_CONTRACT) return "compatible";
+  if (contract === COMPANION_ACQUISITION_CONTRACT || contract === COMPANION_SEQUENTIAL_CONTRACT) return "compatible";
   return "update-required";
 }
 
@@ -54,18 +56,84 @@ export function companionView(input: {
   onSelectedCategory: boolean;
   phase: "idle" | "collecting" | "finalizing" | "settled";
   serverStatus: string | null;
+  /** False when the stored phase belongs to a different job or retailer. */
+  liveApplies?: boolean;
+  /** Server-confirmed terminal outcome. It is not inferred from a missing session. */
+  confirmedTerminal?: boolean;
 }): CompanionView {
+  if (input.confirmedTerminal && !input.hasAssignment) return confirmedOutcome(input.serverStatus);
   if (!input.supportedRetailer) return "unsupported";
   if (!input.connected) return "disconnected";
   if (input.updateRequired || companionContractDecision(input.contract) === "update-required") {
     return "update-required";
   }
-  if (input.phase === "collecting") return "collecting";
-  if (input.phase === "finalizing") return "finalizing";
-  if (input.phase === "settled" && !input.hasAssignment) return confirmedOutcome(input.serverStatus);
+  const phase = input.liveApplies === false ? "idle" : input.phase;
+  const serverStatus = input.liveApplies === false ? null : input.serverStatus;
+  if (phase === "collecting") return "collecting";
+  if (phase === "finalizing") return "finalizing";
+  if (input.hasAssignment && input.onSelectedCategory) return "ready";
+  if (phase === "settled" && serverStatus === "next_retailer") return "next-retailer";
+  if (phase === "settled" && !input.hasAssignment) return confirmedOutcome(serverStatus);
   if (!input.hasAssignment) return "idle";
-  if (!input.onSelectedCategory) return "awaiting-category";
-  return "ready";
+  return "awaiting-category";
+}
+
+/** A confirmed terminal execution replaces the active-assignment layout. An open assignment stays first. */
+export function showsTerminalSummary(input: { confirmedTerminal: boolean; hasAssignment: boolean }): boolean {
+  return input.confirmedTerminal && !input.hasAssignment;
+}
+
+/** One control per purpose. Collection does not keep a disabled Open Athena beside the real one. */
+export function companionChromeActions(view: CompanionView): { primary: boolean; openAthena: boolean } {
+  if (view === "collecting" || view === "finalizing" || view === "awaiting-category") {
+    return { primary: false, openAthena: true };
+  }
+  if (view === "ready" || view === "next-retailer") return { primary: true, openAthena: true };
+  return { primary: true, openAthena: false };
+}
+
+export function companionStatusCopy(
+  view: CompanionView,
+  copy: {
+    unsupported: string;
+    disconnected: string;
+    updateRequired: string;
+    idle: string;
+    awaiting: string;
+    ready: string;
+    collecting: string;
+    finalizing: string;
+    completed: string;
+    partial: string;
+    failed: string;
+    nextRetailer: string;
+    retailerComplete: string;
+    retailerLimited: string;
+    retailerFailed: string;
+  },
+  priorOutcome: "complete" | "limited" | "failed" | null,
+): string {
+  if (view === "next-retailer") {
+    if (priorOutcome === "complete") return copy.retailerComplete;
+    if (priorOutcome === "limited") return copy.retailerLimited;
+    if (priorOutcome === "failed") return copy.retailerFailed;
+    return copy.nextRetailer;
+  }
+  const statement: Record<CompanionView, string> = {
+    unsupported: copy.unsupported,
+    disconnected: copy.disconnected,
+    "update-required": copy.updateRequired,
+    idle: copy.idle,
+    "awaiting-category": copy.awaiting,
+    ready: copy.ready,
+    collecting: copy.collecting,
+    finalizing: copy.finalizing,
+    completed: copy.completed,
+    partial: copy.partial,
+    failed: copy.failed,
+    "next-retailer": copy.nextRetailer,
+  };
+  return statement[view];
 }
 
 export function scopeLabel(categoryUrls: readonly string[]): string {

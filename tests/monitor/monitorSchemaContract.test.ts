@@ -18,6 +18,7 @@ const RECONCILE_NAME = "20261126000001_reconcile_athena_monitor_source_categorie
 const COMPANION_NAME = "20261201180000_browser_companion.sql";
 const COMPANION_RECOVERY_NAME = "20261202150000_recover_browser_companion_jobs.sql";
 const COVERAGE_REQUEST_NAME = "20261206230000_create_athena_intelligence_coverage_requests.sql";
+const RETAILER_RECOVERY_NAME = "20261207033000_preserve_companion_retailer_coverage.sql";
 const MIGRATION = `supabase/migrations/${MIGRATION_NAME}`;
 const ORIGINAL_MIGRATION_SHA256 = "6a4865a833a5f62f95ba1bb5d5feafc9fb0105dd29ff705341f152c99b8d6529";
 
@@ -41,11 +42,34 @@ describe("Monitor schema source contract — not a PostgreSQL runtime test", () 
       COMPANION_NAME,
       COMPANION_RECOVERY_NAME,
       COVERAGE_REQUEST_NAME,
+      RETAILER_RECOVERY_NAME,
     ]);
     assert.equal(
       createHash("sha256").update(readFileSync(join(ROOT, MIGRATION))).digest("hex"),
       ORIGINAL_MIGRATION_SHA256,
     );
+  });
+
+  it("keeps finished retailer coverage in the corrective recovery function", () => {
+    const sql = read(`supabase/migrations/${RETAILER_RECOVERY_NAME}`);
+    assert.match(sql, /create or replace function public\.recover_athena_monitor_jobs\(\)/);
+    assert.match(sql, /returns integer/);
+    assert.match(sql, /security definer/);
+    assert.match(sql, /set search_path = public/);
+    assert.match(sql, /for update of candidate skip locked/);
+    assert.match(sql, /'completed', 'partial', 'failed', 'blocked', 'cancelled'/);
+    assert.match(sql, /retailerOutcomes/);
+    assert.match(sql, /COLLECTION_INTERRUPTED/);
+    assert.doesNotMatch(sql, /last_successful_job_id\s*=/);
+    assert.doesNotMatch(sql, /update\s+public\.athena_monitors/i);
+    assert.doesNotMatch(sql, /\bcreate\s+table\b/i);
+    assert.doesNotMatch(sql, /\balter\s+table\b/i);
+    assert.doesNotMatch(sql, /\bdrop\s+/i);
+    assert.match(sql, /revoke all on function public\.recover_athena_monitor_jobs\(\) from public/);
+    assert.match(sql, /revoke all on function public\.recover_athena_monitor_jobs\(\) from anon/);
+    assert.match(sql, /revoke all on function public\.recover_athena_monitor_jobs\(\) from authenticated/);
+    assert.match(sql, /grant execute on function public\.recover_athena_monitor_jobs\(\) to service_role/);
+    assert.doesNotMatch(sql, /create or replace function public\.(?!recover_athena_monitor_jobs)/);
   });
 
   it("keeps the private tables and adds shared website intelligence without client policies", () => {

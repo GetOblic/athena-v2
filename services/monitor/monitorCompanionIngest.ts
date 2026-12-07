@@ -8,8 +8,11 @@ import { randomUUID } from "node:crypto";
 
 import {
   BROWSER_COMPANION_ACTOR,
+  browserCompanionAbsoluteCap,
   browserCompanionCollectionDeadline,
   browserCompanionLease,
+  browserCompanionNextRetailerDeadline,
+  browserCompanionWaitingDeadline,
   buildBrowserCompanionCoverage,
   isBrowserCompanionJob,
   SFRA_COMPANION_PARSER_VERSION,
@@ -19,7 +22,11 @@ import type { CompanionCategorySuggestion } from "@/services/monitor/monitorComp
 import { resolveCompanionCredential } from "@/services/monitor/monitorCompanionAuth";
 import type { MonitorPlanResolver } from "@/services/monitor/monitorAuthorization";
 import { matchMonitorCriterion } from "@/services/monitor/monitorCriterion";
-import { completedSourceIsAccounted } from "@/services/monitor/monitorExecution";
+import {
+  alignCoverageToSnapshot,
+  completedSourceIsAccounted,
+  deriveMonitorTerminalStatus,
+} from "@/services/monitor/monitorExecution";
 import { MonitorOperationError } from "@/services/monitor/monitorErrors";
 import { normalizeMonitorObservationDraft } from "@/services/monitor/monitorObservation";
 import { getMonitorSource, isMonitorCategoryUrl } from "@/services/monitor/monitorSources";
@@ -27,9 +34,9 @@ import type { MonitorStore } from "@/services/monitor/monitorStore";
 import { categoryKeyFromUrl } from "@/services/monitor/monitorWebsiteIdentity";
 import {
   MONITOR_ADAPTER_VERSION,
-  type MonitorConfiguration,
   type MonitorExecutionCursor,
   type MonitorJob,
+  isTerminalMonitorStatus,
   type MonitorObservation,
   type MonitorProgress,
   type MonitorSelection,
@@ -45,6 +52,26 @@ const BATCH_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{7,79}$/;
 const SFRA_PRODUCT = /-\d{12,}\.html$/i;
 
 export const COMPANION_ACQUISITION_CONTRACT = "m36";
+/** Required before a companion may advance a monitor that names more than one retailer. */
+export const COMPANION_SEQUENTIAL_CONTRACT = "m38j";
+
+const OPEN_RETAILER = new Set(["pending", "discovering", "extracting"]);
+
+export type CompanionContinuationKind =
+  | "next_retailer"
+  | "execution_complete"
+  | "execution_limited"
+  | "execution_stopped";
+
+export type CompanionContinuation = {
+  kind: CompanionContinuationKind;
+  sourceId: string | null;
+  retailer: string | null;
+  categoryUrls: string[];
+  completedRetailers: number;
+  requiredRetailers: number;
+  priorOutcome: "complete" | "limited" | "failed" | null;
+};
 
 export type CompanionObservationInput = {
   sourceId?: unknown;
@@ -76,6 +103,8 @@ export type CompanionCategoryReport = {
 export type CompanionFinishReport = {
   outcome?: unknown;
   categories?: unknown;
+  contract?: unknown;
+  sourceId?: unknown;
 };
 
 function canonicalComparable(rawUrl: string): string {
@@ -125,6 +154,72 @@ function activatingCollection(job: MonitorJob): boolean {
   return job.progress.companionPhase !== "collecting";
 }
 
+function retailerLabel(sourceId: string): string {
+  return getMonitorSource(sourceId)?.displayName ?? sourceId;
+}
+
+function categoryUrlsFor(selection: MonitorSelection): string[] {
+  return selection.mode === "categories" ? [...selection.categoryUrls] : [];
+}
+
+function alignedCoverage(job: MonitorJob): MonitorSourceCoverage[] {
+  return alignCoverageToSnapshot(
+    job.configurationSnapshot,
+    job.sourceCoverage.length > 0 ? job.sourceCoverage : buildBrowserCompanionCoverage(job.configurationSnapshot),
+  );
+}
+
+function openRetailer(coverage: readonly MonitorSourceCoverage[]): MonitorSourceCoverage | null {
+  return coverage.find((source) => OPEN_RETAILER.has(source.status)) ?? null;
+}
+
+function completedRetailerCount(coverage: readonly MonitorSourceCoverage[]): number {
+  return coverage.filter((source) => source.status === "completed" && completedSourceIsAccounted(source)).length;
+}
+
+function priorRetailerOutcome(coverage: readonly MonitorSourceCoverage[]): "complete" | "limited" | "failed" | null {
+  let outcome: "complete" | "limited" | "failed" | null = null;
+  for (const source of coverage) {
+    if (OPEN_RETAILER.has(source.status)) continue;
+    if (source.status === "completed") outcome = "complete";
+    else if (source.status === "partial") outcome = "limited";
+    else if (source.status === "failed" || source.status === "blocked" || source.status === "cancelled") outcome = "failed";
+  }
+  return outcome;
+}
+
+function reportMatches(categoryUrl: string, reports: readonly CompanionCategoryReport[]): CompanionCategoryReport | null {
+  return (
+    reports.find((item) => {
+      if (typeof item.categoryUrl !== "string") return false;
+      try {
+        return canonicalComparable(item.categoryUrl) === canonicalComparable(categoryUrl);
+      } catch {
+        return false;
+      }
+    }) ?? null
+  );
+}
+
+function categoryReportIsComplete(report: CompanionCategoryReport | null): boolean {
+  if (!report) return false;
+  const pages = report.pagesRead;
+  return (
+    report.naturalEnd === true &&
+    report.safetyBoundHit !== true &&
+    report.accessDenied !== true &&
+    typeof pages === "number" &&
+    Number.isInteger(pages) &&
+    pages >= 1
+  );
+}
+
+function retailerReportsAreComplete(selection: MonitorSelection, reports: readonly CompanionCategoryReport[]): boolean {
+  const selected = categoryUrlsFor(selection);
+  if (selected.length === 0) return false;
+  return selected.every((url) => categoryReportIsComplete(reportMatches(url, reports)));
+}
+
 async function ownedBrowserJob(
   store: MonitorStore,
   organizationId: string,
@@ -169,9 +264,18 @@ export async function readCompanionAssignment(input: {
   categoryUrls: string[];
   cancellationRequested: boolean;
   status: MonitorJob["status"];
-  contract: typeof COMPANION_ACQUISITION_CONTRACT;
+  contract: typeof COMPANION_ACQUISITION_CONTRACT | typeof COMPANION_SEQUENTIAL_CONTRACT;
+  completedRetailers: number;
+  requiredRetailers: number;
+  retailerPosition: number;
+  monitorName: string;
+  acceptedTotal: number;
+  retailerAccepted: number;
+  priorOutcome: "complete" | "limited" | "failed" | null;
+  absoluteCapAt: string;
 }> {
   const credential = await resolveCompanionCredential(input);
+  await input.store.recoverExpired();
   const jobs = await input.store.listJobs({
     organizationId: credential.organizationId,
     monitorId: null,
@@ -181,19 +285,72 @@ export async function readCompanionAssignment(input: {
     (item) => isBrowserCompanionJob(item) && (item.status === "processing" || item.status === "queued"),
   );
   if (!job) throw new MonitorOperationError("NOT_FOUND", "No companion collection is waiting.");
-  const source = job.configurationSnapshot.sources[0];
+  const coverage = alignedCoverage(job);
+  const current = openRetailer(coverage);
+  if (!current) {
+    await settleFinishedCompanion({ ...input, organizationId: credential.organizationId, job });
+    throw new MonitorOperationError("NOT_FOUND", "No companion collection is waiting.");
+  }
+  const source = job.configurationSnapshot.sources.find((item) => item.sourceId === current.sourceId);
   if (!source || source.selection.mode !== "categories") {
     throw new MonitorOperationError("INVALID_CONFIGURATION");
   }
+  const requiredRetailers = job.configurationSnapshot.sources.length;
   return {
     jobId: job.id,
     monitorId: job.monitorId,
     sourceId: source.sourceId,
-    retailer: getMonitorSource(source.sourceId)?.displayName ?? source.sourceId,
-    categoryUrls: [...source.selection.categoryUrls],
+    retailer: retailerLabel(source.sourceId),
+    categoryUrls: categoryUrlsFor(source.selection),
     cancellationRequested: job.cancellationRequestedAt != null,
     status: job.status,
-    contract: COMPANION_ACQUISITION_CONTRACT,
+    contract: requiredRetailers > 1 ? COMPANION_SEQUENTIAL_CONTRACT : COMPANION_ACQUISITION_CONTRACT,
+    completedRetailers: completedRetailerCount(coverage),
+    requiredRetailers,
+    retailerPosition: job.configurationSnapshot.sources.findIndex((item) => item.sourceId === source.sourceId) + 1,
+    monitorName: job.configurationSnapshot.name,
+    acceptedTotal: job.progress.familiesAnalyzed,
+    retailerAccepted: current.familiesAnalyzed,
+    priorOutcome: priorRetailerOutcome(coverage),
+    absoluteCapAt: new Date(browserCompanionAbsoluteCap(job.createdAt, requiredRetailers)).toISOString(),
+  };
+}
+
+export type CompanionTerminalOutcome = {
+  jobId: string;
+  monitorId: string;
+  monitorName: string;
+  status: MonitorTerminalStatus;
+  acceptedTotal: number;
+  coverageClass: MonitorProgress["coverageClass"];
+  analyzedRetailers: string[];
+};
+
+/**
+ * Read one browser execution the companion already knows.
+ * A missing or still-open job is not reported as a terminal outcome.
+ */
+export async function readCompanionTerminalOutcome(input: {
+  store: MonitorStore;
+  resolvePlan: MonitorPlanResolver;
+  token: string;
+  jobId: string;
+  now: Date;
+}): Promise<CompanionTerminalOutcome | null> {
+  const credential = await resolveCompanionCredential(input);
+  const job = await input.store.getJob(credential.organizationId, input.jobId);
+  if (!job || !isBrowserCompanionJob(job) || !isTerminalMonitorStatus(job.status)) return null;
+  const analyzedRetailers = alignedCoverage(job)
+    .filter((source) => source.familiesAnalyzed > 0)
+    .map((source) => retailerLabel(source.sourceId));
+  return {
+    jobId: job.id,
+    monitorId: job.monitorId,
+    monitorName: job.configurationSnapshot.name,
+    status: job.status,
+    acceptedTotal: job.progress.familiesAnalyzed,
+    coverageClass: job.progress.coverageClass ?? null,
+    analyzedRetailers,
   };
 }
 
@@ -205,6 +362,7 @@ export async function ingestCompanionBatch(input: {
   jobId: string;
   batchId: string;
   observations: CompanionObservationInput[];
+  contract?: unknown;
 }): Promise<{ inserted: number; duplicate: boolean; repeatedLabels: string[] }> {
   const credential = await resolveCompanionCredential(input);
   if (!BATCH_ID.test(input.batchId)) {
@@ -223,9 +381,20 @@ export async function ingestCompanionBatch(input: {
   if (job.status !== "processing" && job.status !== "queued") {
     throw new MonitorOperationError("NOT_CANCELLABLE", "This collection is no longer accepting observations.");
   }
+  if (job.configurationSnapshot.sources.length > 1 && input.contract !== COMPANION_SEQUENTIAL_CONTRACT) {
+    throw new MonitorOperationError(
+      "COMPANION_UPDATE_REQUIRED",
+      "Update Athena Intelligence Companion before collecting another retailer.",
+    );
+  }
   const knownBatches = job.progress.acceptedBatchIds ?? [];
   if (knownBatches.includes(input.batchId)) {
     return { inserted: 0, duplicate: true, repeatedLabels: [] };
+  }
+  const coverageNow = alignedCoverage(job);
+  const assigned = openRetailer(coverageNow);
+  if (!assigned) {
+    throw new MonitorOperationError("NOT_CANCELLABLE", "This collection is no longer accepting observations.");
   }
 
   const repeatedLabels: string[] = [];
@@ -241,6 +410,13 @@ export async function ingestCompanionBatch(input: {
     const sourceId = typeof raw.sourceId === "string" ? raw.sourceId : "";
     const configured = job.configurationSnapshot.sources.find((source) => source.sourceId === sourceId);
     if (!configured) throw new MonitorOperationError("UNSUPPORTED_SOURCE", "Unknown observation source.");
+    if (sourceId !== assigned.sourceId) {
+      const existing = coverageNow.find((source) => source.sourceId === sourceId);
+      if (existing && !OPEN_RETAILER.has(existing.status)) {
+        throw new MonitorOperationError("STALE_ASSIGNMENT", "This retailer assignment has already finished.");
+      }
+      throw new MonitorOperationError("WRONG_RETAILER", "Submit observations for the current retailer only.");
+    }
     const categoryUrl = typeof raw.categoryUrl === "string" ? raw.categoryUrl : "";
     if (!isMonitorCategoryUrl(sourceId, categoryUrl) || !selectionAllows(configured.selection, categoryUrl)) {
       throw new MonitorOperationError("INVALID_OBSERVATION", "Category is outside the monitor selection.");
@@ -330,22 +506,25 @@ export async function ingestCompanionBatch(input: {
   if (published == null) throw new MonitorOperationError("NOT_FOUND");
   const stored = await input.store.listObservations(credential.organizationId, job.id);
   const matching = stored.filter((observation) => observation.thresholdMatch === true).length;
-  const coverage = job.sourceCoverage.map((source) => ({
-    ...source,
-    status: "extracting" as const,
-    familiesAnalyzed: stored.filter((observation) => observation.sourceId === source.sourceId).length,
-    familiesDiscovered: stored.filter((observation) => observation.sourceId === source.sourceId).length,
-    familiesExtracted: stored.filter((observation) => observation.sourceId === source.sourceId).length,
-    familiesMatching: stored.filter(
-      (observation) => observation.sourceId === source.sourceId && observation.thresholdMatch === true,
-    ).length,
-    discoveryStatus: null,
-    discoveryCoverageId: null,
-  }));
+  const coverage = coverageNow.map((source) => {
+    if (source.sourceId !== assigned.sourceId) return source;
+    const rows = stored.filter((observation) => observation.sourceId === source.sourceId);
+    return {
+      ...source,
+      status: "extracting" as const,
+      familiesAnalyzed: rows.length,
+      familiesDiscovered: rows.length,
+      familiesExtracted: rows.length,
+      familiesMatching: rows.filter((observation) => observation.thresholdMatch === true).length,
+      familiesFailed: 0,
+      failedFamilyIds: [],
+    };
+  });
   const nextBatches = [...knownBatches, input.batchId].slice(-30);
   const activating = activatingCollection(job);
+  const retailerCount = job.configurationSnapshot.sources.length;
   const executionDeadlineAt = activating
-    ? browserCompanionCollectionDeadline(job.createdAt, input.now)
+    ? browserCompanionCollectionDeadline(job.createdAt, input.now, retailerCount)
     : null;
   await input.store.recordBrowserCompanionProgress({
     organizationId: credential.organizationId,
@@ -361,7 +540,7 @@ export async function ingestCompanionBatch(input: {
       familiesExtracted: stored.length,
       familiesMatching: matching,
       familiesReused: 0,
-      currentSourceId: job.configurationSnapshot.sources[0]?.sourceId ?? null,
+      currentSourceId: assigned.sourceId,
       updatedAt: stamp,
       acceptedBatchIds: nextBatches,
       coverageClass: null,
@@ -382,34 +561,285 @@ function categoryReports(value: unknown): CompanionCategoryReport[] {
   return value.filter((item): item is CompanionCategoryReport => !!item && typeof item === "object");
 }
 
-function serverAcceptsComplete(
-  configuration: MonitorConfiguration,
+type RetailerDecision = {
+  status: MonitorSourceCoverage["status"];
+  discoveryStatus: MonitorSourceCoverage["discoveryStatus"];
+  discoveryCoverageId: string | null;
+  errorCode: string | null;
+  outcome: "completed" | "partial" | "failed" | "blocked" | "cancelled";
+};
+
+function decideRetailer(
+  job: MonitorJob,
+  source: { sourceId: string; selection: MonitorSelection },
+  outcome: string,
   reports: readonly CompanionCategoryReport[],
-): boolean {
-  const selected = configuration.sources.flatMap((source) =>
-    source.selection.mode === "categories" ? source.selection.categoryUrls : [],
-  );
-  if (selected.length === 0 || reports.length < selected.length) return false;
-  return selected.every((url) => {
-    const report = reports.find((item) => {
-      if (typeof item.categoryUrl !== "string") return false;
-      try {
-        return canonicalComparable(item.categoryUrl) === canonicalComparable(url);
-      } catch {
-        return false;
-      }
-    });
-    if (!report) return false;
-    const pages = report.pagesRead;
-    return (
-      report.naturalEnd === true &&
-      report.safetyBoundHit !== true &&
-      report.accessDenied !== true &&
-      typeof pages === "number" &&
-      Number.isInteger(pages) &&
-      pages >= 1
-    );
+): RetailerDecision {
+  if (outcome === "access_denied") {
+    return {
+      status: "blocked",
+      discoveryStatus: "failed",
+      discoveryCoverageId: null,
+      errorCode: "ACCESS_DENIED",
+      outcome: "blocked",
+    };
+  }
+  if (outcome === "interrupted") {
+    return {
+      status: "partial",
+      discoveryStatus: "partial",
+      discoveryCoverageId: null,
+      errorCode: "COLLECTION_INTERRUPTED",
+      outcome: "partial",
+    };
+  }
+  if (outcome === "completed_category" && retailerReportsAreComplete(source.selection, reports)) {
+    return {
+      status: "completed",
+      discoveryStatus: "completed",
+      discoveryCoverageId: `browser:${job.id}:${source.sourceId}`,
+      errorCode: null,
+      outcome: "completed",
+    };
+  }
+  return {
+    status: "partial",
+    discoveryStatus: "partial",
+    discoveryCoverageId: null,
+    errorCode: "PARTIAL_COVERAGE",
+    outcome: "partial",
+  };
+}
+
+function withRetailerDecision(
+  coverage: readonly MonitorSourceCoverage[],
+  sourceId: string,
+  decision: RetailerDecision,
+  stored: readonly MonitorObservation[],
+  stamp: string,
+): MonitorSourceCoverage[] {
+  return coverage.map((source) => {
+    if (source.sourceId !== sourceId) return source;
+    const rows = stored.filter((observation) => observation.sourceId === source.sourceId);
+    return {
+      ...source,
+      status: decision.status,
+      errorCode: decision.errorCode,
+      familiesAnalyzed: rows.length,
+      familiesDiscovered: rows.length,
+      familiesExtracted: rows.length,
+      familiesMatching: rows.filter((observation) => observation.thresholdMatch === true).length,
+      familiesFailed: 0,
+      failedFamilyIds: [],
+      discoveryStatus: decision.discoveryStatus,
+      discoveryCoverageId: decision.discoveryCoverageId,
+      discoveredAt: stamp,
+    };
   });
+}
+
+function executionCursor(job: MonitorJob, storedCount: number): MonitorExecutionCursor {
+  return job.executionCursor.sources.length
+    ? job.executionCursor
+    : {
+        version: 1,
+        sources: job.configurationSnapshot.sources.map((source) => ({
+          sourceId: source.sourceId,
+          phase: "extract" as const,
+          nextIndex: storedCount,
+          categoryUrl: source.selection.mode === "categories" ? (source.selection.categoryUrls[0] ?? null) : null,
+        })),
+      };
+}
+
+function overallCompanionTerminal(coverage: readonly MonitorSourceCoverage[]): {
+  status: MonitorTerminalStatus;
+  coverageClass: MonitorProgress["coverageClass"];
+  errorCode: string | null;
+  errorMessage: string | null;
+} {
+  const status = deriveMonitorTerminalStatus(coverage) ?? "failed";
+  if (status === "completed") {
+    return {
+      status,
+      coverageClass: "completed_category",
+      errorCode: null,
+      errorMessage: null,
+    };
+  }
+  if (status === "blocked") {
+    return {
+      status,
+      coverageClass: "interrupted",
+      errorCode: "ACCESS_DENIED",
+      errorMessage: "The retailer page denied access or showed a challenge.",
+    };
+  }
+  if (status === "failed") {
+    return {
+      status,
+      coverageClass: "interrupted",
+      errorCode: "COLLECTION_FAILED",
+      errorMessage: "The companion collection failed.",
+    };
+  }
+  if (status === "cancelled") {
+    return {
+      status,
+      coverageClass: "interrupted",
+      errorCode: "CANCELLED",
+      errorMessage: "The companion collection was cancelled.",
+    };
+  }
+  const unfinished = coverage.filter((source) => source.status !== "completed");
+  const interrupted =
+    unfinished.length > 0 && unfinished.every((source) => source.errorCode === "COLLECTION_INTERRUPTED");
+  return {
+    status: "partial",
+    coverageClass: interrupted ? "interrupted" : "partial_sample",
+    errorCode: interrupted ? "COLLECTION_INTERRUPTED" : "PARTIAL_COVERAGE",
+    errorMessage: interrupted
+      ? "The companion collection stopped before the category ended."
+      : "Category collection did not reach an accessible end. Coverage stays partial.",
+  };
+}
+
+function companionProgress(
+  job: MonitorJob,
+  stored: readonly MonitorObservation[],
+  stamp: string,
+  patch: Partial<MonitorProgress>,
+): MonitorProgress {
+  return progressFrom(job, {
+    phase: "extract",
+    familiesDiscovered: stored.length,
+    familiesAnalyzed: stored.length,
+    familiesPersisted: stored.length,
+    familiesExtracted: stored.length,
+    familiesMatching: stored.filter((row) => row.thresholdMatch === true).length,
+    updatedAt: stamp,
+    ...patch,
+  });
+}
+
+async function commitCompanionTerminal(input: {
+  store: MonitorStore;
+  organizationId: string;
+  now: Date;
+  job: MonitorJob;
+  sourceCoverage: MonitorSourceCoverage[];
+  progress: MonitorProgress;
+  status: MonitorTerminalStatus;
+  errorCode: string | null;
+  errorMessage: string | null;
+  storedCount: number;
+}): Promise<MonitorJob> {
+  await input.store.recordBrowserCompanionProgress({
+    organizationId: input.organizationId,
+    jobId: input.job.id,
+    claimExpiresAt: browserCompanionLease(input.now, input.job.executionDeadlineAt),
+    progress: input.progress,
+    sourceCoverage: input.sourceCoverage,
+  });
+  const claimToken = (await input.store.getJob(input.organizationId, input.job.id))?.claimToken ?? input.job.claimToken;
+  if (!claimToken) throw new MonitorOperationError("STALE_CLAIM");
+  const finalized = await input.store.finalize({
+    jobId: input.job.id,
+    claimToken,
+    status: input.status,
+    errorCode: input.errorCode,
+    errorMessage: input.errorMessage,
+    errorMetadata: null,
+    sourceCoverage: input.sourceCoverage,
+    progress: input.progress,
+    executionCursor: executionCursor(input.job, input.storedCount),
+  });
+  if (!finalized) throw new MonitorOperationError("STALE_CLAIM");
+  return finalized;
+}
+
+async function settleFinishedCompanion(input: {
+  store: MonitorStore;
+  organizationId: string;
+  now: Date;
+  job: MonitorJob;
+}): Promise<MonitorJob | null> {
+  if (input.job.status !== "processing" && input.job.status !== "queued") return input.job;
+  const coverage = alignedCoverage(input.job);
+  if (openRetailer(coverage)) return null;
+  const stored = await input.store.listObservations(input.organizationId, input.job.id);
+  const terminal = overallCompanionTerminal(coverage);
+  if (terminal.status === "completed" && !coverage.every((source) => completedSourceIsAccounted(source))) {
+    throw new MonitorOperationError("INCOMPLETE_COVERAGE");
+  }
+  const stamp = input.now.toISOString();
+  return commitCompanionTerminal({
+    store: input.store,
+    organizationId: input.organizationId,
+    now: input.now,
+    job: input.job,
+    sourceCoverage: coverage,
+    progress: companionProgress(input.job, stored, stamp, {
+      companionPhase: null,
+      coverageClass: terminal.coverageClass,
+      currentSourceId: null,
+    }),
+    status: terminal.status,
+    errorCode: terminal.errorCode,
+    errorMessage: terminal.errorMessage,
+    storedCount: stored.length,
+  });
+}
+
+export function companionContinuation(job: MonitorJob): CompanionContinuation {
+  const coverage = alignedCoverage(job);
+  const requiredRetailers = job.configurationSnapshot.sources.length;
+  const completedRetailers = completedRetailerCount(coverage);
+  const priorOutcome = priorRetailerOutcome(coverage);
+  const current = openRetailer(coverage);
+  if ((job.status === "processing" || job.status === "queued") && current) {
+    const source = job.configurationSnapshot.sources.find((item) => item.sourceId === current.sourceId);
+    return {
+      kind: "next_retailer",
+      sourceId: current.sourceId,
+      retailer: retailerLabel(current.sourceId),
+      categoryUrls: source ? categoryUrlsFor(source.selection) : [],
+      completedRetailers,
+      requiredRetailers,
+      priorOutcome,
+    };
+  }
+  if (job.status === "completed" && coverage.every((source) => completedSourceIsAccounted(source))) {
+    return {
+      kind: "execution_complete",
+      sourceId: null,
+      retailer: null,
+      categoryUrls: [],
+      completedRetailers,
+      requiredRetailers,
+      priorOutcome,
+    };
+  }
+  if (job.status === "partial") {
+    return {
+      kind: "execution_limited",
+      sourceId: null,
+      retailer: null,
+      categoryUrls: [],
+      completedRetailers,
+      requiredRetailers,
+      priorOutcome,
+    };
+  }
+  return {
+    kind: "execution_stopped",
+    sourceId: null,
+    retailer: null,
+    categoryUrls: [],
+    completedRetailers,
+    requiredRetailers,
+    priorOutcome,
+  };
 }
 
 export async function finishCompanionCollection(input: {
@@ -425,116 +855,175 @@ export async function finishCompanionCollection(input: {
   const job = await ownedBrowserJob(input.store, credential.organizationId, input.jobId);
   if (job.status !== "processing" && job.status !== "queued") return job;
   if (!job.claimToken) throw new MonitorOperationError("STALE_CLAIM");
+  const required = job.configurationSnapshot.sources.length;
+  const requested = typeof input.report.sourceId === "string" ? input.report.sourceId : "";
+  if (required > 1 && (input.report.contract !== COMPANION_SEQUENTIAL_CONTRACT || !requested)) {
+    throw new MonitorOperationError(
+      "COMPANION_UPDATE_REQUIRED",
+      "Update Athena Intelligence Companion before collecting another retailer.",
+    );
+  }
+  const coverage = alignedCoverage(job);
+  const current = openRetailer(coverage);
+  const sourceId = requested || current?.sourceId || job.configurationSnapshot.sources[0]?.sourceId || "";
+  const configured = job.configurationSnapshot.sources.find((source) => source.sourceId === sourceId);
+  if (!configured) {
+    throw new MonitorOperationError("WRONG_RETAILER", "Submit the finish report for the current retailer only.");
+  }
+  const row = coverage.find((source) => source.sourceId === sourceId);
+  if (!row) {
+    throw new MonitorOperationError("WRONG_RETAILER", "Submit the finish report for the current retailer only.");
+  }
+  if (!OPEN_RETAILER.has(row.status)) return job;
+  if (!current || current.sourceId !== sourceId) {
+    throw new MonitorOperationError("WRONG_RETAILER", "Submit the finish report for the current retailer only.");
+  }
+
   const outcome = typeof input.report.outcome === "string" ? input.report.outcome : "";
   const reports = categoryReports(input.report.categories ?? []);
   const stored = await input.store.listObservations(credential.organizationId, job.id);
   const stamp = input.now.toISOString();
-  let status: MonitorTerminalStatus = "partial";
-  let coverageClass: MonitorProgress["coverageClass"] = "partial_sample";
-  let errorCode: string | null = null;
-  let errorMessage: string | null = null;
-  let discoveryStatus: MonitorSourceCoverage["discoveryStatus"] = "partial";
-  let discoveryCoverageId: string | null = null;
-
-  if (job.cancellationRequestedAt || outcome === "cancelled") {
-    status = "cancelled";
-    coverageClass = "interrupted";
-    errorCode = "CANCELLED";
-    errorMessage = "The companion collection was cancelled.";
-    discoveryStatus = null;
-  } else if (outcome === "access_denied") {
-    status = "blocked";
-    coverageClass = "interrupted";
-    errorCode = "ACCESS_DENIED";
-    errorMessage = "The retailer page denied access or showed a challenge.";
-    discoveryStatus = "failed";
-  } else if (outcome === "interrupted") {
-    status = "partial";
-    coverageClass = "interrupted";
-    errorCode = "COLLECTION_INTERRUPTED";
-    errorMessage = "The companion collection stopped before the category ended.";
-  } else if (outcome === "completed_category" && serverAcceptsComplete(job.configurationSnapshot, reports)) {
-    status = "completed";
-    coverageClass = "completed_category";
-    discoveryStatus = "completed";
-    discoveryCoverageId = `browser:${job.id}`;
-  } else {
-    status = "partial";
-    coverageClass = "partial_sample";
-    errorCode = "PARTIAL_COVERAGE";
-    errorMessage = "Category collection did not reach an accessible end. Coverage stays partial.";
-    discoveryStatus = "partial";
-    discoveryCoverageId = null;
+  const cancel = job.cancellationRequestedAt != null || outcome === "cancelled";
+  const sourceCoverage = cancel
+    ? coverage.map((source) => {
+        if (!OPEN_RETAILER.has(source.status)) return source;
+        const rows = stored.filter((observation) => observation.sourceId === source.sourceId);
+        return {
+          ...source,
+          status: "cancelled" as const,
+          errorCode: "CANCELLED",
+          familiesAnalyzed: rows.length,
+          familiesDiscovered: rows.length,
+          familiesExtracted: rows.length,
+          familiesMatching: rows.filter((observation) => observation.thresholdMatch === true).length,
+          discoveryStatus: null,
+          discoveryCoverageId: null,
+          discoveredAt: stamp,
+        };
+      })
+    : withRetailerDecision(
+        coverage,
+        sourceId,
+        decideRetailer(job, configured, outcome, reports),
+        stored,
+        stamp,
+      );
+  const retailerOutcomes = { ...(job.progress.retailerOutcomes ?? {}) };
+  for (const source of sourceCoverage) {
+    if (OPEN_RETAILER.has(source.status)) continue;
+    if (source.status === "completed") retailerOutcomes[source.sourceId] = "completed";
+    else if (source.status === "blocked") retailerOutcomes[source.sourceId] = "blocked";
+    else if (source.status === "failed") retailerOutcomes[source.sourceId] = "failed";
+    else if (source.status === "cancelled") retailerOutcomes[source.sourceId] = "cancelled";
+    else retailerOutcomes[source.sourceId] = "partial";
   }
 
-  const sourceCoverage = (job.sourceCoverage.length > 0
-    ? job.sourceCoverage
-    : buildBrowserCompanionCoverage(job.configurationSnapshot)
-  ).map((source) => {
-    const rows = stored.filter((observation) => observation.sourceId === source.sourceId);
-    const next: MonitorSourceCoverage = {
-      ...source,
-      status: status === "completed" ? "completed" : status === "cancelled" ? "cancelled" : status === "blocked" ? "blocked" : "partial",
-      errorCode,
-      familiesAnalyzed: rows.length,
-      familiesDiscovered: rows.length,
-      familiesExtracted: rows.length,
-      familiesMatching: rows.filter((observation) => observation.thresholdMatch === true).length,
-      familiesFailed: 0,
-      failedFamilyIds: [],
-      discoveryStatus,
-      discoveryCoverageId,
-      discoveredAt: stamp,
-    };
-    return next;
-  });
+  if (cancel) {
+    return commitCompanionTerminal({
+      store: input.store,
+      organizationId: credential.organizationId,
+      now: input.now,
+      job,
+      sourceCoverage,
+      progress: companionProgress(job, stored, stamp, {
+        companionPhase: null,
+        coverageClass: "interrupted",
+        currentSourceId: null,
+        retailerOutcomes,
+      }),
+      status: "cancelled",
+      errorCode: "CANCELLED",
+      errorMessage: "The companion collection was cancelled.",
+      storedCount: stored.length,
+    });
+  }
 
-  if (status === "completed" && !sourceCoverage.every((source) => completedSourceIsAccounted(source))) {
+  const next = openRetailer(sourceCoverage);
+  if (next) {
+    const requestedDeadline = browserCompanionWaitingDeadline(input.now);
+    const nextDeadline = browserCompanionNextRetailerDeadline(
+      job.createdAt,
+      job.executionDeadlineAt,
+      requestedDeadline,
+      required,
+    );
+    if (Date.parse(nextDeadline) <= input.now.getTime()) {
+      const expired = sourceCoverage.map((source) =>
+        OPEN_RETAILER.has(source.status)
+          ? {
+              ...source,
+              status: "partial" as const,
+              discoveryStatus: "partial" as const,
+              discoveryCoverageId: null,
+              errorCode: "COLLECTION_INTERRUPTED",
+              discoveredAt: stamp,
+            }
+          : source,
+      );
+      for (const source of expired) {
+        if (source.status === "partial" && !retailerOutcomes[source.sourceId]) {
+          retailerOutcomes[source.sourceId] = "partial";
+        }
+      }
+      const terminal = overallCompanionTerminal(expired);
+      return commitCompanionTerminal({
+        store: input.store,
+        organizationId: credential.organizationId,
+        now: input.now,
+        job,
+        sourceCoverage: expired,
+        progress: companionProgress(job, stored, stamp, {
+          companionPhase: null,
+          coverageClass: terminal.coverageClass,
+          currentSourceId: null,
+          retailerOutcomes,
+        }),
+        status: terminal.status,
+        errorCode: terminal.errorCode,
+        errorMessage: terminal.errorMessage,
+        storedCount: stored.length,
+      });
+    }
+    const progress = companionProgress(job, stored, stamp, {
+      companionPhase: "awaiting",
+      coverageClass: null,
+      currentSourceId: next.sourceId,
+      retailerOutcomes,
+    });
+    const saved = await input.store.recordBrowserCompanionProgress({
+      organizationId: credential.organizationId,
+      jobId: job.id,
+      claimExpiresAt: browserCompanionLease(input.now, nextDeadline),
+      executionDeadlineAt: requestedDeadline,
+      refreshExecutionDeadline: true,
+      progress,
+      sourceCoverage,
+    });
+    if (!saved) throw new MonitorOperationError("STALE_CLAIM");
+    return saved;
+  }
+
+  const terminal = overallCompanionTerminal(sourceCoverage);
+  if (terminal.status === "completed" && !sourceCoverage.every((source) => completedSourceIsAccounted(source))) {
     throw new MonitorOperationError("INCOMPLETE_COVERAGE");
   }
-
-  const progress = progressFrom(job, {
-    companionPhase: null,
-    coverageClass,
-    phase: "extract",
-    familiesDiscovered: stored.length,
-    familiesAnalyzed: stored.length,
-    familiesPersisted: stored.length,
-    familiesExtracted: stored.length,
-    familiesMatching: stored.filter((row) => row.thresholdMatch === true).length,
-    updatedAt: stamp,
-  });
-  const cursor: MonitorExecutionCursor = job.executionCursor.sources.length
-    ? job.executionCursor
-    : {
-        version: 1,
-        sources: job.configurationSnapshot.sources.map((source) => ({
-          sourceId: source.sourceId,
-          phase: "extract" as const,
-          nextIndex: stored.length,
-          categoryUrl: source.selection.mode === "categories" ? (source.selection.categoryUrls[0] ?? null) : null,
-        })),
-      };
-  await input.store.recordBrowserCompanionProgress({
+  return commitCompanionTerminal({
+    store: input.store,
     organizationId: credential.organizationId,
-    jobId: job.id,
-    claimExpiresAt: browserCompanionLease(input.now, job.executionDeadlineAt),
-    progress,
+    now: input.now,
+    job,
     sourceCoverage,
+    progress: companionProgress(job, stored, stamp, {
+      companionPhase: null,
+      coverageClass: terminal.coverageClass,
+      currentSourceId: null,
+      retailerOutcomes,
+    }),
+    status: terminal.status,
+    errorCode: terminal.errorCode,
+    errorMessage: terminal.errorMessage,
+    storedCount: stored.length,
   });
-  const finalized = await input.store.finalize({
-    jobId: job.id,
-    claimToken: (await input.store.getJob(credential.organizationId, job.id))?.claimToken ?? job.claimToken,
-    status,
-    errorCode,
-    errorMessage,
-    errorMetadata: null,
-    sourceCoverage,
-    progress,
-    executionCursor: cursor,
-  });
-  if (!finalized) throw new MonitorOperationError("STALE_CLAIM");
-  return finalized;
 }
 
 export async function saveCompanionCategories(input: {

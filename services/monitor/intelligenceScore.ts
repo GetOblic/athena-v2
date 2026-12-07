@@ -125,6 +125,8 @@ type IntelligenceBusinessQuery = {
   observedAfter: string | null;
   change: HistoricalIntelligenceEvent | null;
   changesByObservationId: ReadonlyMap<string, readonly HistoricalIntelligenceEvent[]>;
+  /** Assigned category key to the analyzed sources that own that single category. */
+  assignedCategorySources?: ReadonlyMap<string, readonly string[]>;
 };
 
 function matchesBusinessFilters(fact: MonitorObservationFact, input: IntelligenceBusinessQuery): boolean {
@@ -132,7 +134,13 @@ function matchesBusinessFilters(fact: MonitorObservationFact, input: Intelligenc
     const retailer = retailerName(fact.sourceId);
     if (fact.sourceId !== input.website && retailer !== input.website) return false;
   }
-  if (input.category && fact.category !== input.category) return false;
+  if (input.category) {
+    const ids = fact.categoryIds ?? [];
+    const byAssignment = ids.includes(input.category);
+    const byBreadcrumb = fact.category === input.category;
+    const soleSource = ids.length === 0 && (input.assignedCategorySources?.get(input.category) ?? []).includes(fact.sourceId);
+    if (!byAssignment && !byBreadcrumb && !soleSource) return false;
+  }
   if (input.maxPrice != null) {
     const price = monitorResultPrice(fact.priceAmount);
     if (price == null || price > input.maxPrice) return false;
@@ -170,24 +178,205 @@ export function countScoreTiers(input: IntelligenceBusinessQuery): IntelligenceS
   return distribution;
 }
 
-export function intelligenceResultFacets(facts: readonly MonitorObservationFact[]): IntelligenceResultFacets {
+export type CurrentOpportunitySet = {
+  monitorId: string;
+  /** Creation time of the latest execution supplied for this monitor. Earlier executions are not included. */
+  executedAt: string;
+  facts: readonly Pick<MonitorObservationFact, "id" | "sourceId" | "familyId" | "distinctVariationCount">[];
+};
+
+export type ConsolidatedCurrentOpportunities = {
+  detectedOpportunities: number;
+  distribution: IntelligenceScoreDistribution;
+  overlappingFamilies: number;
+};
+
+/**
+ * Aggregation semantics for the Market Intelligence dashboard.
+ *
+ * A current opportunity is a qualifying observation from the latest execution of a configured monitor.
+ * The caller supplies only that latest execution. Earlier executions are omitted, so repeated historical
+ * observations are not added to the current total.
+ *
+ * Each monitor card counts every qualifying observation in its own latest execution.
+ * The consolidated total counts a retailer product family (source and family) once when that family
+ * appears in more than one monitor's latest execution. The classification kept is the one from the
+ * later execution. When those execution times are equal, the higher displayed tier is kept.
+ * Observations of a family that appears in only one monitor stay in that monitor's own count, including
+ * repeated observations inside that single execution.
+ *
+ * An execution whose result set could not be read in full must not be passed here. The caller presents
+ * that dashboard total as unavailable rather than as a partial sum.
+ */
+export function consolidateCurrentOpportunities(
+  sets: readonly CurrentOpportunitySet[],
+): ConsolidatedCurrentOpportunities {
   assertServerScoringBoundary();
-  const sources = new Map<string, string>();
-  const categories = new Map<string, IntelligenceResultFacets["categories"][number]>();
-  for (const fact of facts) {
-    if (!deriveBestsellerScore(fact.id, fact.distinctVariationCount)) continue;
-    sources.set(fact.sourceId, retailerName(fact.sourceId));
-    if (!fact.category) continue;
-    categories.set(`${fact.sourceId}\u0000${fact.category}`, { sourceId: fact.sourceId, value: fact.category });
-  }
-  return {
-    sources: [...sources.entries()]
-      .map(([id, name]) => ({ id, name }))
-      .sort((left, right) => left.name.localeCompare(right.name) || left.id.localeCompare(right.id)),
-    categories: [...categories.values()].sort(
-      (left, right) => left.value.localeCompare(right.value) || left.sourceId.localeCompare(right.sourceId),
-    ),
+  type KeptObservation = {
+    monitorId: string;
+    executedAt: number;
+    tier: ScoreClassificationKey;
+    tierRank: number;
   };
+  const grouped = new Map<string, KeptObservation[]>();
+  for (const set of sets) {
+    const executedAt = Date.parse(set.executedAt);
+    const when = Number.isFinite(executedAt) ? executedAt : 0;
+    for (const fact of set.facts) {
+      const score = deriveBestsellerScore(fact.id, fact.distinctVariationCount);
+      if (!score) continue;
+      const key = `${fact.sourceId}\u0000${fact.familyId}`;
+      const rows = grouped.get(key) ?? [];
+      rows.push({
+        monitorId: set.monitorId,
+        executedAt: when,
+        tier: score.classificationKey,
+        tierRank: score.score,
+      });
+      grouped.set(key, rows);
+    }
+  }
+  const distribution: IntelligenceScoreDistribution = { exceptional: 0, strong: 0, emerging: 0 };
+  let overlappingFamilies = 0;
+  let detectedOpportunities = 0;
+  for (const rows of grouped.values()) {
+    const monitors = new Set(rows.map((row) => row.monitorId));
+    if (monitors.size > 1) {
+      overlappingFamilies += 1;
+      const kept = rows.reduce((best, row) => {
+        if (row.executedAt > best.executedAt) return row;
+        if (row.executedAt === best.executedAt && row.tierRank > best.tierRank) return row;
+        return best;
+      });
+      distribution[kept.tier] += 1;
+      detectedOpportunities += 1;
+      continue;
+    }
+    for (const row of rows) {
+      distribution[row.tier] += 1;
+      detectedOpportunities += 1;
+    }
+  }
+  return { detectedOpportunities, distribution, overlappingFamilies };
+}
+
+export type IntelligenceFacetScope = {
+  sourceId: string;
+  familiesAnalyzed: number;
+  selection:
+    | { mode: "whole_catalog" }
+    | { mode: "categories"; categoryUrls: readonly string[]; categoryIds?: readonly string[] };
+};
+
+function stableCategoryKey(rawUrl: string): string | null {
+  try {
+    const key = decodeURIComponent(new URL(rawUrl).pathname).replace(/^\/+/, "").toLowerCase();
+    if (!/^[a-z0-9][a-z0-9./_-]{0,199}$/.test(key) || key === "whole_catalog") return null;
+    return key;
+  } catch {
+    return null;
+  }
+}
+
+function assignedCategoryKey(url: string, categoryId: string | undefined): string | null {
+  const explicit = categoryId?.trim().toLowerCase();
+  if (explicit && /^[a-z0-9][a-z0-9./_-]{0,199}$/.test(explicit)) return explicit;
+  return stableCategoryKey(url);
+}
+
+/**
+ * Source filters come from the execution scope and analyzed observations.
+ * Category filters come from assigned market-scope categories that observations associate with.
+ * Qualifying scores, sort order, and the current page are not inputs.
+ */
+export function intelligenceResultFacets(
+  facts: readonly MonitorObservationFact[],
+  scope: readonly IntelligenceFacetScope[] = [],
+): IntelligenceResultFacets {
+  assertServerScoringBoundary();
+  if (scope.length === 0) {
+    const sources = new Map<string, string>();
+    const categories = new Map<string, IntelligenceResultFacets["categories"][number]>();
+    for (const fact of facts) {
+      if (!deriveBestsellerScore(fact.id, fact.distinctVariationCount)) continue;
+      sources.set(fact.sourceId, retailerName(fact.sourceId));
+      if (!fact.category) continue;
+      categories.set(`${fact.sourceId}\u0000${fact.category}`, { sourceId: fact.sourceId, value: fact.category });
+    }
+    return {
+      sources: [...sources.entries()]
+        .map(([id, name]) => ({ id, name, analyzed: true }))
+        .sort((left, right) => left.name.localeCompare(right.name) || left.id.localeCompare(right.id)),
+      categories: [...categories.values()].sort(
+        (left, right) => left.value.localeCompare(right.value) || left.sourceId.localeCompare(right.sourceId),
+      ),
+    };
+  }
+  const factsBySource = new Map<string, MonitorObservationFact[]>();
+  for (const fact of facts) {
+    const rows = factsBySource.get(fact.sourceId) ?? [];
+    rows.push(fact);
+    factsBySource.set(fact.sourceId, rows);
+  }
+  const sources: IntelligenceResultFacets["sources"] = [];
+  const categories: IntelligenceResultFacets["categories"] = [];
+  const seenCategories = new Set<string>();
+  for (const source of scope) {
+    const observed = factsBySource.get(source.sourceId) ?? [];
+    const analyzed = source.familiesAnalyzed > 0 || observed.length > 0;
+    sources.push({ id: source.sourceId, name: retailerName(source.sourceId), analyzed });
+    if (!analyzed) continue;
+    if (source.selection.mode !== "categories") {
+      for (const fact of observed) {
+        if (!fact.category || !deriveBestsellerScore(fact.id, fact.distinctVariationCount)) continue;
+        const key = `${source.sourceId}\u0000${fact.category}`;
+        if (seenCategories.has(key)) continue;
+        seenCategories.add(key);
+        categories.push({ sourceId: source.sourceId, value: fact.category });
+      }
+      continue;
+    }
+    const assigned = source.selection.categoryUrls.flatMap((url, index) => {
+      const value = assignedCategoryKey(url, source.selection.mode === "categories" ? source.selection.categoryIds?.[index] : undefined);
+      return value ? [{ value }] : [];
+    });
+    const associated = new Set<string>();
+    for (const fact of observed) {
+      for (const id of fact.categoryIds ?? []) {
+        if (assigned.some((item) => item.value === id)) associated.add(id);
+      }
+    }
+    const visible = assigned.length === 1 ? assigned : assigned.filter((item) => associated.has(item.value));
+    for (const item of visible) {
+      const key = `${source.sourceId}\u0000${item.value}`;
+      if (seenCategories.has(key)) continue;
+      seenCategories.add(key);
+      categories.push({ sourceId: source.sourceId, value: item.value });
+    }
+  }
+  sources.sort((left, right) => left.name.localeCompare(right.name) || left.id.localeCompare(right.id));
+  categories.sort((left, right) => left.value.localeCompare(right.value) || left.sourceId.localeCompare(right.sourceId));
+  return { sources, categories };
+}
+
+/** Sources whose only assigned category is this key. Used when observation rows omit category ids. */
+export function soleAssignedCategorySources(
+  scope: readonly IntelligenceFacetScope[],
+  facts: readonly MonitorObservationFact[],
+): Map<string, string[]> {
+  const observed = new Set(facts.map((fact) => fact.sourceId));
+  const map = new Map<string, string[]>();
+  for (const source of scope) {
+    const analyzed = source.familiesAnalyzed > 0 || observed.has(source.sourceId);
+    if (!analyzed || source.selection.mode !== "categories" || source.selection.categoryUrls.length !== 1) continue;
+    const url = source.selection.categoryUrls[0] ?? "";
+    const value = assignedCategoryKey(url, source.selection.categoryIds?.[0]);
+    if (!value) continue;
+    const owners = map.get(value) ?? [];
+    owners.push(source.sourceId);
+    map.set(value, owners);
+  }
+  return map;
 }
 
 export function selectIntelligenceFacts(input: IntelligenceBusinessQuery & {

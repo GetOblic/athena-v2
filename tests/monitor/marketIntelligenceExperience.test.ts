@@ -11,8 +11,11 @@ import { MonitorDashboard } from "../../components/monitor/MonitorDashboard";
 import {
   capabilityPresentation,
   humanCategoryLabel,
+  networkCoverageProjection,
+  resolveContextualCreation,
   selectionMixesAcquisition,
   summarizeMarketIntelligence,
+  type CustomerIntelligenceCatalog,
 } from "../../lib/monitor/monitorDashboard";
 import { de } from "../../lib/tenantI18n/messages/de";
 import { en } from "../../lib/tenantI18n/messages/en";
@@ -149,6 +152,66 @@ describe("market intelligence dashboard", () => {
     assert.match(html, /Edit configuration/);
     assert.match(html, />7</);
     assert.doesNotMatch(html, />40</);
+    assert.match(html, /data-metric="monitors"/);
+    assert.match(html, /data-metric="opportunities"/);
+    assert.match(html, /data-intelligence-network-section/);
+    assert.match(html, /data-primary-action="view"/);
+    assert.match(html, /xl:grid-cols-4/);
+    assert.match(html, /min-\[1100px\]:grid-cols-2/);
+    assert.doesNotMatch(html, /New Monitor/);
+  });
+
+  it("renders the consolidated score overview from supplied counts", () => {
+    const html = renderToStaticMarkup(
+      createElement(MonitorDashboard, {
+        copy: en.monitor,
+        loaded: true,
+        metrics: { configuredMonitors: 4, modelsAnalyzed: 439, distinctSources: 4 },
+        detectedOpportunities: 119,
+        distribution: { exceptional: 20, strong: 27, emerging: 72 },
+        overlappingFamilies: 0,
+        cards: [
+          {
+            id: "breal",
+            name: "Bréal denim",
+            capability: "Bestseller Intelligence",
+            retailers: "Bréal",
+            scope: "Entire catalog",
+            executionScope: "Jeans Femme",
+            status: "Completed",
+            statusCode: "completed",
+            lastAnalysis: "2 Dec 2026",
+            modelsAnalyzed: 80,
+            detectedOpportunities: 17,
+            scoreDistribution: { exceptional: 4, strong: 5, emerging: 8 },
+            acquisition: "companion",
+          },
+        ],
+        onCreate: () => undefined,
+        onOpenNetwork: () => undefined,
+        onRequestSource: () => undefined,
+        onView: () => undefined,
+        onRun: () => undefined,
+        onEdit: () => undefined,
+      }),
+    );
+    assert.match(html, /data-intelligence-overview/);
+    assert.match(html, /data-score="5"/);
+    assert.match(html, /data-score="4"/);
+    assert.match(html, /data-score="3"/);
+    assert.match(html, /data-score-segment="exceptional"/);
+    assert.match(html, /#FF6600|#ff6600/);
+    assert.match(html, /#EAB308|#eab308/);
+    assert.match(html, /#94A3B8|#94a3b8/);
+    assert.match(html, /Expand your Intelligence Network/);
+    assert.match(html, /Configured monitors/);
+    assert.match(html, />119</);
+    assert.match(html, />439</);
+    assert.match(html, /data-execution-scope="Jeans Femme"/);
+    assert.match(html, /data-acquisition="companion"/);
+    assert.match(html, /Analysis using Athena Intelligence Companion/);
+    assert.doesNotMatch(html, /New Monitor/);
+    assert.doesNotMatch(html, /distinctVariation|colorPattern|variation threshold/i);
   });
 
   it("guides an empty dashboard toward the first monitor", () => {
@@ -188,22 +251,23 @@ describe("guided monitor creation", () => {
           industryId: "fashion-apparel",
           capabilityId: "BESTSELLER_INTELLIGENCE",
           classified: true,
+          analysisMethod: "automatic",
           sourceIds: ["toscane"],
           scopes: {},
         },
         mixed: false,
         saving: false,
         companionConnected: false,
-        categoryQuery: "",
-        onCategoryQuery: () => undefined,
         onIndustry: () => undefined,
         onCapability: () => undefined,
+        onAnalysisMethod: () => undefined,
         onToggleSource: () => undefined,
         onScopeMode: () => undefined,
         onToggleCategory: () => undefined,
         onName: () => undefined,
         onContinue: () => undefined,
         onBack: () => undefined,
+        onReviewStep: () => undefined,
         onActivate: () => undefined,
         onCancel: () => undefined,
         onConnectCompanion: () => undefined,
@@ -212,18 +276,20 @@ describe("guided monitor creation", () => {
       }),
     );
     assert.match(html, /Toscane/);
-    assert.match(html, /Bonobo/);
-    assert.match(html, /Bréal/);
-    assert.match(html, /Cache Cache/);
+    assert.doesNotMatch(html, /data-source-id="bonobo"|data-source-id="breal"|data-source-id="cache-cache"/);
     assert.match(html, /https:\/\/toscane-boutique\.fr\//);
-    assert.match(html, /Automatic analysis/);
-    assert.match(html, /Athena Intelligence Companion/);
+    assert.match(html, /Automatic intelligence/);
+    assert.match(html, /Athena performs the analysis automatically/);
+    assert.match(html, /Companion-assisted intelligence/);
     assert.equal(selectionMixesAcquisition([
       { interactionId: "autonomous" },
       { interactionId: "browser_companion" },
     ]), true);
-    assert.match(html, /The retailer you need is not available yet/);
+    assert.match(html, /Looking for another brand or market\?/);
+    assert.match(html, /Tell us what you would like Athena to cover/);
     assert.match(html, /Request intelligence coverage/);
+    assert.match(html, />Cancel</);
+    assert.doesNotMatch(html, /data-new-monitor/);
     assert.doesNotMatch(html, /type="url"|Website URL|variation threshold|\bminimum\b/i);
     const workspace = readFileSync(join(ROOT, "components/monitor/MonitorWorkspace.tsx"), "utf8");
     assert.match(workspace, /\/api\/monitor\/companion\/categories/);
@@ -241,13 +307,87 @@ describe("guided monitor creation", () => {
         showRequest: false,
         onRequestSource: () => undefined,
         onClose: () => undefined,
+        onCreateCapability: () => undefined,
+        onCreateSource: () => undefined,
       }),
     );
-    assert.match(network, /intelligence network is continuously expanding/);
+    const hero = network.indexOf("data-network-hero");
+    const metrics = network.indexOf("data-network-metrics");
+    const industry = network.indexOf("data-industry-coverage");
+    const capability = network.indexOf("data-capability-showcase");
+    const sources = network.indexOf("data-network-sources");
+    const expansion = network.indexOf("data-coverage-expansion");
+    assert.ok(hero >= 0 && hero < metrics && metrics < industry && industry < capability && capability < sources && sources < expansion);
+    assert.match(network, /An intelligence network built around your market/);
+    assert.match(network, /Purpose-built intelligence capabilities\. Dedicated market coverage\. Continuously expanding opportunities\./);
+    assert.match(network, /data-network-visualization/);
+    assert.match(network, /data-network-hub="athena"/);
+    assert.equal((network.match(/data-network-node=/g) ?? []).length, catalog.sources.length);
+    assert.equal((network.match(/data-network-link=/g) ?? []).length, catalog.sources.length);
+    assert.match(network, /data-network-metric="industries"[\s\S]*?<p[^>]*>1<\/p>/);
+    assert.match(network, /data-network-metric="sources"[\s\S]*?<p[^>]*>4<\/p>/);
+    assert.match(network, /data-network-metric="capabilities"[\s\S]*?<p[^>]*>1<\/p>/);
     assert.match(network, /Fashion &amp; Apparel|Fashion & Apparel/);
+    assert.match(network, /data-industry-card="fashion-apparel"/);
+    assert.match(network, /data-industry-sources="4"/);
+    assert.match(network, /data-industry-capabilities="1"/);
+    assert.match(network, /data-capability-card="BESTSELLER_INTELLIGENCE"/);
+    assert.match(network, /Create a Bestseller Monitor/);
+    assert.match(network, /Exceptional signal/);
+    assert.match(network, /Strong signal/);
+    assert.match(network, /Emerging signal/);
+    assert.match(network, /Athena Bestseller Score/);
+    assert.match(network, /#FF6600|#ff6600/);
+    assert.match(network, /#EAB308|#eab308/);
+    assert.match(network, /#94A3B8|#94a3b8/);
     assert.equal((network.match(/data-network-source=/g) ?? []).length, 4);
-    assert.doesNotMatch(network, /zara|arbitrary website/i);
+    assert.equal((network.match(/data-create-source=/g) ?? []).length, 4);
+    assert.match(network, /https:\/\/toscane-boutique\.fr\//);
+    assert.match(network, /Automatic analysis/);
+    assert.match(network, /Analysis using Athena Intelligence Companion/);
+    assert.match(network, /Your market\. Your intelligence\./);
+    assert.match(network, /GetOblic can assess additional brands, competitors and markets/);
+    assert.match(network, /does not activate coverage/);
+    assert.match(network, /Request intelligence coverage/);
+    assert.match(network, /grid-cols-1/);
+    assert.match(network, /md:grid-cols-2/);
+    assert.match(network, /min-\[720px\]:grid-cols-3/);
+    assert.match(network, /repeat\(auto-fit, minmax\(min\(100%, 18rem\), 1fr\)\)/);
+    assert.doesNotMatch(network, /data-network-close|>Close</);
+    assert.doesNotMatch(network, /zara|arbitrary website|coming soon|methodology/i);
+    assert.doesNotMatch(network, /Emerging Trend Intelligence|Pricing Intelligence|Assortment Intelligence|Market Gap Intelligence|Product Lifecycle Intelligence/);
+    assert.doesNotMatch(network, /Automotive|Furniture/);
     assert.doesNotMatch(network, /Preview|data-coverage-request/);
+    assert.doesNotMatch(readFileSync(join(ROOT, "components/monitor/IntelligenceNetworkPanel.tsx"), "utf8"), /toscane|breal|bonobo|cache-cache/i);
+    const focused = renderToStaticMarkup(
+      createElement(IntelligenceNetworkPanel, {
+        copy: en.monitor,
+        catalog: { ...catalog, sources: catalog.sources.filter((source) => source.id === "bonobo") },
+        showRequest: false,
+        onRequestSource: () => undefined,
+        onClose: () => undefined,
+        onCreateCapability: () => undefined,
+        onCreateSource: () => undefined,
+      }),
+    );
+    assert.equal((focused.match(/data-network-source=/g) ?? []).length, 1);
+    assert.match(focused, /data-network-node="bonobo"/);
+    assert.match(focused, /data-network-metric="sources"[\s\S]*?<p[^>]*>1<\/p>/);
+    assert.doesNotMatch(focused, /data-network-source="toscane"|data-network-node="toscane"/);
+    const panel = renderToStaticMarkup(
+      createElement(IntelligenceNetworkPanel, {
+        copy: en.monitor,
+        catalog,
+        showRequest: false,
+        presentation: "panel",
+        onRequestSource: () => undefined,
+        onClose: () => undefined,
+        onCreateCapability: () => undefined,
+        onCreateSource: () => undefined,
+      }),
+    );
+    assert.match(panel, /data-network-close/);
+    assert.match(panel, />Close</);
     const request = renderToStaticMarkup(
       createElement(IntelligenceNetworkPanel, {
         copy: en.monitor,
@@ -256,6 +396,8 @@ describe("guided monitor creation", () => {
         onRequestSource: () => undefined,
         onClose: () => undefined,
         onBackToNetwork: () => undefined,
+        onCreateCapability: () => undefined,
+        onCreateSource: () => undefined,
       }),
     );
     assert.match(request, /data-coverage-request/);
@@ -263,6 +405,110 @@ describe("guided monitor creation", () => {
     assert.match(request, /Company or brand/);
     assert.match(request, /Website URL/);
     assert.doesNotMatch(request, /Preview|not submitted or saved|data-source-request-preview/);
+    assert.match(request, /Your market\. Your intelligence\./);
+  });
+
+  it("prefills contextual creation and keeps market scope explicit", () => {
+    const catalog = customerIntelligenceCatalog();
+    assert.deepEqual(networkCoverageProjection(catalog).metrics, {
+      industries: 1,
+      sources: 4,
+      capabilities: 1,
+    });
+    const hidden = {
+      ...catalog,
+      industries: [...catalog.industries, { id: "automotive", displayName: "Automotive" }],
+      capabilities: [
+        ...catalog.capabilities,
+        {
+          ...catalog.capabilities[0]!,
+          id: "PRICING_INTELLIGENCE",
+          displayName: "Pricing Intelligence",
+          description: "Do not show",
+          industryIds: ["automotive"],
+          compatibleSourceIds: [],
+          availability: "unavailable" as "available",
+        },
+      ],
+    } as CustomerIntelligenceCatalog;
+    assert.deepEqual(networkCoverageProjection(hidden).metrics, {
+      industries: 1,
+      sources: 4,
+      capabilities: 1,
+    });
+    const fromCapability = resolveContextualCreation(catalog, {
+      industryId: "fashion-apparel",
+      capabilityId: "BESTSELLER_INTELLIGENCE",
+    });
+    assert.equal(fromCapability.step, "sources");
+    assert.equal(fromCapability.industryId, "fashion-apparel");
+    assert.equal(fromCapability.capabilityId, "BESTSELLER_INTELLIGENCE");
+    assert.equal(fromCapability.analysisMethod, "");
+    assert.deepEqual(fromCapability.sourceIds, []);
+    const fromSource = resolveContextualCreation(catalog, {
+      sourceId: "toscane",
+    });
+    assert.equal(fromSource.step, "scope");
+    assert.deepEqual(fromSource.sourceIds, ["toscane"]);
+    assert.equal(fromSource.analysisMethod, "automatic");
+    assert.equal(fromSource.capabilityId, "BESTSELLER_INTELLIGENCE");
+    const rejected = resolveContextualCreation(catalog, {
+      industryId: "automotive",
+      capabilityId: "EMERGING_TREND_INTELLIGENCE",
+      sourceId: "zara",
+    });
+    assert.equal(rejected.industryId, "fashion-apparel");
+    assert.equal(rejected.capabilityId, "BESTSELLER_INTELLIGENCE");
+    assert.deepEqual(rejected.sourceIds, []);
+    assert.equal(rejected.analysisMethod, "");
+    assert.equal(rejected.step, "sources");
+    const scope = renderToStaticMarkup(
+      createElement(MonitorCreation, {
+        copy: en.monitor,
+        locale: "en",
+        catalog,
+        step: fromSource.step,
+        draft: {
+          id: null,
+          name: "",
+          industryId: fromSource.industryId,
+          capabilityId: fromSource.capabilityId,
+          classified: true,
+          analysisMethod: fromSource.analysisMethod,
+          sourceIds: [...fromSource.sourceIds],
+          scopes: {
+            toscane: { mode: "categories", categories: [], selectedKeys: [], status: "idle" },
+          },
+        },
+        mixed: false,
+        saving: false,
+        companionConnected: false,
+        onIndustry: () => undefined,
+        onCapability: () => undefined,
+        onAnalysisMethod: () => undefined,
+        onToggleSource: () => undefined,
+        onScopeMode: () => undefined,
+        onToggleCategory: () => undefined,
+        onName: () => undefined,
+        onContinue: () => undefined,
+        onBack: () => undefined,
+        onReviewStep: () => undefined,
+        onActivate: () => undefined,
+        onCancel: () => undefined,
+        onConnectCompanion: () => undefined,
+        onDisconnectCompanion: () => undefined,
+        onDiscoverCategories: () => undefined,
+      }),
+    );
+    assert.match(scope, /data-creation-step="scope"/);
+    assert.match(scope, />Continue</);
+    assert.match(scope, />Back</);
+    assert.match(scope, />Cancel</);
+    assert.match(scope, /Toscane/);
+    assert.match(scope, /Selected categories/);
+    assert.match(scope, /Entire catalog/);
+    assert.doesNotMatch(scope, /Activate monitor/);
+    assert.doesNotMatch(scope, /data-new-monitor/);
   });
 
   it("applies the server default, rejects unsupported choices, and preserves custom criteria", async () => {
@@ -529,6 +775,10 @@ describe("market intelligence languages", () => {
       "Your market is unique. Tell us which brands, competitors or markets you would like Athena to cover.",
     );
     assert.equal(en.monitor.intelligence.capabilities.BESTSELLER_INTELLIGENCE.description, BESTSELLER_INTELLIGENCE_DESCRIPTION);
+    assert.equal(en.monitor.intelligence.capabilities.BESTSELLER_INTELLIGENCE.create, "Create a Bestseller Monitor");
+    assert.equal(en.monitor.intelligence.showcase.heroTitle, "An intelligence network built around your market.");
+    assert.equal(new Set(dictionaries.map((messages) => messages.monitor.intelligence.showcase.heroTitle)).size, 6);
+    assert.equal(new Set(dictionaries.map((messages) => messages.monitor.intelligence.showcase.expansionTitle)).size, 6);
     assert.equal(en.monitor.title, "Market Intelligence");
     assert.equal(
       en.monitor.subtitle,

@@ -25,11 +25,6 @@ export type DiscoveredCategory = {
   label: string;
 };
 
-export type ListingContinuation =
-  | { kind: "next"; url: string }
-  | { kind: "end" }
-  | { kind: "unresolved" };
-
 const LOAD_MORE = /load more|show more|voir plus|afficher plus|mehr anzeigen|carica altri|ver más|ver mais|page-next|pagination-next/i;
 
 function sameCategory(left: string, right: string): boolean {
@@ -131,13 +126,18 @@ function parseListingCount(raw: string): number | null {
   return Number.isSafeInteger(value) ? value : null;
 }
 
+const LISTING_TOTAL_LABEL = /(?:produits?|products?|articles?|r[ée]sultats?|results?)\b/i;
+
+export type DeclaredListingCount = { count: number | null; conflict: boolean };
+
 /**
  * Retailer listing totals are product-link counts, not unique product-family counts.
  * Disagreeing totals are ignored so a family-sized number cannot close the category.
+ * `.product-search-count` counts only inside `.product-search-results` with a results label.
  */
-function declaredListingCount($: cheerio.CheerioAPI): number | null {
-  const nodes = $(".result-count, .search-result-count, .product-count, [data-product-count], [data-result-count]");
+export function declaredListingCount($: cheerio.CheerioAPI): DeclaredListingCount {
   const totals: number[] = [];
+  const nodes = $(".result-count, .search-result-count, .product-count, [data-product-count], [data-result-count]");
   nodes.each((_, element) => {
     const node = $(element);
     const data = node.attr("data-product-count") ?? node.attr("data-result-count") ?? node.attr("data-count");
@@ -149,9 +149,20 @@ function declaredListingCount($: cheerio.CheerioAPI): number | null {
     const chosen = data != null ? parseListingCount(data) : parseListingCount((ofTotal?.[1] ?? labeled?.[1] ?? ""));
     if (chosen != null) totals.push(chosen);
   });
-  if (totals.length === 0) return null;
-  const first = totals[0];
-  return totals.every((value) => value === first) ? first : null;
+  $(".product-search-results").each((_, element) => {
+    const root = $(element);
+    const countNode = root.find(".product-search-count").first();
+    if (!countNode.length) return;
+    const compact = countNode.text().replace(/\s+/g, "");
+    if (!/^\d{1,6}$/.test(compact)) return;
+    if (!LISTING_TOTAL_LABEL.test(root.text().replace(/\s+/g, " "))) return;
+    const chosen = Number(compact);
+    if (Number.isSafeInteger(chosen)) totals.push(chosen);
+  });
+  if (totals.length === 0) return { count: null, conflict: false };
+  const first = totals[0]!;
+  if (!totals.every((value) => value === first)) return { count: null, conflict: true };
+  return { count: first, conflict: false };
 }
 
 function controlIsDisabled(node: { attr: (name: string) => string | undefined }): boolean {
@@ -163,24 +174,65 @@ function controlIsDisabled(node: { attr: (name: string) => string | undefined })
   );
 }
 
-function enumerationMatchesListing(html: string, pageUrl: string, declared: number): boolean {
+function enumerationMatchesListing(pageUrl: string, declared: number, enumeratedLinks: number): boolean {
   const offset = listingOffset(pageUrl);
   if (offset == null) return false;
-  const links = collectCategoryGridLinks(html, pageUrl);
-  if (links.length >= MONITOR_LIMITS.maxProductUrls) return false;
-  return offset + links.length === declared;
+  if (enumeratedLinks >= MONITOR_LIMITS.maxProductUrls) return false;
+  return offset + enumeratedLinks === declared;
+}
+
+/** Product-image carousels are not category pagination or load-more controls. */
+function isProductImageCarouselControl(node: { attr: (name: string) => string | undefined }): boolean {
+  const className = node.attr("class") ?? "";
+  const href = node.attr("href") ?? "";
+  const slide = (node.attr("data-slide") ?? "").toLowerCase();
+  if (/(^|\s)carousel-control(\s|$)/i.test(className)) return true;
+  if (slide === "next" || slide === "prev" || slide === "previous") return true;
+  if (/^#carousel-/i.test(href)) return true;
+  return false;
+}
+
+export type ListingEvidence =
+  | "next_page"
+  | "load_more"
+  | "declared_count"
+  | "earlier_page"
+  | "disabled_pager"
+  | "declared_mismatch"
+  | "declared_conflict"
+  | "unresolved";
+
+export type ListingContinuation = {
+  kind: "next" | "end" | "unresolved";
+  url?: string;
+  declaredCount: number | null;
+  enumeratedLinks: number;
+  evidence: ListingEvidence;
+};
+
+function continuation(
+  kind: ListingContinuation["kind"],
+  evidence: ListingEvidence,
+  declaredCount: number | null,
+  enumeratedLinks: number,
+  url?: string,
+): ListingContinuation {
+  return url ? { kind, url, declaredCount, enumeratedLinks, evidence } : { kind, declaredCount, enumeratedLinks, evidence };
 }
 
 export function listingContinuation(html: string, pageUrl: string): ListingContinuation {
   const $ = cheerio.load(html);
+  const enumeratedLinks = collectCategoryGridLinks(html, pageUrl).length;
+  const declared = declaredListingCount($);
+  const declaredCount = declared.count;
   const nextHref = $("a[rel='next']").attr("href") ?? $("link[rel='next']").attr("href") ?? null;
   if (nextHref) {
     try {
       const next = acceptableListingUrl(new URL(nextHref, pageUrl).toString(), pageUrl);
-      if (next) return { kind: "next", url: next };
-      return { kind: "unresolved" };
+      if (next) return continuation("next", "next_page", declaredCount, enumeratedLinks, next);
+      return continuation("unresolved", "unresolved", declaredCount, enumeratedLinks);
     } catch {
-      return { kind: "unresolved" };
+      return continuation("unresolved", "unresolved", declaredCount, enumeratedLinks);
     }
   }
 
@@ -191,7 +243,7 @@ export function listingContinuation(html: string, pageUrl: string): ListingConti
     currentStart = Number(current.searchParams.get("start") ?? "0");
     currentPage = Number(current.searchParams.get("page") ?? current.searchParams.get("pageNumber") ?? "1");
   } catch {
-    return { kind: "unresolved" };
+    return continuation("unresolved", "unresolved", declaredCount, enumeratedLinks);
   }
 
   const best: { url: string; rank: number; found: boolean } = { url: "", rank: -1, found: false };
@@ -202,6 +254,7 @@ export function listingContinuation(html: string, pageUrl: string): ListingConti
   let sawCurrentPage = false;
   $("a[href], button").each((_, element) => {
     const node = $(element);
+    if (isProductImageCarouselControl(node)) return;
     const text = `${node.text()} ${node.attr("class") ?? ""} ${node.attr("aria-label") ?? ""} ${node.attr("rel") ?? ""}`;
     const href = node.attr("href");
     const disabled = controlIsDisabled(node);
@@ -242,17 +295,17 @@ export function listingContinuation(html: string, pageUrl: string): ListingConti
   $("[aria-current='page']").each((_, element) => {
     if (/^\d+$/.test($(element).text().replace(/\s+/g, ""))) sawCurrentPage = true;
   });
-  if (best.found) return { kind: "next", url: best.url };
-  if (enabledLoadMore) return { kind: "unresolved" };
-
-  const declared = declaredListingCount($);
-  if (declared != null) {
-    return enumerationMatchesListing(html, pageUrl, declared) ? { kind: "end" } : { kind: "unresolved" };
+  if (best.found) return continuation("next", "next_page", declaredCount, enumeratedLinks, best.url);
+  if (enabledLoadMore) return continuation("unresolved", "load_more", declaredCount, enumeratedLinks);
+  if (declaredCount != null) {
+    return enumerationMatchesListing(pageUrl, declaredCount, enumeratedLinks)
+      ? continuation("end", "declared_count", declaredCount, enumeratedLinks)
+      : continuation("unresolved", "declared_mismatch", declaredCount, enumeratedLinks);
   }
-  if (disabledForward) return { kind: "unresolved" };
-  if (sawEarlierPage) return { kind: "end" };
-  if (disabledTerminator && sawCurrentPage) return { kind: "end" };
-  return { kind: "unresolved" };
+  if (disabledForward) return continuation("unresolved", declared.conflict ? "declared_conflict" : "unresolved", null, enumeratedLinks);
+  if (sawEarlierPage) return continuation("end", "earlier_page", null, enumeratedLinks);
+  if (disabledTerminator && sawCurrentPage) return continuation("end", "disabled_pager", null, enumeratedLinks);
+  return continuation("unresolved", declared.conflict ? "declared_conflict" : "unresolved", null, enumeratedLinks);
 }
 
 export type AssignedStop = "completed_category" | "partial_sample" | "interrupted" | "access_denied" | "cancelled";
@@ -264,10 +317,14 @@ export function classifyAssignedStop(input: {
   unresolvedContinuation: boolean;
   accessDenied: boolean;
   cancelled: boolean;
+  /** A required page timed out or could not be read. That is not complete coverage. */
+  unreliableRead?: boolean;
+  /** A product page that could not be extracted is not complete coverage. */
+  extractionFailed?: boolean;
 }): { stop: AssignedStop; completeCategoryCoverage: boolean } {
   if (input.cancelled) return { stop: "cancelled", completeCategoryCoverage: false };
   if (input.accessDenied) return { stop: "access_denied", completeCategoryCoverage: false };
-  if (input.safetyBoundHit || input.unresolvedContinuation) {
+  if (input.safetyBoundHit || input.unresolvedContinuation || input.unreliableRead || input.extractionFailed) {
     return { stop: "partial_sample", completeCategoryCoverage: false };
   }
   if (input.categoriesRequested > 0 && input.categoriesEnded === input.categoriesRequested) {

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Athena Intelligence Companion",
-  "version": "0.2.0",
+  "version": "0.3.4",
   "description": "Collect market intelligence from a retailer page you already have open and send it to Athena.",
   "action": {
     "default_popup": "popup.html",
@@ -10,7 +10,7 @@
   "background": {
     "service_worker": "background.js"
   },
-  "permissions": ["activeTab", "storage", "scripting"],
+  "permissions": ["activeTab", "alarms", "storage", "scripting"],
   "host_permissions": [
     "http://localhost/*",
     "http://127.0.0.1/*",

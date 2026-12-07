@@ -1,17 +1,40 @@
+import { serializeMonitorLocation, workspaceLocation } from "@/lib/monitor/monitorNavigation";
 import { PRODUCTION_ATHENA_ORIGIN } from "./athenaOrigin";
-import { companionCopy, companionLanguage, type CompanionCopy } from "./copy";
+import {
+  assignmentStorageKey,
+  presentCollectionCounts,
+  presentMonitorName,
+  resolveAssignmentLive,
+  type AssignmentProgress,
+  type PriorRetailerOutcome,
+} from "./assignmentState";
+import { fillCompanion, companionCopy, companionLanguage, type CompanionCopy } from "./copy";
+import { isExtensionContextInvalidated } from "./extensionContext";
 import {
   collectionProgress,
+  companionChromeActions,
+  companionStatusCopy,
   companionView,
   sameCategory,
   scopeLabel,
+  showsTerminalSummary,
   type CompanionView,
 } from "./interaction";
-import { LANGUAGE_KEY, PROGRESS_KEY, type CompanionLiveProgress, type CompanionRequest } from "./model";
+import { LANGUAGE_KEY, type CompanionRequest } from "./model";
+import { parseTerminalWatch, TERMINAL_WATCH_KEY, type TerminalWatch } from "./supervision";
 import { detectSfraRetailer, type SfraRetailerConfig } from "./retailers";
 
 type Tab = { id?: number; url?: string };
 type ActiveTab = { id: number; url: string; retailer: SfraRetailerConfig };
+type TerminalOutcome = {
+  jobId: string;
+  monitorId: string;
+  monitorName: string;
+  status: string;
+  acceptedTotal: number;
+  analyzedRetailers: string[];
+};
+
 type Assignment = {
   jobId?: string;
   sourceId?: string;
@@ -19,6 +42,12 @@ type Assignment = {
   categoryUrls?: string[];
   contract?: unknown;
   monitorId?: string;
+  monitorName?: string;
+  acceptedTotal?: number;
+  retailerAccepted?: number;
+  retailerPosition?: number;
+  requiredRetailers?: number;
+  priorOutcome?: PriorRetailerOutcome;
 };
 
 type ExtensionChrome = {
@@ -63,40 +92,78 @@ function browserLanguages(): string[] {
   return languages;
 }
 
-async function connection(): Promise<{ connected: boolean; origin: string | null; language: unknown }> {
-  const response = await extensionChrome().runtime.sendMessage({ type: "connection-status" });
-  const record = response && typeof response === "object" ? (response as { connected?: boolean; athenaOrigin?: unknown; language?: unknown }) : {};
+async function connection(): Promise<{ connected: boolean; origin: string | null; language: unknown; invalidated: boolean }> {
+  try {
+    const response = await extensionChrome().runtime.sendMessage({ type: "connection-status" });
+    const record = response && typeof response === "object" ? (response as { connected?: boolean; athenaOrigin?: unknown; language?: unknown }) : {};
+    return {
+      connected: record.connected === true,
+      origin: typeof record.athenaOrigin === "string" ? record.athenaOrigin : null,
+      language: record.language,
+      invalidated: false,
+    };
+  } catch (error) {
+    return { connected: false, origin: null, language: null, invalidated: isExtensionContextInvalidated(error) };
+  }
+}
+
+async function liveForAssignment(assignment: Assignment | null): Promise<AssignmentProgress | null> {
+  if (!assignment?.jobId || !assignment.sourceId) return null;
+  const key = assignmentStorageKey(assignment.jobId, assignment.sourceId);
+  const stored = await extensionChrome().storage.local.get(key);
+  return resolveAssignmentLive({
+    stored: stored[key],
+    jobId: assignment.jobId,
+    sourceId: assignment.sourceId,
+    monitorName: typeof assignment.monitorName === "string" ? assignment.monitorName : null,
+    executionCollected: typeof assignment.acceptedTotal === "number" ? assignment.acceptedTotal : 0,
+  });
+}
+
+function parseTerminalOutcome(value: unknown): TerminalOutcome | null {
+  if (!value || typeof value !== "object") return null;
+  const record = value as Partial<TerminalOutcome>;
+  if (typeof record.jobId !== "string" || typeof record.monitorId !== "string" || typeof record.status !== "string") return null;
+  if (record.status !== "completed" && record.status !== "partial" && record.status !== "failed" && record.status !== "blocked" && record.status !== "cancelled") {
+    return null;
+  }
+  const acceptedTotal = typeof record.acceptedTotal === "number" && record.acceptedTotal >= 0 ? Math.floor(record.acceptedTotal) : 0;
+  const analyzedRetailers = Array.isArray(record.analyzedRetailers)
+    ? record.analyzedRetailers.filter((item): item is string => typeof item === "string" && item.trim().length > 0).map((item) => item.trim())
+    : [];
   return {
-    connected: record.connected === true,
-    origin: typeof record.athenaOrigin === "string" ? record.athenaOrigin : null,
-    language: record.language,
+    jobId: record.jobId,
+    monitorId: record.monitorId,
+    monitorName: typeof record.monitorName === "string" ? record.monitorName : "",
+    status: record.status,
+    acceptedTotal,
+    analyzedRetailers,
   };
 }
 
-async function liveProgress(): Promise<CompanionLiveProgress> {
-  const stored = await extensionChrome().storage.local.get(PROGRESS_KEY);
-  const value = stored[PROGRESS_KEY];
-  if (!value || typeof value !== "object") return { phase: "idle", collected: 0, serverStatus: null };
-  const record = value as Partial<CompanionLiveProgress>;
-  const phase = record.phase === "collecting" || record.phase === "finalizing" || record.phase === "settled" ? record.phase : "idle";
-  return {
-    phase,
-    collected: typeof record.collected === "number" ? record.collected : 0,
-    serverStatus: typeof record.serverStatus === "string" ? record.serverStatus : null,
-  };
-}
-
-async function readAssignment(): Promise<{ assignment: Assignment | null; updateRequired: boolean }> {
+async function readSession(watch: TerminalWatch | null): Promise<{
+  assignment: Assignment | null;
+  terminal: TerminalOutcome | null;
+  updateRequired: boolean;
+}> {
+  const path = watch?.jobId
+    ? `/api/monitor/companion/session?jobId=${encodeURIComponent(watch.jobId)}`
+    : "/api/monitor/companion/session";
   const response = await extensionChrome().runtime.sendMessage({
     type: "companion-api",
-    path: "/api/monitor/companion/session",
+    path,
     method: "GET",
   });
-  const record = response && typeof response === "object" ? (response as { ok?: boolean; assignment?: Assignment; error?: { code?: string } }) : {};
-  if (record.error?.code === "COMPANION_UPDATE_REQUIRED") return { assignment: null, updateRequired: true };
+  const record = response && typeof response === "object"
+    ? (response as { ok?: boolean; assignment?: Assignment; terminal?: unknown; error?: { code?: string } })
+    : {};
+  if (record.error?.code === "COMPANION_UPDATE_REQUIRED") return { assignment: null, terminal: null, updateRequired: true };
   const assignment = record.assignment && typeof record.assignment === "object" ? record.assignment : null;
-  if (!assignment?.jobId || !Array.isArray(assignment.categoryUrls)) return { assignment: null, updateRequired: false };
-  return { assignment, updateRequired: false };
+  if (assignment?.jobId && Array.isArray(assignment.categoryUrls)) {
+    return { assignment, terminal: null, updateRequired: false };
+  }
+  if (record.error) return { assignment: null, terminal: null, updateRequired: false };
+  return { assignment: null, terminal: parseTerminalOutcome(record.terminal), updateRequired: false };
 }
 
 function supportedTab(tab: Tab | undefined): ActiveTab | null {
@@ -112,73 +179,116 @@ function supportedTab(tab: Tab | undefined): ActiveTab | null {
   }
 }
 
+function visibleLive(assignment: Assignment | null, live: AssignmentProgress | null, onSelected: boolean): {
+  phase: AssignmentProgress["phase"];
+  serverStatus: string | null;
+  priorOutcome: PriorRetailerOutcome;
+} {
+  const phase = live?.phase ?? "idle";
+  const prior = assignment?.priorOutcome === "complete" || assignment?.priorOutcome === "limited" || assignment?.priorOutcome === "failed"
+    ? assignment.priorOutcome
+    : live?.priorOutcome ?? null;
+  if (assignment?.jobId && !onSelected && phase === "idle" && prior) {
+    return { phase: "settled", serverStatus: "next_retailer", priorOutcome: prior };
+  }
+  return { phase, serverStatus: live?.serverStatus ?? null, priorOutcome: live?.priorOutcome ?? null };
+}
+
+function countValue(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.floor(value) : 0;
+}
+
 function paint(input: {
   copy: CompanionCopy;
   view: CompanionView;
   retailer: string;
   analysis: string;
   scope: string;
-  collected: number;
+  position: string;
+  retailerCollected: number;
+  totalCollected: number;
   progressMode: "indeterminate" | "determinate";
   expected: number | null;
   connected: boolean;
   busy: boolean;
+  priorOutcome: PriorRetailerOutcome;
+  invalidated: boolean;
+  terminal: { monitorName: string; retailers: string; outcome: string; acceptedTotal: number } | null;
 }): void {
-  document.documentElement.lang = document.documentElement.lang || "en";
   element("title").textContent = input.copy.name;
   element("connection").textContent = input.connected ? input.copy.connected : input.copy.notConnected;
+  const terminalLayout = input.terminal != null;
+  element<HTMLElement>("assignment").hidden = terminalLayout;
+  element<HTMLElement>("terminal").hidden = !terminalLayout;
   element("retailer-label").textContent = input.copy.retailer;
   element("analysis-label").textContent = input.copy.analysis;
   element("scope-label").textContent = input.copy.scope;
   element("retailer").textContent = input.retailer || input.copy.noRetailer;
   element("analysis").textContent = input.analysis || "—";
   element("scope").textContent = input.scope || "—";
-  const statement: Record<CompanionView, string> = {
-    unsupported: input.copy.unsupported,
-    disconnected: input.copy.disconnected,
-    "update-required": input.copy.updateRequired,
-    idle: input.copy.idle,
-    "awaiting-category": input.copy.awaiting,
-    ready: input.copy.ready,
-    collecting: input.copy.collecting,
-    finalizing: input.copy.finalizing,
-    completed: input.copy.completed,
-    partial: input.copy.partial,
-    failed: input.copy.failed,
-  };
-  element("action").textContent = statement[input.view];
-  element("count").textContent = `${input.copy.collected}: ${input.collected}`;
+  const positionRow = element<HTMLParagraphElement>("position-row");
+  positionRow.hidden = terminalLayout || !input.position;
+  element("position").textContent = input.position;
+  element("terminal-monitor-label").textContent = input.copy.analysis;
+  element("terminal-retailers-label").textContent = input.copy.terminalRetailers;
+  element("terminal-outcome-label").textContent = input.copy.terminalOutcome;
+  element("terminal-monitor").textContent = input.terminal?.monitorName || "—";
+  element("terminal-retailers").textContent = input.terminal?.retailers || "—";
+  element("terminal-outcome").textContent = input.terminal?.outcome || "—";
+  element("terminal-count").textContent = input.terminal
+    ? `${input.copy.terminalProducts}: ${input.terminal.acceptedTotal}`
+    : "";
+  element("action").textContent = companionStatusCopy(input.view, input.copy, input.priorOutcome);
+  element("count").textContent = terminalLayout
+    ? ""
+    : input.retailer
+      ? `${fillCompanion(input.copy.retailerCollected, { retailer: input.retailer })}: ${input.retailerCollected}`
+      : `${input.copy.collected}: ${input.retailerCollected}`;
+  element("total").textContent = terminalLayout ? "" : `${input.copy.totalCollected}: ${input.totalCollected}`;
   const progress = element<HTMLDivElement>("progress");
   const moving = input.view === "collecting" || input.view === "finalizing";
   progress.hidden = !moving;
   progress.dataset.mode = input.progressMode;
   if (input.progressMode === "determinate" && input.expected) {
-    progress.style.setProperty("--progress", String(input.collected / input.expected));
+    progress.style.setProperty("--progress", String(input.retailerCollected / input.expected));
   }
+  const actions = companionChromeActions(input.view);
   const primary = element<HTMLButtonElement>("primary");
   const primaryLabel =
     input.view === "disconnected"
       ? input.copy.connect
       : input.view === "ready"
         ? input.copy.collect
-        : input.view === "completed" || input.view === "partial"
-          ? input.copy.viewResults
-          : input.copy.openAthena;
+        : input.view === "next-retailer"
+          ? input.copy.continueNext
+          : input.view === "partial"
+          ? input.copy.viewAvailable
+          : input.view === "completed"
+            ? input.copy.viewResults
+            : input.copy.openAthena;
   primary.textContent = primaryLabel;
-  primary.hidden = input.view === "awaiting-category";
-  primary.disabled = input.busy || input.view === "collecting" || input.view === "finalizing" || input.view === "awaiting-category";
+  primary.hidden = !actions.primary;
+  primary.disabled = input.busy;
   const discover = element<HTMLButtonElement>("discover");
   discover.textContent = input.copy.discover;
-  discover.hidden = !input.connected || input.view === "unsupported" || input.view === "collecting" || input.view === "finalizing";
+  discover.hidden = !input.connected || input.terminal != null || input.view === "unsupported" || input.view === "collecting" || input.view === "finalizing";
   discover.disabled = input.busy;
-  element<HTMLButtonElement>("open").textContent = input.copy.openAthena;
+  const open = element<HTMLButtonElement>("open");
+  open.textContent = input.copy.openAthena;
+  open.hidden = !actions.openAthena;
   const disconnect = element<HTMLButtonElement>("disconnect");
   disconnect.textContent = input.copy.disconnect;
   disconnect.hidden = !input.connected;
   const note = element<HTMLParagraphElement>("error");
-  if (input.view === "update-required") {
+  if (input.invalidated) {
+    note.hidden = false;
+    note.textContent = input.copy.refreshPage;
+  } else if (input.view === "update-required") {
     note.hidden = false;
     note.textContent = input.copy.updateHow;
+  } else if (input.view === "disconnected") {
+    note.hidden = false;
+    note.textContent = input.copy.pairingRefresh;
   } else {
     note.hidden = true;
     note.textContent = "";
@@ -193,6 +303,7 @@ async function send(tabId: number, message: CompanionRequest): Promise<unknown> 
 async function main(): Promise<void> {
   const link = await connection();
   let connected = link.connected;
+  let invalidated = link.invalidated;
   const storedLanguage = await extensionChrome().storage.local.get(LANGUAGE_KEY);
   const language = companionLanguage(link.language ?? storedLanguage[LANGUAGE_KEY], browserLanguages());
   const copy = companionCopy(language);
@@ -201,84 +312,147 @@ async function main(): Promise<void> {
   const active = supportedTab(tab);
   const origin = link.origin ?? PRODUCTION_ATHENA_ORIGIN;
   let assignment: Assignment | null = null;
+  let terminal: TerminalOutcome | null = null;
   let updateRequired = false;
-  let live = await liveProgress();
-  if (connected && active) {
+  let live = await liveForAssignment(null);
+  if (connected) {
     try {
-      const session = await readAssignment();
+      const storedWatch = await extensionChrome().storage.local.get(TERMINAL_WATCH_KEY);
+      const session = await readSession(parseTerminalWatch(storedWatch[TERMINAL_WATCH_KEY]));
       assignment = session.assignment;
+      terminal = assignment ? null : session.terminal;
       updateRequired = session.updateRequired;
-    } catch {
+      live = await liveForAssignment(assignment);
+    } catch (error) {
       assignment = null;
+      terminal = null;
+      if (isExtensionContextInvalidated(error)) invalidated = true;
     }
   }
+  const resultUrl = terminal
+    ? `${origin}/monitor${serializeMonitorLocation(workspaceLocation(terminal.monitorId, "latest", terminal.jobId))}`
+    : null;
   const onSelected =
     Boolean(active && assignment?.categoryUrls && sameCategory(active.url, assignment.categoryUrls)) &&
     (!assignment?.sourceId || SOURCE_HOST[assignment.sourceId] === active?.retailer.id);
-  const render = (busy: boolean) => {
-    const progress = collectionProgress(live.collected, null);
-    paint({
-      copy,
-      view: companionView({
-        supportedRetailer: Boolean(active),
-        connected,
-        contract: assignment?.contract,
-        updateRequired,
-        hasAssignment: Boolean(assignment?.jobId),
-        onSelectedCategory: onSelected,
-        phase: live.phase,
-        serverStatus: live.serverStatus,
-      }),
-      retailer: active?.retailer.label ?? "",
-      analysis: assignment?.retailer ?? "",
-      scope: assignment?.categoryUrls?.length ? scopeLabel(assignment.categoryUrls) : "",
-      collected: progress.collected,
-      progressMode: progress.mode,
-      expected: progress.expected,
-      connected,
-      busy,
-    });
+  const counts = () => {
+    if (assignment) {
+      return presentCollectionCounts({
+        serverAcceptedTotal: countValue(assignment.acceptedTotal),
+        serverRetailerAccepted: countValue(assignment.retailerAccepted),
+        localCollected: live ? live.collected : null,
+      });
+    }
+    if (terminal) return { retailer: terminal.acceptedTotal, total: terminal.acceptedTotal };
+    return { retailer: 0, total: 0 };
   };
-  render(false);
-
-  element("primary").addEventListener("click", () => {
-    const view = companionView({
+  const currentView = () => {
+    const visible = visibleLive(assignment, live, onSelected);
+    return companionView({
       supportedRetailer: Boolean(active),
       connected,
       contract: assignment?.contract,
       updateRequired,
       hasAssignment: Boolean(assignment?.jobId),
       onSelectedCategory: onSelected,
-      phase: live.phase,
-      serverStatus: live.serverStatus,
+      phase: terminal && !assignment ? "settled" : visible.phase,
+      serverStatus: terminal && !assignment ? terminal.status : visible.serverStatus,
+      liveApplies: !terminal || Boolean(assignment),
+      confirmedTerminal: Boolean(terminal) && !assignment,
     });
+  };
+  const render = (busy: boolean) => {
+    const shown = counts();
+    const progress = collectionProgress(shown.retailer, null);
+    const visible = visibleLive(assignment, live, onSelected);
+    const view = currentView();
+    const position =
+      assignment?.retailerPosition && assignment.requiredRetailers
+        ? fillCompanion(copy.position, { position: assignment.retailerPosition, total: assignment.requiredRetailers })
+        : "";
+    const terminalSummary = showsTerminalSummary({
+      confirmedTerminal: Boolean(terminal) && !assignment,
+      hasAssignment: Boolean(assignment?.jobId),
+    }) && terminal
+      ? {
+          monitorName: presentMonitorName(terminal.monitorName),
+          retailers: terminal.analyzedRetailers.join(", "),
+          outcome: companionStatusCopy(view, copy, null),
+          acceptedTotal: terminal.acceptedTotal,
+        }
+      : null;
+    paint({
+      copy,
+      view,
+      retailer: assignment ? assignment.retailer || active?.retailer.label || "" : terminalSummary ? "" : active?.retailer.label || "",
+      analysis: presentMonitorName(assignment?.monitorName || (terminal ? terminal.monitorName : live?.monitorName)),
+      scope: assignment?.categoryUrls?.length ? scopeLabel(assignment.categoryUrls) : "",
+      position,
+      retailerCollected: shown.retailer,
+      totalCollected: shown.total,
+      progressMode: progress.mode,
+      expected: progress.expected,
+      connected,
+      busy,
+      priorOutcome: assignment ? visible.priorOutcome : null,
+      invalidated,
+      terminal: terminalSummary,
+    });
+  };
+  render(false);
+
+  element("primary").addEventListener("click", () => {
+    const view = currentView();
+    if (resultUrl && (view === "completed" || view === "partial" || view === "failed")) {
+      void extensionChrome().tabs.create({ url: resultUrl });
+      return;
+    }
+    if (view === "next-retailer") {
+      const nextUrl = live?.nextUrl || assignment?.categoryUrls?.[0];
+      void extensionChrome().tabs.create({ url: nextUrl || `${origin}/monitor` });
+      return;
+    }
     if (view === "disconnected" || view === "update-required" || view === "completed" || view === "partial" || view === "idle" || view === "failed" || view === "unsupported") {
       void extensionChrome().tabs.create({ url: `${origin}/monitor` });
       return;
     }
     if (view !== "ready" || !active) return;
     void (async () => {
-      live = { phase: "collecting", collected: live.collected, serverStatus: null };
+      const baseline = live ?? {
+        jobId: assignment?.jobId ?? "",
+        sourceId: assignment?.sourceId ?? "",
+        generation: 0,
+        phase: "collecting" as const,
+        collected: countValue(assignment?.retailerAccepted),
+        executionCollected: countValue(assignment?.acceptedTotal),
+        serverStatus: null,
+        nextUrl: null,
+        nextRetailer: null,
+        priorOutcome: null,
+        monitorName: presentMonitorName(assignment?.monitorName) || null,
+      };
+      live = { ...baseline, phase: "collecting", serverStatus: null, nextUrl: null, nextRetailer: null, priorOutcome: null };
       render(true);
       const timer = window.setInterval(() => {
-        void liveProgress().then((next) => {
-          live = next.phase === "idle" ? { phase: "collecting", collected: next.collected, serverStatus: null } : next;
+        void liveForAssignment(assignment).then((next) => {
+          if (!next) return;
+          live = next.phase === "idle" ? { ...next, phase: "collecting", serverStatus: null } : next;
           render(true);
         });
       }, 800);
       try {
         const response = await send(active.id, { type: "collect-assigned" });
-        const record = response && typeof response === "object" ? (response as { ok?: boolean; error?: string; serverStatus?: string | null; collected?: number }) : {};
-        live = await liveProgress();
+        const record = response && typeof response === "object" ? (response as { ok?: boolean; error?: string }) : {};
+        live = (await liveForAssignment(assignment)) ?? live;
         if (record.ok !== true) {
-          live = { phase: "settled", collected: live.collected, serverStatus: live.serverStatus ?? "failed" };
+          live = { ...live, phase: "settled", serverStatus: live.serverStatus ?? "failed" };
           element<HTMLParagraphElement>("error").hidden = false;
           element<HTMLParagraphElement>("error").textContent = record.error ?? copy.failed;
         }
-      } catch {
-        live = { phase: "settled", collected: live.collected, serverStatus: "failed" };
+      } catch (error) {
+        live = live ? { ...live, phase: "settled", serverStatus: "failed" } : live;
         element<HTMLParagraphElement>("error").hidden = false;
-        element<HTMLParagraphElement>("error").textContent = copy.failed;
+        element<HTMLParagraphElement>("error").textContent = isExtensionContextInvalidated(error) ? copy.refreshPage : copy.failed;
       } finally {
         window.clearInterval(timer);
         render(false);
@@ -297,9 +471,9 @@ async function main(): Promise<void> {
           element<HTMLParagraphElement>("error").hidden = false;
           element<HTMLParagraphElement>("error").textContent = record.error ?? copy.failed;
         }
-      } catch {
+      } catch (error) {
         element<HTMLParagraphElement>("error").hidden = false;
-        element<HTMLParagraphElement>("error").textContent = copy.failed;
+        element<HTMLParagraphElement>("error").textContent = isExtensionContextInvalidated(error) ? copy.refreshPage : copy.failed;
       } finally {
         render(false);
       }
@@ -313,7 +487,11 @@ async function main(): Promise<void> {
     void extensionChrome().runtime.sendMessage({ type: "revoke-local" }).then(() => {
       connected = false;
       assignment = null;
-      live = { phase: "idle", collected: 0, serverStatus: null };
+      live = null;
+      render(false);
+    }).catch((error: unknown) => {
+      connected = false;
+      invalidated = isExtensionContextInvalidated(error);
       render(false);
     });
   });

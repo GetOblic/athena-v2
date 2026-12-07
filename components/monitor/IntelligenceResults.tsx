@@ -53,6 +53,10 @@ export function IntelligenceResults({
   onReset,
   onPage,
   historicalComparisonAvailable = false,
+  monitors = [],
+  selectedMonitorId = null,
+  selection = "ready",
+  onMonitor,
 }: {
   copy: TenantMessages["monitor"];
   locale: string;
@@ -83,6 +87,10 @@ export function IntelligenceResults({
   onReset: () => void;
   onPage: (page: number) => void;
   historicalComparisonAvailable?: boolean;
+  monitors?: readonly { id: string; name: string }[];
+  selectedMonitorId?: string | null;
+  selection?: "unselected" | "unanalyzed" | "ready";
+  onMonitor?: (monitorId: string) => void;
 }) {
   const view = copy.intelligence.resultsView;
   const executionLabel = scope.execution === "historical" ? view.scopeHistorical : scope.execution === "latest" ? view.scopeLatest : "";
@@ -96,8 +104,42 @@ export function IntelligenceResults({
     4: { classification: view.classStrong, count: distribution.strong },
     3: { classification: view.classEmerging, count: distribution.emerging },
   };
+  const monitorSelector = onMonitor ? (
+    <label className="mb-4 block max-w-md text-sm font-medium text-white/75">
+      {view.monitorSelector}
+      <select
+        className={fieldClass}
+        data-results-monitor-selector
+        aria-label={view.monitorSelector}
+        value={selectedMonitorId ?? ""}
+        onChange={(event) => onMonitor(event.target.value)}
+      >
+        <option value="">{view.noSelectionTitle}</option>
+        {monitors.map((monitor) => (
+          <option key={monitor.id} value={monitor.id}>
+            {monitor.name}
+          </option>
+        ))}
+      </select>
+    </label>
+  ) : null;
+  if (selection !== "ready") {
+    const unanalyzed = selection === "unanalyzed";
+    return (
+      <section data-intelligence-results data-results-selection={selection} aria-busy={loading}>
+        {monitorSelector}
+        <div className="rounded-[24px] border border-white/10 bg-[var(--athena-card)] p-6">
+          <h3 className="text-lg font-semibold text-white">{unanalyzed ? view.unanalyzedTitle : view.noSelectionTitle}</h3>
+          <p className="mt-2 max-w-xl text-sm leading-6 text-white/60">
+            {unanalyzed ? view.unanalyzedBody : view.noSelectionBody}
+          </p>
+        </div>
+      </section>
+    );
+  }
   return (
-    <section data-intelligence-results aria-busy={loading}>
+    <section data-intelligence-results data-results-selection="ready" aria-busy={loading}>
+      {monitorSelector}
       <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
         <div>
           {scope.monitorName ? (
@@ -204,8 +246,8 @@ export function IntelligenceResults({
           >
             <option value="">{view.allSources}</option>
             {filterSources.map((source) => (
-              <option key={source.id} value={source.id}>
-                {source.name}
+              <option key={source.id} value={source.id} disabled={source.analyzed === false} data-source-analyzed={source.analyzed === false ? "false" : "true"}>
+                {source.analyzed === false ? `${source.name} — ${copy.tasks.retailerNotReached}` : source.name}
               </option>
             ))}
           </select>

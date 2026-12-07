@@ -1,0 +1,42 @@
+{
+  "release": "monitor-3-m38l1",
+  "branch": "session/20261206-monitor-3",
+  "parent": "46465ac894c8c038eba33767c712e78d0c39716f",
+  "buildId": "u8hEW-3_CTrH-IAwkBdFH",
+  "companionVersion": "0.3.4",
+  "companionDistributionPath": "prototype/monitor/chrome-companion",
+  "companionLoadableFileCount": 7,
+  "companionLoadableBytes": 835272,
+  "companionPermissions": ["activeTab", "alarms", "storage", "scripting"],
+  "companionOrigins": [
+    "http://localhost/*",
+    "http://127.0.0.1/*",
+    "https://athena-v2.getoblic.com/*"
+  ],
+  "companionChecksums": {
+    "manifest.json": "f0917bc41216aaf7ac25f43f7d16dde7c0f032cb765ace1e4e06b155d68759f7",
+    "content.js": "b71993c0ec306f1c9d7f41da04160b9807055c0743e65c00c7c57464ea8fd07c",
+    "popup.js": "854f409f9c03e7edfb7049702e9d2326b0bd3a99b8996534c4e8f94eaa8a92fe",
+    "background.js": "8630988948500674fcbb29c3e24b1ce442c43f3465df3e02c85b47c171ed55b1",
+    "bridge.js": "480681008659d61ef47462eb840ccf33c9478010d6a8bdada4818247f270fb20"
+  },
+  "acceptedExecution": {
+    "monitorId": "8cb8bd92-1711-46d2-8200-56eef589041d",
+    "jobId": "43477717-a80b-480e-9986-0a1def5dd4a3",
+    "status": "completed",
+    "coverageClass": "completed_category"
+  },
+  "deployment": {
+    "scope": "web",
+    "publicUrl": "https://athena-v2.getoblic.com",
+    "applicationPath": "/home/master/applications/esusfxktea/public_html",
+    "databaseMigrationRequired": false,
+    "intelligenceWorkerRebuildRequired": false,
+    "monitorWorkerRebuildRequired": false
+  },
+  "validation": {
+    "monitorTests": 279,
+    "typecheck": "pass",
+    "productionBuild": "pass"
+  }
+}

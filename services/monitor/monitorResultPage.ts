@@ -22,6 +22,8 @@ export type MonitorObservationFact = {
   thresholdMatch: boolean | null;
   publicObservationId: string;
   category: string | null;
+  /** Assigned acquisition category identities. Product breadcrumb text is `category`. */
+  categoryIds?: string[];
   priceAmount: string | null;
   currency: string | null;
   distinctVariationCount: number | null;
@@ -169,6 +171,7 @@ export function factFromObservation(observation: MonitorObservation): MonitorObs
     thresholdMatch: observation.thresholdMatch,
     publicObservationId: observation.publicObservationId,
     category: observation.payload.category,
+    categoryIds: observation.categoryIds,
     priceAmount: observation.payload.price.amount,
     currency: observation.payload.price.currency,
     distinctVariationCount: observation.payload.distinctVariationCount,
@@ -212,7 +215,7 @@ export function observationFromFact(
     adapterVersion: "",
     schemaVersion: 1,
     contentKey: "",
-    categoryIds: [],
+    categoryIds: fact.categoryIds ?? [],
     discoveryCoverageId: null,
     createdAt: fact.observedAt,
   };

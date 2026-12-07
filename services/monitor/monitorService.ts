@@ -28,6 +28,7 @@ import {
   finishCompanionCollection,
   ingestCompanionBatch,
   readCompanionAssignment,
+  readCompanionTerminalOutcome,
   saveCompanionCategories,
   type CompanionFinishReport,
   type CompanionObservationInput,
@@ -564,11 +565,22 @@ export function createMonitorService(deps: {
       return readCompanionAssignment({ store, resolvePlan, token, now: now() });
     },
 
+    async readMonitorCompanionTerminal(input: { token: string; jobId: string }) {
+      return readCompanionTerminalOutcome({
+        store,
+        resolvePlan,
+        token: input.token,
+        jobId: assertUuid(input.jobId),
+        now: now(),
+      });
+    },
+
     async ingestMonitorCompanionBatch(input: {
       token: string;
       jobId: string;
       batchId: string;
       observations: CompanionObservationInput[];
+      contract?: unknown;
     }) {
       return ingestCompanionBatch({
         store,
@@ -578,6 +590,7 @@ export function createMonitorService(deps: {
         jobId: assertUuid(input.jobId),
         batchId: input.batchId,
         observations: input.observations,
+        contract: input.contract,
       });
     },
 

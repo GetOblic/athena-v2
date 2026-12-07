@@ -1,6 +1,7 @@
 import { parseSfraProduct } from "../../adapters/sfra";
+import { assignmentStorageKey, commitAssignmentProgress, type AssignmentProgress, type PriorRetailerOutcome } from "./assignmentState";
 import { runAssignedCollection } from "./assignedCollection";
-import { discoverSupportedCategoryLinks } from "./collectionPlan";
+import { COMPANION_COLLECTION_BOUNDS, discoverSupportedCategoryLinks } from "./collectionPlan";
 import { MONITOR_LIMITS } from "../../limits";
 import { canonicalPublicUrl, classifySfraEntryUrl, isHardDeniedUrl } from "../../publicPathPolicy";
 import { accessBlockReason, collectCategoryGridLinks } from "./access";
@@ -15,10 +16,8 @@ import {
   productScopeId,
   SAMPLE_FAMILY_TARGET,
   saveCollection,
-  PROGRESS_KEY,
   STORAGE_KEY,
   toObservation,
-  type CompanionLiveProgress,
   type CompanionExport,
   type CompanionRequest,
   type CompanionResult,
@@ -27,9 +26,27 @@ import {
 } from "./model";
 import { readSfraPatternLabels } from "./patternLabels";
 import { confirmCompanionFinish } from "./finalization";
+import { COMPANION_SEQUENTIAL_CONTRACT } from "./interaction";
 import { detectSfraRetailer, supportedRetailerLabelList } from "./retailers";
+import {
+  ACQUISITION_TIMEOUTS_MS,
+  isAcquisitionRequestError,
+  readRetailerDocument,
+  timeoutWithinDeadline,
+} from "./requestBounds";
+import {
+  diagnosticStorageKey,
+  mergeDiagnostic,
+  parseSupervision,
+  SUPERVISION_STORAGE_KEY,
+  TERMINAL_WATCH_KEY,
+  type DiagnosticPatch,
+  type SupervisionRecord,
+} from "./supervision";
 
 const MARKER = "__ATHENA_MONITOR_COMPANION__";
+
+let activeCollection: { jobId: string; sourceId: string; generation: number } | null = null;
 
 type CompanionChrome = {
   runtime: {
@@ -70,8 +87,38 @@ async function saveStore(store: CompanionStore): Promise<void> {
   await extensionChrome().storage.local.set({ [STORAGE_KEY]: store });
 }
 
-async function writeLive(progress: CompanionLiveProgress): Promise<void> {
-  await extensionChrome().storage.local.set({ [PROGRESS_KEY]: progress });
+async function writeLive(progress: AssignmentProgress): Promise<void> {
+  const key = assignmentStorageKey(progress.jobId, progress.sourceId);
+  const stored = await extensionChrome().storage.local.get(key);
+  const next = commitAssignmentProgress(stored[key], progress);
+  if (!next) return;
+  await extensionChrome().storage.local.set({ [key]: next });
+}
+
+let diagnosticChain: Promise<void> = Promise.resolve();
+
+async function writeDiagnostic(patch: DiagnosticPatch): Promise<void> {
+  const run = diagnosticChain.then(async () => {
+    const key = diagnosticStorageKey(patch.jobId, patch.sourceId);
+    const stored = await extensionChrome().storage.local.get(key);
+    await extensionChrome().storage.local.set({ [key]: mergeDiagnostic(stored[key], patch) });
+  });
+  diagnosticChain = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  return run;
+}
+
+async function supervise(message: Record<string, unknown>): Promise<void> {
+  const chromeApi = extensionChrome() as CompanionChrome & {
+    runtime: { sendMessage: (message: unknown) => Promise<unknown> };
+  };
+  try {
+    await chromeApi.runtime.sendMessage(message);
+  } catch {
+    // The document can disappear before the service worker answers. Storage already holds the record.
+  }
 }
 
 function renderedHtml(): string {
@@ -219,15 +266,17 @@ async function readProductPage(url: string, pageUrl: string): Promise<ReadOutcom
   if (isHardDeniedUrl(url) || !sameRetailerOrigin(url, pageUrl)) {
     return { kind: "stop", message: "A product link points at a disallowed address. Collection stopped." };
   }
-  let response: Response;
+  let response: { status: number; html: string; url: string };
   try {
-    response = await fetch(url, {
-      method: "GET",
-      credentials: "same-origin",
-      redirect: "follow",
-      cache: "no-store",
+    response = await readRetailerDocument({
+      url,
+      timeoutMs: ACQUISITION_TIMEOUTS_MS.product,
+      init: { credentials: "same-origin" },
     });
-  } catch {
+  } catch (error) {
+    if (isAcquisitionRequestError(error) && error.kind === "timeout") {
+      return { kind: "skip", message: "The product page did not respond in time." };
+    }
     return { kind: "stop", message: "The product page could not be read. Collection stopped." };
   }
   const finalUrl = response.url || url;
@@ -239,22 +288,14 @@ async function readProductPage(url: string, pageUrl: string): Promise<ReadOutcom
   }
   const statusBlocked = accessBlockReason(response.status, "");
   if (statusBlocked) return { kind: "stop", message: statusBlocked };
-  const declaredLength = Number(response.headers.get("content-length") ?? "0");
-  if (Number.isFinite(declaredLength) && declaredLength > MONITOR_LIMITS.maxHtmlBytes) {
-    return { kind: "skip", message: "The product page is too large to extract." };
-  }
-  const html = await response.text();
+  const html = response.html;
   if (html.length > MONITOR_LIMITS.maxHtmlBytes) {
     return { kind: "skip", message: "The product page is too large to extract." };
   }
   const blocked = accessBlockReason(response.status, html);
   if (blocked) return { kind: "stop", message: blocked };
-  if (!response.ok) {
+  if (response.status < 200 || response.status >= 300) {
     return { kind: "skip", message: `The product page returned HTTP ${response.status}.` };
-  }
-  const contentType = response.headers.get("content-type") ?? "";
-  if (contentType && !/html|xml/i.test(contentType)) {
-    return { kind: "skip", message: "The product page did not return HTML." };
   }
   const read = readFamily(html, finalUrl);
   if ("ok" in read) return { kind: "skip", message: read.error };
@@ -381,12 +422,33 @@ const SOURCE_HOST: Record<string, string> = {
   "cache-cache": "cache-cache.fr",
 };
 
-async function extensionRequest(path: string, method: string, body?: unknown): Promise<Record<string, unknown>> {
+async function extensionRequest(
+  path: string,
+  method: string,
+  body?: unknown,
+  timeoutMs: number = ACQUISITION_TIMEOUTS_MS.session,
+): Promise<Record<string, unknown>> {
   const chromeApi = extensionChrome() as CompanionChrome & {
     runtime: { sendMessage: (message: unknown) => Promise<unknown> };
   };
-  const response = await chromeApi.runtime.sendMessage({ type: "companion-api", path, method, body });
-  return response && typeof response === "object" ? (response as Record<string, unknown>) : { ok: false };
+  const attempts = method === "GET" ? 3 : 1;
+  let last: Record<string, unknown> = { ok: false };
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    try {
+      const response = await chromeApi.runtime.sendMessage({ type: "companion-api", path, method, body, timeoutMs });
+      last = response && typeof response === "object" ? (response as Record<string, unknown>) : { ok: false };
+    } catch (error) {
+      last = { ok: false, error: { code: isAcquisitionRequestError(error) ? error.message : "REQUEST_NETWORK" } };
+    }
+    if (last.ok === true || method !== "GET" || attempt === attempts) return last;
+    const code =
+      last.error && typeof last.error === "object" && typeof (last.error as { code?: unknown }).code === "string"
+        ? (last.error as { code: string }).code
+        : "";
+    if (code && code !== "REQUEST_FAILED" && code !== "REQUEST_TIMEOUT" && code !== "REQUEST_NETWORK") return last;
+    await delay(150 * attempt);
+  }
+  return last;
 }
 
 async function discoverCategories(): Promise<{ ok: true; categories: ReturnType<typeof discoverSupportedCategoryLinks> } | { ok: false; error: string }> {
@@ -403,16 +465,49 @@ async function discoverCategories(): Promise<{ ok: true; categories: ReturnType<
   return { ok: true, categories };
 }
 
-async function finishAssigned(jobId: string, outcome: string, categories: unknown): Promise<{ error: string | null; serverStatus: string | null }> {
+async function finishAssigned(
+  jobId: string,
+  sourceId: string,
+  outcome: string,
+  categories: unknown,
+): Promise<{
+  error: string | null;
+  serverStatus: string | null;
+  nextUrl: string | null;
+  nextRetailer: string | null;
+  priorOutcome: PriorRetailerOutcome;
+}> {
   const confirmation = await confirmCompanionFinish({
     send: () =>
       extensionRequest("/api/monitor/companion/finish", "POST", {
         jobId,
+        sourceId,
         outcome,
         categories,
+        contract: COMPANION_SEQUENTIAL_CONTRACT,
       }),
   });
-  return { error: confirmation.error, serverStatus: confirmation.serverStatus };
+  return {
+    error: confirmation.error,
+    serverStatus: confirmation.serverStatus,
+    nextUrl: confirmation.nextUrl,
+    nextRetailer: confirmation.nextRetailer,
+    priorOutcome: confirmation.priorOutcome,
+  };
+}
+
+async function markSupervisionPhase(
+  jobId: string,
+  sourceId: string,
+  generation: number,
+  phase: SupervisionRecord["phase"],
+): Promise<void> {
+  const stored = await extensionChrome().storage.local.get(SUPERVISION_STORAGE_KEY);
+  const current = parseSupervision(stored[SUPERVISION_STORAGE_KEY]);
+  if (!current || current.jobId !== jobId || current.sourceId !== sourceId || current.generation !== generation) return;
+  const next = { ...current, phase, lastProgressAt: new Date().toISOString() };
+  await extensionChrome().storage.local.set({ [SUPERVISION_STORAGE_KEY]: next });
+  await supervise({ type: "supervise-phase", record: next });
 }
 
 async function collectAssigned(): Promise<CompanionResult> {
@@ -420,26 +515,125 @@ async function collectAssigned(): Promise<CompanionResult> {
   if (!page.retailerId) return { ok: false, error: page.unavailableReason ?? "Extraction is unavailable on this page." };
   const session = await extensionRequest("/api/monitor/companion/session", "GET");
   const assignment = session.assignment as
-    | { jobId?: string; sourceId?: string; categoryUrls?: string[]; cancellationRequested?: boolean }
+    | {
+        jobId?: string;
+        sourceId?: string;
+        monitorId?: string;
+        categoryUrls?: string[];
+        cancellationRequested?: boolean;
+        monitorName?: string;
+        acceptedTotal?: number;
+        retailerAccepted?: number;
+        absoluteCapAt?: string;
+        contract?: string;
+      }
     | undefined;
   if (!assignment?.jobId || !assignment.sourceId || !Array.isArray(assignment.categoryUrls)) {
     return { ok: false, error: "Start an intelligence analysis in Athena, then collect from this retailer page." };
   }
-  if (SOURCE_HOST[assignment.sourceId] !== page.retailerId) {
+  const jobId = assignment.jobId;
+  const sourceId = assignment.sourceId;
+  const absoluteCapAt = typeof assignment.absoluteCapAt === "string" ? assignment.absoluteCapAt : null;
+  const monitorId = typeof assignment.monitorId === "string" ? assignment.monitorId : null;
+  const serverTotal = typeof assignment.acceptedTotal === "number" ? assignment.acceptedTotal : 0;
+  const serverRetailer = typeof assignment.retailerAccepted === "number" ? assignment.retailerAccepted : 0;
+  const priorAccepted = Math.max(0, serverTotal - serverRetailer);
+  const generation = Date.now();
+  const monitorName = typeof assignment.monitorName === "string" ? assignment.monitorName : null;
+  const publish = (input: {
+    phase: AssignmentProgress["phase"];
+    collected: number;
+    serverStatus: string | null;
+    nextUrl?: string | null;
+    nextRetailer?: string | null;
+    priorOutcome?: PriorRetailerOutcome;
+  }) =>
+    writeLive({
+      jobId,
+      sourceId,
+      generation,
+      phase: input.phase,
+      collected: input.collected,
+      executionCollected: priorAccepted + input.collected,
+      serverStatus: input.serverStatus,
+      nextUrl: input.nextUrl ?? null,
+      nextRetailer: input.nextRetailer ?? null,
+      priorOutcome: input.priorOutcome ?? null,
+      monitorName,
+    });
+  if (assignment.cancellationRequested) {
+    const finished = await finishAssigned(jobId, sourceId, "cancelled", []);
+    await publish({
+      phase: "settled",
+      collected: serverRetailer,
+      serverStatus: finished.serverStatus ?? "cancelled",
+      priorOutcome: finished.priorOutcome,
+    });
+    return { ok: false, error: finished.error ?? "This analysis was cancelled." };
+  }
+  if (SOURCE_HOST[sourceId] !== page.retailerId) {
     return { ok: false, error: "Open the selected retailer category." };
   }
+  const capMs = absoluteCapAt ? Date.parse(absoluteCapAt) : Number.POSITIVE_INFINITY;
+  const deadlineAt = Math.min(Date.now() + COMPANION_COLLECTION_BOUNDS.maxDurationMs, Number.isFinite(capMs) ? capMs : Date.now() + COMPANION_COLLECTION_BOUNDS.maxDurationMs);
+  const startedAt = new Date().toISOString();
+  activeCollection = { jobId, sourceId, generation };
+  const supervision: SupervisionRecord = {
+    jobId,
+    sourceId,
+    monitorId,
+    monitorName,
+    tabId: 0,
+    generation,
+    contract: typeof assignment.contract === "string" ? assignment.contract : COMPANION_SEQUENTIAL_CONTRACT,
+    startedAt,
+    absoluteCapAt,
+    lastProgressAt: startedAt,
+    phase: "collecting",
+    finishAttempts: 0,
+  };
+  await extensionChrome().storage.local.set({
+    [SUPERVISION_STORAGE_KEY]: supervision,
+    [TERMINAL_WATCH_KEY]: { jobId, monitorId, sourceId },
+  });
+  await writeDiagnostic({ jobId, sourceId, generation, startedAt, contextLost: false });
+  await supervise({ type: "supervise-start", record: supervision });
   let batchNumber = 0;
-  let collected = 0;
-  await writeLive({ phase: "collecting", collected: 0, serverStatus: null });
+  let listingPage = 0;
+  let collected = serverRetailer;
+  await publish({ phase: "collecting", collected, serverStatus: null });
   let result: Awaited<ReturnType<typeof runAssignedCollection>>;
   try {
     result = await runAssignedCollection({
     categoryUrls: assignment.categoryUrls,
     retailerId: page.retailerId,
-    fetchPage: async (url) => {
-      const response = await fetch(url, { credentials: "include", redirect: "follow" });
-      const html = await response.text();
-      return { status: response.status, html: html.slice(0, MONITOR_LIMITS.maxHtmlBytes), url: response.url || url };
+    deadlineAt,
+    onDiagnostic: (event) => {
+      if (event.kind === "listing") listingPage += 1;
+      const patch: Parameters<typeof writeDiagnostic>[0] = { jobId, sourceId, generation, listingPage };
+      if (event.kind === "listing" && event.url) patch.categoryUrl = event.url;
+      if (event.kind === "product" && event.url) patch.lastProductUrl = event.url;
+      if (event.kind === "request-timeout") patch.requestTimeout = event.url ?? event.message ?? "timeout";
+      if (event.kind === "extraction-failure") patch.extractionFailure = event.message ?? null;
+      void writeDiagnostic(patch);
+      void supervise({
+        type: "supervise-progress",
+        jobId,
+        sourceId,
+        generation,
+        at: new Date().toISOString(),
+      });
+    },
+    fetchPage: async (url, control) => {
+      const timeoutMs = control?.timeoutMs && control.timeoutMs > 0
+        ? control.timeoutMs
+        : timeoutWithinDeadline(ACQUISITION_TIMEOUTS_MS.product, deadlineAt, Date.now());
+      const document = await readRetailerDocument({
+        url,
+        timeoutMs,
+        init: { credentials: "include", redirect: "follow", signal: control?.signal },
+      });
+      return { status: document.status, html: document.html.slice(0, MONITOR_LIMITS.maxHtmlBytes), url: document.url };
     },
     readProduct: (html, url) => {
       const read = readFamily(html, url);
@@ -453,11 +647,13 @@ async function collectAssigned(): Promise<CompanionResult> {
     submitBatch: async (families, categoryUrl) => {
       batchNumber += 1;
       const nonce = Math.random().toString(36).slice(2, 10);
-      const response = await extensionRequest("/api/monitor/companion/observations", "POST", {
-        jobId: assignment.jobId,
-        batchId: `b${batchNumber}-${nonce}`,
+      const batchId = `b${batchNumber}-${nonce}`;
+      const payload = {
+        jobId,
+        batchId,
+        contract: supervision.contract ?? COMPANION_SEQUENTIAL_CONTRACT,
         observations: families.map((family) => ({
-          sourceId: assignment.sourceId,
+          sourceId,
           familyId: family.familyId,
           productUrl: family.canonicalProductUrl,
           categoryUrl,
@@ -472,12 +668,28 @@ async function collectAssigned(): Promise<CompanionResult> {
           imageUrl: family.imageUrl,
           observedAt: family.observedAt,
         })),
-      });
+      };
+      let response: Record<string, unknown> = { ok: false };
+      for (let attempt = 1; attempt <= 3; attempt += 1) {
+        const timeoutMs = timeoutWithinDeadline(ACQUISITION_TIMEOUTS_MS.batch, deadlineAt, Date.now());
+        response = await extensionRequest("/api/monitor/companion/observations", "POST", payload, timeoutMs);
+        if (response.ok === true) break;
+        const code =
+          response.error && typeof response.error === "object" && typeof (response.error as { code?: unknown }).code === "string"
+            ? (response.error as { code: string }).code
+            : "";
+        const retryable = !code || code === "REQUEST_FAILED" || code === "REQUEST_TIMEOUT" || code === "REQUEST_NETWORK";
+        if (!retryable || attempt === 3) break;
+        await delay(200 * attempt);
+      }
       if (response.ok !== true) {
         throw new Error("Athena rejected the observation batch.");
       }
-      collected += families.length;
-      await writeLive({ phase: "collecting", collected, serverStatus: null });
+      const ingestion = response.ingestion;
+      const duplicate = Boolean(ingestion && typeof ingestion === "object" && (ingestion as { duplicate?: unknown }).duplicate === true);
+      if (!duplicate) collected += families.length;
+      await writeDiagnostic({ jobId, sourceId, generation, lastAcceptedBatchId: batchId });
+      await publish({ phase: "collecting", collected, serverStatus: null });
     },
     shouldStop: async () => {
       const next = await extensionRequest("/api/monitor/companion/session", "GET");
@@ -486,25 +698,108 @@ async function collectAssigned(): Promise<CompanionResult> {
     },
   });
   } catch (error) {
-    await writeLive({ phase: "finalizing", collected, serverStatus: null });
-    const finished = await finishAssigned(assignment.jobId, "interrupted", []);
-    await writeLive({ phase: "settled", collected, serverStatus: finished.serverStatus ?? "failed" });
+    await markSupervisionPhase(jobId, sourceId, generation, "finalizing");
+    await publish({ phase: "finalizing", collected, serverStatus: null });
+    const finished = await finishAssigned(jobId, sourceId, "interrupted", []);
+    await writeDiagnostic({
+      jobId,
+      sourceId,
+      generation,
+      stopReason: "interrupted",
+      finalizationAttempted: true,
+      finalizationStatus: finished.serverStatus,
+      retailerTransition: finished.nextRetailer,
+    });
+    await markSupervisionPhase(jobId, sourceId, generation, "settled");
+    await publish({
+      phase: "settled",
+      collected,
+      serverStatus: finished.serverStatus ?? "failed",
+      nextUrl: finished.nextUrl,
+      nextRetailer: finished.nextRetailer,
+      priorOutcome: finished.priorOutcome,
+    });
+    if (activeCollection?.generation === generation) activeCollection = null;
     return {
       ok: false,
       error: finished.error ?? (error instanceof Error ? error.message : "Athena rejected the observation batch."),
     };
   }
-  await writeLive({ phase: "finalizing", collected: result.families.length, serverStatus: null });
-  const finished = await finishAssigned(assignment.jobId, result.stop, result.categories);
+  const accepted = Math.max(collected, serverRetailer + result.families.length);
+  const categoryEvidence = result.categories.map((report) => ({
+    categoryUrl: report.categoryUrl,
+    categoryId: report.categoryId,
+    pagesRead: report.pagesRead,
+    declaredListingCount: report.declaredListingCount,
+    enumeratedProductLinks: report.enumeratedProductLinks,
+    uniqueFamilies: report.uniqueFamilies,
+    naturalEnd: report.naturalEnd,
+    naturalEndEvidence: report.naturalEndEvidence,
+    paginationTermination: report.paginationTermination,
+    safetyBound: report.safetyBoundHit,
+    accessDenied: report.accessDenied,
+    extractionFailures: report.extractionFailures,
+    requestTimeouts: report.requestTimeouts,
+    collectorStopReason: report.collectorStopReason,
+    submittedFinishOutcome: result.stop,
+    serverConfirmedOutcome: null,
+  }));
+  await writeDiagnostic({
+    jobId,
+    sourceId,
+    generation,
+    categoryUrl: result.categories.at(-1)?.categoryUrl,
+    categories: categoryEvidence,
+  });
+  await markSupervisionPhase(jobId, sourceId, generation, "finalizing");
+  await publish({ phase: "finalizing", collected: accepted, serverStatus: null });
+  const finished = await finishAssigned(
+    jobId,
+    sourceId,
+    result.stop,
+    result.categories.map((report) => ({
+      categoryUrl: report.categoryUrl,
+      pagesRead: report.pagesRead,
+      naturalEnd: report.naturalEnd,
+      safetyBoundHit: report.safetyBoundHit,
+      accessDenied: report.accessDenied,
+    })),
+  );
+  await writeDiagnostic({
+    jobId,
+    sourceId,
+    generation,
+    stopReason: result.stop,
+    finalizationAttempted: true,
+    finalizationStatus: finished.serverStatus,
+    retailerTransition: finished.nextRetailer,
+    categories: categoryEvidence.map((report) => ({
+      categoryUrl: report.categoryUrl,
+      serverConfirmedOutcome: finished.serverStatus,
+    })),
+  });
+  await markSupervisionPhase(jobId, sourceId, generation, "settled");
   if (finished.error) {
-    await writeLive({ phase: "settled", collected: result.families.length, serverStatus: finished.serverStatus ?? "failed" });
+    if (activeCollection?.generation === generation) activeCollection = null;
+    await publish({
+      phase: "settled",
+      collected: accepted,
+      serverStatus: finished.serverStatus ?? "failed",
+      nextUrl: null,
+      nextRetailer: null,
+      priorOutcome: finished.priorOutcome,
+    });
     return { ok: false, error: finished.error };
   }
   const serverStatus = finished.serverStatus;
-  await writeLive({
+  if (activeCollection?.generation === generation) activeCollection = null;
+  await publish({
     phase: "settled",
-    collected: result.families.length,
+    collected: accepted,
     serverStatus,
+    nextUrl: finished.nextUrl,
+    nextRetailer: finished.nextRetailer,
+    priorOutcome: finished.priorOutcome,
   });
   const now = new Date().toISOString();
   return {
@@ -544,7 +839,22 @@ function install(): void {
   root[MARKER] = true;
   let busy = false;
   extensionChrome().runtime.onMessage.addListener((message, _sender, sendResponse) => {
-    const request = message as CompanionRequest;
+    const request = message as CompanionRequest | { type?: string; jobId?: string; sourceId?: string; generation?: number };
+    if (request?.type === "collection-ping") {
+      const alive = Boolean(
+        activeCollection &&
+          activeCollection.jobId === request.jobId &&
+          activeCollection.sourceId === request.sourceId &&
+          activeCollection.generation === request.generation,
+      );
+      sendResponse({
+        alive,
+        jobId: activeCollection?.jobId ?? null,
+        sourceId: activeCollection?.sourceId ?? null,
+        generation: activeCollection?.generation ?? null,
+      });
+      return false;
+    }
     void (async () => {
       if (request?.type === "inspect") {
         sendResponse(inspectPage());

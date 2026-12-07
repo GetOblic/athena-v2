@@ -162,7 +162,7 @@ describe("chrome companion manifest host permissions", () => {
     assert.equal(manifest.content_scripts.length, 1);
     assert.deepEqual(manifest.content_scripts[0]?.matches, expected);
     assert.deepEqual(manifest.content_scripts[0]?.js, ["bridge.js"]);
-    assert.deepEqual(manifest.permissions, ["activeTab", "storage", "scripting"]);
+    assert.deepEqual(manifest.permissions, ["activeTab", "alarms", "storage", "scripting"]);
     for (const pattern of [...manifest.host_permissions, ...manifest.content_scripts[0].matches]) {
       assert.equal(pattern.includes("*."), false, pattern);
       assert.equal(pattern.startsWith("*"), false, pattern);

@@ -17,6 +17,7 @@ import {
   CUSTOMER_INTELLIGENCE_LEVELS,
   CUSTOMER_INTELLIGENCE_SORTS,
   EMPTY_SCORE_DISTRIBUTION,
+  type ConsolidatedIntelligenceOverview,
   type CustomerIntelligenceResult,
   type CustomerIntelligenceScore,
   type ExactScoreTier,
@@ -25,16 +26,21 @@ import {
   type IntelligenceResultSort,
   type IntelligenceScoreDistribution,
 } from "@/lib/monitor/intelligenceResult";
+import { companionContinuation } from "@/services/monitor/monitorCompanionIngest";
 import { deriveCapabilityAssociation } from "@/services/monitor/intelligenceCompatibility";
 import { customerIntelligenceCatalog } from "@/services/monitor/intelligenceNetwork";
 import {
   assertSupportedScoreType,
+  consolidateCurrentOpportunities,
   countQualifyingBestsellerObservations,
   countScoreTiers,
   intelligenceResultFacets,
+  soleAssignedCategorySources,
   selectIntelligenceFacts,
+  type CurrentOpportunitySet,
 } from "@/services/monitor/intelligenceScore";
 import { resolveHistoricalCategoryLabel } from "@/lib/monitor/monitorDashboard";
+import { opportunityBaselineJob } from "@/lib/monitor/monitorNavigation";
 import { categoryKeyFromUrl } from "@/services/monitor/monitorWebsiteIdentity";
 import { MonitorOperationError } from "@/services/monitor/monitorErrors";
 import { configurationAcquisitionMode } from "@/services/monitor/monitorAcquisition";
@@ -270,6 +276,8 @@ function presentCustomerProgress(job: MonitorJob, categoryNames?: ReadonlyMap<st
       familiesDiscovered: source.familiesDiscovered,
       familiesAnalyzed: source.familiesAnalyzed,
       familiesFailed: source.familiesFailed,
+      errorCode: source.errorCode,
+      discoveredAt: source.discoveredAt,
     })),
   };
 }
@@ -332,31 +340,56 @@ export async function readMonitors(service: MonitorService) {
   const context = await service.authorizeOperator();
   const monitors = await service.listMonitors(context.organizationId);
   const jobs = await service.listMonitorJobs(context.organizationId);
-  const latest = new Map<string, MonitorJob>();
-  for (const job of jobs) {
-    const current = latest.get(job.monitorId);
-    if (!current || Date.parse(job.createdAt) >= Date.parse(current.createdAt)) {
-      latest.set(job.monitorId, job);
-    }
-  }
-  const opportunities = new Map<string, number | null>();
-  for (const [monitorId, job] of latest) {
+  const perMonitor = new Map<
+    string,
+    { detectedOpportunities: number | null; distribution: IntelligenceScoreDistribution | null }
+  >();
+  const sets: CurrentOpportunitySet[] = [];
+  let incomplete = false;
+  for (const monitor of monitors) {
+    const job = opportunityBaselineJob(jobs, monitor);
+    if (!job) continue;
+    const monitorId = monitor.id;
     try {
       const facts = await service.listMonitorObservationFacts(context.organizationId, job.id);
-      opportunities.set(monitorId, countQualifyingBestsellerObservations(facts));
+      const distribution = countScoreTiers({
+        facts,
+        website: null,
+        category: null,
+        maxPrice: null,
+        observedAfter: null,
+        change: null,
+        changesByObservationId: new Map(),
+      });
+      perMonitor.set(monitorId, {
+        detectedOpportunities: distribution.exceptional + distribution.strong + distribution.emerging,
+        distribution,
+      });
+      sets.push({ monitorId, executedAt: job.createdAt, facts });
     } catch (error) {
       if (error instanceof MonitorOperationError && error.code === "RESULT_BOUND") {
-        opportunities.set(monitorId, null);
+        incomplete = true;
+        perMonitor.set(monitorId, { detectedOpportunities: null, distribution: null });
         continue;
       }
       throw error;
     }
   }
+  const overview: ConsolidatedIntelligenceOverview = incomplete
+    ? { complete: false, detectedOpportunities: null, distribution: null, overlappingFamilies: 0 }
+    : sets.length === 0
+      ? { complete: true, detectedOpportunities: null, distribution: null, overlappingFamilies: 0 }
+      : {
+          complete: true,
+          ...consolidateCurrentOpportunities(sets),
+        };
   return {
     monitors: monitors.map((monitor) => ({
       ...presentMonitor(monitor),
-      detectedOpportunities: opportunities.get(monitor.id) ?? null,
+      detectedOpportunities: perMonitor.get(monitor.id)?.detectedOpportunities ?? null,
+      scoreDistribution: perMonitor.get(monitor.id)?.distribution ?? null,
     })),
+    overview,
   };
 }
 
@@ -584,6 +617,11 @@ export async function readResults(service: MonitorService, jobId: string, params
     );
   }
   const changesByObservationId = history ? changesForCurrentResults(history.products) : new Map<string, HistoricalIntelligenceEvent[]>();
+  const facetScope = job.configurationSnapshot.sources.map((source) => ({
+    sourceId: source.sourceId,
+    familiesAnalyzed: job.sourceCoverage.find((coverage) => coverage.sourceId === source.sourceId)?.familiesAnalyzed ?? 0,
+    selection: source.selection,
+  }));
   const businessQuery = {
     facts,
     website: query.website,
@@ -592,9 +630,10 @@ export async function readResults(service: MonitorService, jobId: string, params
     observedAfter: query.observedAfter,
     change: query.change,
     changesByObservationId,
+    assignedCategorySources: soleAssignedCategorySources(facetScope, facts),
   };
   const distribution: IntelligenceScoreDistribution = countScoreTiers(businessQuery);
-  const facets = intelligenceResultFacets(facts);
+  const facets = intelligenceResultFacets(facts, facetScope);
   const ordered = selectIntelligenceFacts({
     ...businessQuery,
     level: query.level,
@@ -1014,7 +1053,16 @@ export async function listCompanionCategoriesForOperator(service: MonitorService
 }
 
 export async function readCompanionSession(service: MonitorService, request: Request) {
-  return { assignment: await service.readMonitorCompanionAssignment(companionBearer(request)) };
+  const token = companionBearer(request);
+  const requestedJobId = new URL(request.url).searchParams.get("jobId");
+  try {
+    const assignment = await service.readMonitorCompanionAssignment(token);
+    return { assignment, terminal: null };
+  } catch (error) {
+    if (!(error instanceof MonitorOperationError) || error.code !== "NOT_FOUND" || !requestedJobId) throw error;
+    const terminal = await service.readMonitorCompanionTerminal({ token, jobId: requestedJobId });
+    return { assignment: null, terminal };
+  }
 }
 
 export async function ingestCompanionForCredential(
@@ -1031,6 +1079,7 @@ export async function ingestCompanionForCredential(
     jobId: body.jobId,
     batchId: body.batchId,
     observations: body.observations as never,
+    contract: body.contract,
   });
   return { ingestion: result };
 }
@@ -1048,9 +1097,11 @@ export async function finishCompanionForCredential(
     report: {
       outcome: body.outcome,
       categories: body.categories,
+      contract: body.contract,
+      sourceId: body.sourceId,
     },
   });
-  return { job: presentJob(job) };
+  return { job: presentJob(job), continuation: companionContinuation(job) };
 }
 
 export async function saveCompanionCategoriesForCredential(

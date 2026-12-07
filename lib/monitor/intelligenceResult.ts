@@ -27,6 +27,8 @@ export type IntelligenceScoreDistribution = {
 export type IntelligenceResultSource = {
   id: string;
   name: string;
+  /** False when the retailer was configured and not analyzed. Absent means analyzed. */
+  analyzed?: boolean;
 };
 
 export type IntelligenceResultCategory = {
@@ -43,6 +45,17 @@ export const EMPTY_SCORE_DISTRIBUTION: IntelligenceScoreDistribution = {
   exceptional: 0,
   strong: 0,
   emerging: 0,
+};
+
+/**
+ * Consolidated current opportunities for the dashboard.
+ * Counts come from latest executions only. Null means the figure is not a completed total.
+ */
+export type ConsolidatedIntelligenceOverview = {
+  complete: boolean;
+  detectedOpportunities: number | null;
+  distribution: IntelligenceScoreDistribution | null;
+  overlappingFamilies: number;
 };
 
 export type CustomerIntelligenceScore = {

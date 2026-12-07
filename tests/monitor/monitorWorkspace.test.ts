@@ -22,6 +22,7 @@ import {
   presentMonitorProgress,
   resolveDisplayedMinimum,
   resultsPageForRequest,
+  defaultResultsTarget,
   selectResultsExecution,
   shouldPollMonitorJob,
   showsPotentialBestsellerSignal,
@@ -167,10 +168,11 @@ describe("Monitor customer workspace", () => {
     assert.match(html, /data-monitor-layout="responsive"/);
     assert.match(html, /grid-cols-1/);
     assert.match(html, /xl:grid-cols-/);
-    assert.match(html, /My Monitors/);
-    assert.match(html, /Results/);
-    assert.match(html, /History/);
-    assert.match(html, /Active Searches/);
+    assert.match(html, /data-main-nav/);
+    assert.match(html, /Overview/);
+    assert.match(html, /Intelligence Network/);
+    assert.doesNotMatch(html, /Active Searches/);
+    assert.doesNotMatch(html, /My Monitors/);
     assert.match(html, /Market Intelligence/);
     assert.match(html, /New Monitor/);
     assert.doesNotMatch(html, /Color and pattern monitoring is the initial supported criterion/);
@@ -178,8 +180,9 @@ describe("Monitor customer workspace", () => {
     const french = renderToStaticMarkup(
       createElement(MonitorWorkspace, { messages: fr, locale: "fr" }),
     );
-    assert.match(french, /Mes veilles/);
-    assert.match(french, /Recherches en cours/);
+    assert.match(french, /Vue d(?:'|&#x27;)ensemble/);
+    assert.match(french, /Réseau d(?:'|&#x27;)intelligence/);
+    assert.doesNotMatch(french, /Recherches en cours/);
   });
 
   it("rejects Free callers, foreign monitors, empty categories, and client observation ids", async () => {
@@ -572,6 +575,31 @@ describe("Monitor customer workspace", () => {
       }),
       null,
     );
+    const monitors = [
+      { id: "older", lastSuccessfulJobId: "job-older", lastSuccessfulAt: "2026-12-01T00:00:00.000Z" },
+      { id: "newer", lastSuccessfulJobId: "job-newer", lastSuccessfulAt: "2026-12-06T00:00:00.000Z" },
+      { id: "idle", lastSuccessfulJobId: null, lastSuccessfulAt: null },
+    ];
+    const jobs = [
+      { id: "job-older", monitorId: "older", createdAt: "2026-12-01T00:00:00.000Z", status: "completed" },
+      { id: "job-newer", monitorId: "newer", createdAt: "2026-12-06T00:00:00.000Z", status: "completed" },
+    ];
+    assert.deepEqual(
+      defaultResultsTarget({ selectedMonitorId: null, selectedJobId: null, monitors, jobs }),
+      { monitorId: "newer", jobId: "job-newer", state: "ready" },
+    );
+    assert.deepEqual(
+      defaultResultsTarget({ selectedMonitorId: "older", selectedJobId: null, monitors, jobs }),
+      { monitorId: "older", jobId: "job-older", state: "ready" },
+    );
+    assert.deepEqual(
+      defaultResultsTarget({ selectedMonitorId: "idle", selectedJobId: null, monitors, jobs }),
+      { monitorId: "idle", jobId: null, state: "unanalyzed" },
+    );
+    assert.deepEqual(
+      defaultResultsTarget({ selectedMonitorId: null, selectedJobId: null, monitors: [monitors[2]!], jobs: [] }),
+      { monitorId: null, jobId: null, state: "unselected" },
+    );
     assert.equal(snapshotMinimumOf({ configurationSnapshot: { criterion: { minimum: 4 } } }), 4);
     assert.equal(snapshotMinimumOf({ configurationSnapshot: { criterion: { minimum: 2 } } }), 2);
 
@@ -692,7 +720,7 @@ describe("Monitor customer workspace", () => {
     assert.doesNotMatch(workspace, /distinctVariationCount|colorPatternNames/);
     assert.doesNotMatch(workspace, /\/refilter/);
     assert.doesNotMatch(workspace, /JSON\.stringify\(\{\s*minimum:\s*draft\.minimum/);
-    const resultsUi = workspace.slice(workspace.indexOf('section === "results"'));
+    const resultsUi = workspace.slice(workspace.indexOf("data-latest-intelligence"));
     assert.doesNotMatch(resultsUi, /draft\.minimum/);
 
     const originalFetch = globalThis.fetch;

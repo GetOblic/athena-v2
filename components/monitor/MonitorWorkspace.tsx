@@ -2,15 +2,18 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { FloatingIntelligenceTasks, type FloatingIntelligenceTask } from "@/components/monitor/FloatingIntelligenceTasks";
 import { HistoryAnalysisCard } from "@/components/monitor/HistoryAnalysisCard";
 import { IntelligenceNetworkPanel } from "@/components/monitor/IntelligenceNetworkPanel";
 import { IntelligenceResults } from "@/components/monitor/IntelligenceResults";
 import { MarketEvolution, type CustomerMarketEvolution } from "@/components/monitor/MarketEvolution";
+import { MonitorContextHeader } from "@/components/monitor/MonitorContextHeader";
 import { MonitorCreation, type CreationDraft, type CreationScope } from "@/components/monitor/MonitorCreation";
 import { MonitorDashboard } from "@/components/monitor/MonitorDashboard";
 import type { CustomerEvolutionSummary } from "@/lib/monitor/historicalIntelligence";
 import {
   EMPTY_SCORE_DISTRIBUTION,
+  type ConsolidatedIntelligenceOverview,
   type CustomerIntelligenceResult,
   type ExactScoreTier,
   type IntelligenceLevel,
@@ -19,32 +22,56 @@ import {
   type IntelligenceResultSource,
   type IntelligenceScoreDistribution,
 } from "@/lib/monitor/intelligenceResult";
-import { interpolateTenantMessage } from "@/lib/tenantI18n/interpolate";
 import {
+  analysisMethodForInteraction,
+  applyGuidedChoice,
   capabilityPresentation,
+  creationStepState,
   describeResultsScope,
+  existingMonitorCreationSelection,
   explicitScopeReady,
   humanCategoryLabel,
+  mergeDiscoveredCategories,
   latestMonitorJob,
+  monitorCardFigures,
   monitorScopeText,
+  previousCreationStep,
+  resolveContextualCreation,
   scopeTextsDiffer,
   selectionMixesAcquisition,
   summarizeMarketIntelligence,
+  type AnalysisMethodId,
   type CreationStep,
   type CustomerIntelligenceCatalog,
+  type GuidedCreationSelection,
 } from "@/lib/monitor/monitorDashboard";
 import {
+  createLocation,
+  creationReturnLocation,
+  defaultEvolutionSelection,
+  jobsForMonitor,
+  latestIntelligencePresentation,
+  selectLatestIntelligence,
+  monitorHasActiveExecution,
+  monitorSwitchClearsScopedState,
+  networkLocation,
+  overviewLocation,
+  parseMonitorLocation,
+  serializeMonitorLocation,
+  workspaceLocation,
+  workspaceMonitorId,
+  type MonitorLocation,
+  type MonitorWorkspaceSection,
+} from "@/lib/monitor/monitorNavigation";
+import {
+  monitorAcquisitionKind,
   monitorResultsSearchParams,
-  presentElapsed,
   retailerName,
   selectResultsExecution,
 } from "@/lib/monitor/monitorWorkspaceModel";
 import type { MonitorCustomerCategory, MonitorProgressView } from "@/lib/monitor/monitorWorkspaceModel";
 import type { TenantMessages } from "@/lib/tenantI18n/types";
 import type { MonitorConfiguration, MonitorJobStatus } from "@/services/monitor/monitorTypes";
-
-type Section = "monitors" | "results" | "history" | "active";
-type Panel = "dashboard" | "create" | "network" | "request";
 
 type CustomerMonitorConfiguration = Omit<MonitorConfiguration, "criterion">;
 
@@ -54,8 +81,10 @@ type MonitorSummary = {
   configuration: CustomerMonitorConfiguration;
   intelligence?: { capabilityId: string | null; compatible: boolean } | null;
   lastSuccessfulJobId: string | null;
+  lastSuccessfulAt?: string | null;
   updatedAt: string;
   detectedOpportunities?: number | null;
+  scoreDistribution?: IntelligenceScoreDistribution | null;
 };
 
 type JobSummary = {
@@ -65,6 +94,7 @@ type JobSummary = {
   configurationSnapshot: CustomerMonitorConfiguration;
   intelligence?: { capabilityId: string | null; compatible: boolean } | null;
   progress: MonitorProgressView;
+  cancellationRequestedAt?: string | null;
   createdAt: string;
   completedAt: string | null;
   detectedOpportunities?: number | null;
@@ -86,17 +116,53 @@ function emptyDraft(): CreationDraft {
     industryId: "",
     capabilityId: "",
     classified: true,
+    analysisMethod: "",
     sourceIds: [],
     scopes: {},
   };
 }
 
-function statusLabel(copy: TenantMessages["monitor"], status: string): string {
-  return copy.jobStatus[status as keyof typeof copy.jobStatus] ?? status;
+function withGuidedSelection(current: CreationDraft, next: GuidedCreationSelection): CreationDraft {
+  const scopes = { ...current.scopes };
+  for (const sourceId of next.removedSourceIds) delete scopes[sourceId];
+  for (const sourceId of next.sourceIds) scopes[sourceId] ??= emptyScope("categories");
+  return {
+    ...current,
+    industryId: next.industryId,
+    capabilityId: next.capabilityId,
+    classified: current.id ? current.classified : next.capabilityId !== "",
+    analysisMethod: next.analysisMethod,
+    sourceIds: next.sourceIds,
+    scopes,
+  };
 }
 
-function sourceStatusLabel(copy: TenantMessages["monitor"], status: string): string {
-  return copy.sourceStatus[status as keyof typeof copy.sourceStatus] ?? status;
+function creationContextKey(location: MonitorLocation): string | null {
+  if (location.surface !== "create" || location.editId) return null;
+  return `${location.origin}|${location.industryId ?? ""}|${location.capabilityId ?? ""}|${location.sourceId ?? ""}`;
+}
+
+function draftFromCreation(
+  catalog: CustomerIntelligenceCatalog,
+  location: Extract<MonitorLocation, { surface: "create" }>,
+): { draft: CreationDraft; step: CreationStep } {
+  const resolved = resolveContextualCreation(catalog, location);
+  return {
+    step: resolved.step,
+    draft: {
+      ...emptyDraft(),
+      industryId: resolved.industryId,
+      capabilityId: resolved.capabilityId,
+      classified: resolved.capabilityId !== "",
+      analysisMethod: resolved.analysisMethod,
+      sourceIds: resolved.sourceIds,
+      scopes: Object.fromEntries(resolved.sourceIds.map((sourceId) => [sourceId, emptyScope("categories")])),
+    },
+  };
+}
+
+function statusLabel(copy: TenantMessages["monitor"], status: string): string {
+  return copy.jobStatus[status as keyof typeof copy.jobStatus] ?? status;
 }
 
 function errorLabel(copy: TenantMessages["monitor"], code: string): string {
@@ -115,6 +181,19 @@ async function readPayload(response: Response): Promise<Record<string, unknown>>
   return (await response.json()) as Record<string, unknown>;
 }
 
+function readOverview(value: unknown): ConsolidatedIntelligenceOverview | null {
+  if (!value || typeof value !== "object") return null;
+  const record = value as Record<string, unknown>;
+  const overlap = Number(record.overlappingFamilies);
+  const count = record.detectedOpportunities;
+  return {
+    complete: record.complete === true,
+    detectedOpportunities: typeof count === "number" && Number.isInteger(count) && count >= 0 ? count : null,
+    distribution: record.distribution == null ? null : readDistribution(record.distribution),
+    overlappingFamilies: Number.isInteger(overlap) && overlap >= 0 ? overlap : 0,
+  };
+}
+
 function readDistribution(value: unknown): IntelligenceScoreDistribution {
   const record = value && typeof value === "object" ? (value as Record<string, unknown>) : {};
   const count = (key: string) => {
@@ -131,7 +210,7 @@ function readFacets(value: unknown): { sources: IntelligenceResultSource[]; cate
         if (!item || typeof item !== "object") return [];
         const row = item as Record<string, unknown>;
         if (typeof row.id !== "string" || typeof row.name !== "string") return [];
-        return [{ id: row.id, name: row.name }];
+        return [{ id: row.id, name: row.name, analyzed: row.analyzed !== false }];
       })
     : [];
   const categories = Array.isArray(record.categories)
@@ -161,24 +240,25 @@ function categoriesFromSelection(source: MonitorConfiguration["sources"][number]
 export function MonitorWorkspace({
   messages,
   locale,
+  initialLocation = overviewLocation(),
 }: {
   messages: TenantMessages;
   locale: string;
+  initialLocation?: MonitorLocation;
 }) {
   const copy = messages.monitor;
-  const [section, setSection] = useState<Section>("monitors");
-  const [panel, setPanel] = useState<Panel>("dashboard");
+  const [location, setLocation] = useState<MonitorLocation>(initialLocation);
   const [step, setStep] = useState<CreationStep>("industry");
   const [monitors, setMonitors] = useState<MonitorSummary[]>([]);
   const [jobs, setJobs] = useState<JobSummary[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [dataReady, setDataReady] = useState(false);
   const [catalog, setCatalog] = useState<CustomerIntelligenceCatalog | null>(null);
   const [catalogLoaded, setCatalogLoaded] = useState(false);
   const [draft, setDraft] = useState<CreationDraft>(emptyDraft);
-  const [selectedMonitorId, setSelectedMonitorId] = useState<string | null>(null);
+  const [appliedCreationKey, setAppliedCreationKey] = useState<string | null>(null);
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
   const [comparisonSelection, setComparisonSelection] = useState<string[]>([]);
-  const [categoryQuery, setCategoryQuery] = useState("");
   const [results, setResults] = useState<CustomerIntelligenceResult[]>([]);
   const [resultsLoading, setResultsLoading] = useState(false);
   const [evolutionSummary, setEvolutionSummary] = useState<CustomerEvolutionSummary | null>(null);
@@ -198,14 +278,31 @@ export function MonitorWorkspace({
   const [changeFilter, setChangeFilter] = useState("");
   const [exactScore, setExactScore] = useState<ExactScoreTier | null>(null);
   const [distribution, setDistribution] = useState<IntelligenceScoreDistribution>(EMPTY_SCORE_DISTRIBUTION);
+  const [overview, setOverview] = useState<ConsolidatedIntelligenceOverview | null>(null);
   const [filterSources, setFilterSources] = useState<IntelligenceResultSource[]>([]);
   const [filterCategories, setFilterCategories] = useState<IntelligenceResultCategory[]>([]);
+  const [newerPartialJobId, setNewerPartialJobId] = useState<string | null>(null);
+  const [intelligenceAuthority, setIntelligenceAuthority] = useState<"baseline" | "partial" | "none">("none");
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [companionConnected, setCompanionConnected] = useState(false);
+  const [companionNotice, setCompanionNotice] = useState<string | null>(null);
   const [pairingCredentialId, setPairingCredentialId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [dismissedTaskIds, setDismissedTaskIds] = useState<string[]>([]);
   const resultsRequest = useRef(0);
+  const monitorsRef = useRef(monitors);
+  const jobsRef = useRef(jobs);
+  const seenActiveTasks = useRef(new Set<string>());
+  const retainedTerminalTasks = useRef(new Set<string>());
+  const launchInFlight = useRef(new Set<string>());
+  const previousJobStatus = useRef(new Map<string, string>());
+  const locationRef = useRef(location);
+  const showLatestRef = useRef<(monitorId: string, jobId: string | null) => Promise<void>>(async () => undefined);
+  locationRef.current = location;
+  monitorsRef.current = monitors;
+  jobsRef.current = jobs;
+  const selectedMonitorId = workspaceMonitorId(location);
 
   const activeJobs = useMemo(
     () => jobs.filter((job) => job.status === "queued" || job.status === "processing"),
@@ -247,7 +344,11 @@ export function MonitorWorkspace({
         setError(errorLabel(copy, String((payload.error as { code?: string } | undefined)?.code ?? "")));
         return;
       }
-      setMonitors((payload.monitors as MonitorSummary[]) ?? []);
+      const next = (payload.monitors as MonitorSummary[]) ?? [];
+      monitorsRef.current = next;
+      setMonitors(next);
+      setOverview(readOverview(payload.overview));
+      return next;
     } finally {
       setLoaded(true);
     }
@@ -257,8 +358,11 @@ export function MonitorWorkspace({
     const path = monitorId ? `/api/monitor/${monitorId}/jobs` : "/api/monitor/jobs";
     const response = await fetch(path, { cache: "no-store" });
     const payload = await readPayload(response);
-    if (!response.ok || payload.ok !== true) return;
-    setJobs((payload.jobs as JobSummary[]) ?? []);
+    if (!response.ok || payload.ok !== true) return jobsRef.current;
+    const next = (payload.jobs as JobSummary[]) ?? [];
+    jobsRef.current = next;
+    setJobs(next);
+    return next;
   }
 
   async function loadCatalog() {
@@ -276,9 +380,19 @@ export function MonitorWorkspace({
   }
 
   useEffect(() => {
-    void loadMonitors();
-    void loadJobs(null);
-    void loadCatalog();
+    let cancelled = false;
+    void (async () => {
+      await Promise.all([loadMonitors(), loadJobs(null), loadCatalog()]);
+      if (!cancelled) setDataReady(true);
+    })();
+    const onPop = () => setLocation(parseMonitorLocation(window.location.search));
+    const initial = parseMonitorLocation(window.location.search);
+    if (serializeMonitorLocation(initial)) setLocation(initial);
+    window.addEventListener("popstate", onPop);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("popstate", onPop);
+    };
     // Initial workspace load. Later actions refresh explicitly.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -286,26 +400,64 @@ export function MonitorWorkspace({
   useEffect(() => {
     function onCompanion(event: MessageEvent) {
       if (event.origin !== window.location.origin) return;
-      const data = event.data as { source?: string; type?: string; connected?: boolean } | null;
+      const data = event.data as { source?: string; type?: string; connected?: boolean; reason?: string } | null;
       if (!data || data.source !== "athena-monitor-companion") return;
-      if (data.type === "status" || data.type === "paired") setCompanionConnected(data.connected !== false);
+      if (data.type === "status" || data.type === "paired") {
+        setCompanionConnected(data.connected === true);
+        setCompanionNotice(data.reason === "context-invalidated" ? copy.intelligence.companionRefresh : null);
+      }
+    }
+    function requestStatus() {
+      window.postMessage({ source: "athena-monitor-companion", type: "status", language: locale }, window.location.origin);
     }
     window.addEventListener("message", onCompanion);
-    window.postMessage({ source: "athena-monitor-companion", type: "status", language: locale }, window.location.origin);
-    return () => window.removeEventListener("message", onCompanion);
-  }, []);
+    document.addEventListener("visibilitychange", requestStatus);
+    window.addEventListener("focus", requestStatus);
+    requestStatus();
+    return () => {
+      window.removeEventListener("message", onCompanion);
+      document.removeEventListener("visibilitychange", requestStatus);
+      window.removeEventListener("focus", requestStatus);
+    };
+  }, [copy.intelligence.companionRefresh, locale]);
 
   useEffect(() => {
     if (activeJobs.length === 0) return;
     let stopped = false;
+    const known = previousJobStatus.current;
+    for (const job of jobsRef.current) {
+      if (!known.has(job.id)) known.set(job.id, job.status);
+    }
     const poll = async () => {
       const response = await fetch("/api/monitor/jobs", { cache: "no-store" });
       const payload = await readPayload(response);
       if (stopped || !response.ok || payload.ok !== true) return;
       const next = (payload.jobs as JobSummary[]) ?? [];
+      const finished = next.filter((job) => {
+        const prior = known.get(job.id);
+        const terminal = job.status !== "queued" && job.status !== "processing";
+        return (prior === "queued" || prior === "processing") && terminal;
+      });
+      for (const job of next) known.set(job.id, job.status);
+      jobsRef.current = next;
       setJobs(next);
+      if (finished.length > 0) {
+        await loadMonitors();
+        const completed = finished.find(
+          (job) =>
+            job.status === "completed" &&
+            job.progress.catalogComplete &&
+            job.progress.coverageClass !== "partial_sample" &&
+            job.progress.coverageClass !== "interrupted",
+        );
+        if (completed) {
+          go(workspaceLocation(completed.monitorId, "latest", completed.id));
+          await showLatestRef.current(completed.monitorId, completed.id);
+        }
+      }
       if (next.every((job) => job.status !== "queued" && job.status !== "processing")) {
         stopped = true;
+        if (finished.length === 0) void loadMonitors();
       }
     };
     const timer = window.setInterval(() => {
@@ -318,19 +470,41 @@ export function MonitorWorkspace({
   }, [activeJobs.map((job) => job.id).join("|")]);
 
   useEffect(() => {
-    if (!catalog || panel !== "create" || draft.id) return;
-    const industryId = draft.industryId || (catalog.industries.length === 1 ? catalog.industries[0]!.id : "");
-    const capabilities = catalog.capabilities.filter(
-      (capability) =>
-        capability.availability === "available" &&
-        (industryId === "" || capability.industryIds.includes(industryId)),
-    );
-    const capabilityId = draft.capabilityId || (capabilities.length === 1 ? capabilities[0]!.id : "");
-    if (industryId === draft.industryId && capabilityId === draft.capabilityId) return;
-    setDraft((current) =>
-      current.id ? current : { ...current, industryId, capabilityId, classified: true },
-    );
-  }, [catalog, panel, draft.id, draft.industryId, draft.capabilityId]);
+    if (!catalog || location.surface !== "create" || location.editId) return;
+    const key = creationContextKey(location);
+    if (!key || appliedCreationKey === key) return;
+    const prepared = draftFromCreation(catalog, location);
+    setDraft(prepared.draft);
+    setStep(prepared.step);
+    setAppliedCreationKey(key);
+  }, [catalog, location, appliedCreationKey]);
+
+  function clearScopedState() {
+    setComparisonSelection([]);
+    setMarketEvolution(null);
+    setEvolutionEvent("");
+    setEvolutionScore("");
+    setChangeFilter("");
+    setLevel("all");
+    setSort("score");
+    setWebsiteFilter("");
+    setCategoryFilter("");
+    setMaxPrice("");
+    setExactScore(null);
+    setResults([]);
+    setResultTotal(0);
+    setDistribution(EMPTY_SCORE_DISTRIBUTION);
+    setEvolutionSummary(null);
+    setSelectedJobId(null);
+  }
+
+  function go(next: MonitorLocation, mode: "push" | "replace" | "none" = "push") {
+    setLocation(next);
+    if (typeof window === "undefined" || mode === "none") return;
+    const url = `${window.location.pathname}${serializeMonitorLocation(next)}`;
+    if (mode === "replace") window.history.replaceState(null, "", url);
+    else window.history.pushState(null, "", url);
+  }
 
   function updateScope(sourceId: string, patch: Partial<CreationScope>) {
     setDraft((current) => ({
@@ -391,7 +565,7 @@ export function MonitorWorkspace({
     const categories = (payload.categories as MonitorCustomerCategory[]) ?? [];
     setDraft((current) => {
       const previous = current.scopes[sourceId] ?? emptyScope("categories");
-      const keys = new Set(categories.map((category) => category.categoryKey));
+      const merged = mergeDiscoveredCategories(previous.categories, previous.selectedKeys, categories);
       return {
         ...current,
         scopes: {
@@ -399,14 +573,30 @@ export function MonitorWorkspace({
           [sourceId]: {
             ...previous,
             mode: "categories",
-            categories,
-            selectedKeys: previous.selectedKeys.filter((key) => keys.has(key)),
+            categories: merged.categories,
+            selectedKeys: merged.selectedKeys,
             status: "ready",
           },
         },
       };
     });
   }
+
+  useEffect(() => {
+    if (location.surface !== "create" || step !== "scope" || !catalog) return;
+    const refresh = () => {
+      if (document.visibilityState !== "visible") return;
+      for (const sourceId of draft.sourceIds) {
+        const source = catalog.sources.find((item) => item.id === sourceId);
+        if (source?.requiredCustomerAcquisitionInteraction.id !== "browser_companion") continue;
+        void discoverCategories(sourceId);
+      }
+    };
+    document.addEventListener("visibilitychange", refresh);
+    return () => document.removeEventListener("visibilitychange", refresh);
+    // Refresh when the customer returns to Market scope. Selections are preserved by mergeDiscoveredCategories.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.surface, step, catalog, draft.sourceIds]);
 
   async function connectCompanion() {
     const response = await fetch("/api/monitor/companion/credentials", { method: "POST" });
@@ -511,43 +701,56 @@ export function MonitorWorkspace({
       return;
     }
     const monitor = payload.monitor as MonitorSummary;
-    setSelectedMonitorId(monitor.id);
-    setPanel("dashboard");
     setDraft(emptyDraft());
+    go(workspaceLocation(monitor.id));
     await loadMonitors();
   }
 
   async function runMonitor(monitorId: string) {
+    if (monitorHasActiveExecution(jobsRef.current, monitorId) || launchInFlight.current.has(monitorId)) {
+      setError(null);
+      setNotice(copy.errors.activeJob);
+      return;
+    }
     const monitor = monitors.find((item) => item.id === monitorId);
     const browser = monitor?.configuration.sources.some((source) => {
       const listed = catalog?.sources.find((item) => item.id === source.sourceId);
       return listed?.requiredCustomerAcquisitionInteraction.id === "browser_companion";
     });
-    const response = await fetch(`/api/monitor/${monitorId}/jobs`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ forceFresh: false }),
-    });
-    const payload = await readPayload(response);
-    if (!response.ok || payload.ok !== true) {
-      setError(errorLabel(copy, String((payload.error as { code?: string } | undefined)?.code ?? "")));
-      return;
+    launchInFlight.current.add(monitorId);
+    try {
+      const response = await fetch(`/api/monitor/${monitorId}/jobs`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ forceFresh: false }),
+      });
+      const payload = await readPayload(response);
+      if (!response.ok || payload.ok !== true) {
+        const code = String((payload.error as { code?: string } | undefined)?.code ?? "");
+        if (code === "ACTIVE_JOB_EXISTS") {
+          setError(null);
+          setNotice(copy.errors.activeJob);
+          return;
+        }
+        setError(errorLabel(copy, code));
+        return;
+      }
+      setError(null);
+      setNotice(browser && !companionConnected ? copy.intelligence.errors.companionRequired : null);
+      await loadJobs(null);
+      await loadMonitors();
+    } finally {
+      launchInFlight.current.delete(monitorId);
     }
-    setError(null);
-    setNotice(browser && !companionConnected ? copy.intelligence.errors.companionRequired : null);
-    setSelectedMonitorId(monitorId);
-    setSection("active");
-    setPanel("dashboard");
-    await loadJobs(null);
-    await loadMonitors();
   }
 
   function rememberJob(job: JobSummary) {
     setJobs((current) => {
       const index = current.findIndex((item) => item.id === job.id);
-      if (index === -1) return [job, ...current];
       const next = current.slice();
-      next[index] = job;
+      if (index === -1) next.unshift(job);
+      else next[index] = job;
+      jobsRef.current = next;
       return next;
     });
   }
@@ -618,7 +821,6 @@ export function MonitorWorkspace({
     setMarketEvolution(payload.evolution as CustomerMarketEvolution);
     setEvolutionPage(Number(payload.page ?? 1));
     setEvolutionPageCount(Number(payload.pageCount ?? 1));
-    setSection("history");
   }
 
   async function loadResults(
@@ -684,7 +886,6 @@ export function MonitorWorkspace({
       const facets = readFacets(payload.facets);
       setFilterSources(facets.sources);
       setFilterCategories(facets.categories);
-      setSection("results");
     } finally {
       if (requestId === resultsRequest.current) setResultsLoading(false);
     }
@@ -693,41 +894,90 @@ export function MonitorWorkspace({
   async function openExecutionResults(jobId: string) {
     const requestId = ++resultsRequest.current;
     const known = jobs.find((job) => job.id === jobId) ?? (await fetchJobSummary(jobId, requestId));
-    if (requestId !== resultsRequest.current || !known) return;
+    if (requestId !== resultsRequest.current) return;
+    if (!known) {
+      setResultsLoading(false);
+      return;
+    }
     await loadResults(known.id, 1, requestId);
   }
 
-  async function openResultsIntent(
-    intent: "selected" | "latest" | "historical",
-    historicalJobId?: string,
-  ) {
-    const anchorId = intent === "historical" ? historicalJobId ?? null : selectedJobId;
-    const anchor = anchorId ? jobs.find((job) => job.id === anchorId) ?? null : null;
-    const monitorId = anchor?.monitorId ?? selectedMonitorId;
-    const monitor = monitorId ? monitors.find((item) => item.id === monitorId) ?? null : null;
-    const jobId = selectResultsExecution({
-      intent,
-      selectedJobId,
-      historicalJobId: historicalJobId ?? null,
+  async function showLatest(monitorId: string, jobId: string | null) {
+    const monitor = monitorsRef.current.find((item) => item.id === monitorId) ?? null;
+    const owned = jobsForMonitor(jobsRef.current, monitorId);
+    const running = owned.some((job) => job.status === "queued" || job.status === "processing");
+    const latest = selectLatestIntelligence({
       lastSuccessfulJobId: monitor?.lastSuccessfulJobId ?? null,
+      jobs: owned.map((job) => ({
+        id: job.id,
+        status: job.status,
+        createdAt: job.createdAt,
+        familiesAnalyzed: job.progress.familiesAnalyzed,
+      })),
     });
-    if (!jobId) {
-      setSection("results");
-      return;
-    }
-    await openExecutionResults(jobId);
-  }
-
-  async function viewMonitor(monitorId: string) {
-    setSelectedMonitorId(monitorId);
-    const latest = latestMonitorJob(jobs, monitorId);
-    if (!latest) {
+    const executionId = jobId
+      ? selectResultsExecution({
+          intent: "historical",
+          selectedJobId: null,
+          historicalJobId: jobId,
+          lastSuccessfulJobId: monitor?.lastSuccessfulJobId ?? null,
+        })
+      : latest.authority === "partial" && running
+        ? null
+        : latest.jobId;
+    setIntelligenceAuthority(jobId ? "none" : latest.authority);
+    setNewerPartialJobId(jobId || latest.authority !== "baseline" ? null : latest.newerPartialJobId);
+    if (!executionId) {
+      resultsRequest.current += 1;
       setSelectedJobId(null);
       setResults([]);
-      setSection("results");
+      setResultTotal(0);
+      setDistribution(EMPTY_SCORE_DISTRIBUTION);
+      setResultsLoading(false);
       return;
     }
-    await openExecutionResults(latest.id);
+    await openExecutionResults(executionId);
+  }
+
+  showLatestRef.current = showLatest;
+
+  async function showEvolution(monitorId: string) {
+    const scoped = jobsForMonitor(jobsRef.current, monitorId);
+    const current = comparisonSelection.filter((id) => scoped.some((job) => job.id === id));
+    const pair =
+      current.length === 2
+        ? ([current[0]!, current[1]!] as [string, string])
+        : defaultEvolutionSelection(
+            scoped.map((job) => ({
+              id: job.id,
+              monitorId: job.monitorId,
+              status: job.status,
+              catalogComplete: job.progress.catalogComplete,
+              createdAt: job.createdAt,
+              coverageClass: job.progress.coverageClass,
+            })),
+            monitorId,
+          );
+    if (!pair) {
+      setMarketEvolution(null);
+      return;
+    }
+    setComparisonSelection(pair);
+    await loadEvolution(1, { selection: pair });
+  }
+
+  function viewMonitor(monitorId: string) {
+    go(workspaceLocation(monitorId, "latest", null));
+  }
+
+  function openWorkspaceSection(section: MonitorWorkspaceSection) {
+    if (location.surface !== "workspace") return;
+    go(workspaceLocation(location.monitorId, section, section === "latest" ? null : null));
+  }
+
+  function openHistoricalIntelligence(jobId: string) {
+    if (location.surface !== "workspace") return;
+    go(workspaceLocation(location.monitorId, "latest", jobId));
   }
 
   async function openAppliedPage(nextPage: number) {
@@ -802,23 +1052,74 @@ export function MonitorWorkspace({
     await loadJobs(null);
   }
 
-  function beginCreate() {
+  function openCreation(next: Extract<MonitorLocation, { surface: "create" }>) {
     setError(null);
     setNotice(null);
-    setDraft(emptyDraft());
-    setStep("industry");
-    setPanel("create");
-    setSection("monitors");
+    if (!next.editId && catalog) {
+      const prepared = draftFromCreation(catalog, next);
+      setDraft(prepared.draft);
+      setStep(prepared.step);
+      setAppliedCreationKey(creationContextKey(next));
+    } else if (!next.editId) {
+      setDraft(emptyDraft());
+      setStep("industry");
+      setAppliedCreationKey(null);
+    }
+    go(next);
+  }
+
+  function beginCreate() {
+    openCreation(createLocation(null));
+  }
+
+  function beginCapabilityMonitor(capabilityId: string) {
+    if (!catalog) return;
+    const capability = catalog.capabilities.find(
+      (item) => item.id === capabilityId && item.availability === "available",
+    );
+    if (!capability) return;
+    const industries = capability.industryIds.filter((industryId) =>
+      catalog.industries.some((industry) => industry.id === industryId),
+    );
+    openCreation(
+      createLocation(null, {
+        origin: "network",
+        industryId: industries.length === 1 ? industries[0]! : null,
+        capabilityId: capability.id,
+      }),
+    );
+  }
+
+  function beginSourceMonitor(sourceId: string) {
+    if (!catalog) return;
+    const source = catalog.sources.find((item) => item.id === sourceId && item.availability === "available");
+    if (!source) return;
+    const capabilities = catalog.capabilities.filter(
+      (capability) =>
+        capability.availability === "available" &&
+        capability.industryIds.includes(source.industryId) &&
+        capability.compatibleSourceIds.includes(source.id) &&
+        source.supportedCapabilityIds.includes(capability.id),
+    );
+    openCreation(
+      createLocation(null, {
+        origin: "network",
+        industryId: source.industryId,
+        capabilityId: capabilities.length === 1 ? capabilities[0]!.id : null,
+        sourceId: source.id,
+      }),
+    );
   }
 
   function editMonitor(monitorId: string) {
     const monitor = monitors.find((item) => item.id === monitorId);
     if (!monitor || !catalog) return;
-    const compatible = monitor.intelligence?.compatible === true;
-    const industryId =
-      catalog.sources.find((source) => source.id === monitor.configuration.sources[0]?.sourceId)?.industryId ??
-      catalog.industries[0]?.id ??
-      "";
+    const selection = existingMonitorCreationSelection({
+      catalog,
+      sourceIds: monitor.configuration.sources.map((source) => source.sourceId),
+      capabilityId: monitor.intelligence?.capabilityId ?? null,
+      compatible: monitor.intelligence?.compatible === true,
+    });
     const scopes: CreationDraft["scopes"] = {};
     for (const source of monitor.configuration.sources) {
       const categories = categoriesFromSelection(source);
@@ -832,21 +1133,102 @@ export function MonitorWorkspace({
     setDraft({
       id: monitor.id,
       name: monitor.configuration.name,
-      industryId,
-      capabilityId: compatible ? (monitor.intelligence?.capabilityId ?? "") : "",
-      classified: compatible,
-      sourceIds: monitor.configuration.sources.map((source) => source.sourceId),
+      industryId: selection.industryId,
+      capabilityId: selection.capabilityId,
+      classified: selection.classified,
+      analysisMethod: selection.analysisMethod,
+      sourceIds: selection.sourceIds,
       scopes,
     });
     setStep("review");
-    setPanel("create");
-    setSection("monitors");
     setError(null);
+    if (!(location.surface === "create" && location.editId === monitor.id)) {
+      go(createLocation(monitor.id));
+    }
+  }
+
+  const workspaceMonitorKey = workspaceMonitorId(location);
+  const previousWorkspaceMonitor = useRef<string | null>(null);
+  useEffect(() => {
+    const previous = previousWorkspaceMonitor.current;
+    if (monitorSwitchClearsScopedState(previous, workspaceMonitorKey)) clearScopedState();
+    if (workspaceMonitorKey) previousWorkspaceMonitor.current = workspaceMonitorKey;
+  }, [workspaceMonitorKey]);
+
+  useEffect(() => {
+    if (!dataReady || location.surface !== "workspace") return;
+    if (location.section === "latest") void showLatest(location.monitorId, location.jobId);
+    if (location.section === "evolution") void showEvolution(location.monitorId);
+    // Loads the selected Monitor section after navigation. Polling stays on the existing job interval.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dataReady, location]);
+
+  useEffect(() => {
+    if (!catalog || !dataReady || location.surface !== "create" || !location.editId) return;
+    if (draft.id === location.editId) return;
+    editMonitor(location.editId);
+    // Restores an edit link after refresh without creating a second acquisition path.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [catalog, dataReady, location, draft.id]);
+
+  function chooseIndustry(industryId: string) {
+    if (!catalog) return;
+    setDraft((current) =>
+      withGuidedSelection(
+        current,
+        applyGuidedChoice({
+          catalog,
+          industryId,
+          capabilityId: current.capabilityId,
+          analysisMethod: current.analysisMethod,
+          sourceIds: current.sourceIds,
+          preselectSingleMethod: true,
+        }),
+      ),
+    );
+  }
+
+  function chooseCapability(capabilityId: string) {
+    if (!catalog) return;
+    setDraft((current) =>
+      withGuidedSelection(
+        current,
+        applyGuidedChoice({
+          catalog,
+          industryId: current.industryId,
+          capabilityId,
+          analysisMethod: current.analysisMethod,
+          sourceIds: current.sourceIds,
+          preselectSingleMethod: true,
+        }),
+      ),
+    );
+  }
+
+  function chooseAnalysisMethod(method: AnalysisMethodId) {
+    if (!catalog) return;
+    setNotice(null);
+    setDraft((current) =>
+      withGuidedSelection(
+        current,
+        applyGuidedChoice({
+          catalog,
+          industryId: current.industryId,
+          capabilityId: current.capabilityId,
+          analysisMethod: method,
+          sourceIds: current.sourceIds,
+          preselectSingleMethod: false,
+        }),
+      ),
+    );
   }
 
   function toggleSource(sourceId: string) {
     const source = catalog?.sources.find((item) => item.id === sourceId);
-    if (!source || !catalog) return;
+    if (!source || !catalog || !draft.analysisMethod) return;
+    if (analysisMethodForInteraction(source.requiredCustomerAcquisitionInteraction.id) !== draft.analysisMethod) {
+      return;
+    }
     if (draft.sourceIds.includes(sourceId)) {
       setNotice(null);
       setDraft((current) => ({
@@ -855,25 +1237,13 @@ export function MonitorWorkspace({
       }));
       return;
     }
-    const selected = catalog.sources.filter((item) => draft.sourceIds.includes(item.id));
-    if (
-      selectionMixesAcquisition([
-        ...selected.map((item) => ({ interactionId: item.requiredCustomerAcquisitionInteraction.id })),
-        { interactionId: source.requiredCustomerAcquisitionInteraction.id },
-      ])
-    ) {
-      setNotice(copy.intelligence.mixed);
-      return;
-    }
     setNotice(null);
     setDraft((current) => ({
       ...current,
       sourceIds: [...current.sourceIds, sourceId],
       scopes: {
         ...current.scopes,
-        [sourceId]:
-          current.scopes[sourceId] ??
-          emptyScope("categories"),
+        [sourceId]: current.scopes[sourceId] ?? emptyScope("categories"),
       },
     }));
   }
@@ -889,22 +1259,32 @@ export function MonitorWorkspace({
       const available = catalog?.capabilities.some(
         (capability) => capability.id === draft.capabilityId && capability.availability === "available",
       );
-      if (!available) {
+      if (!available || !catalog) {
         setError(copy.intelligence.errors.unavailableCapability);
         return;
       }
+      setDraft((current) =>
+        withGuidedSelection(
+          current,
+          applyGuidedChoice({
+            catalog,
+            industryId: current.industryId,
+            capabilityId: current.capabilityId,
+            analysisMethod: current.analysisMethod,
+            sourceIds: current.sourceIds,
+            preselectSingleMethod: true,
+          }),
+        ),
+      );
       setStep("sources");
       return;
     }
     if (step === "sources") {
-      if (draft.sourceIds.length === 0) {
+      if (draft.sourceIds.length === 0 || !draft.analysisMethod) {
         setError(copy.intelligence.errors.unsupportedSource);
         return;
       }
-      if (mixed) {
-        setNotice(copy.intelligence.mixed);
-        return;
-      }
+      if (mixed) return;
       setStep("scope");
       return;
     }
@@ -921,6 +1301,11 @@ export function MonitorWorkspace({
 
   const metrics = summarizeMarketIntelligence({ monitors, jobs });
   const cards = monitors.map((monitor) => {
+    const figures = monitorCardFigures({
+      monitorId: monitor.id,
+      lastSuccessfulJobId: monitor.lastSuccessfulJobId,
+      jobs,
+    });
     const latest = latestMonitorJob(jobs, monitor.id);
     const configuredScope = monitorScopeText({
       sources: monitor.configuration.sources,
@@ -949,40 +1334,121 @@ export function MonitorWorkspace({
       status: latest ? statusLabel(copy, latest.status) : null,
       statusCode: latest?.status ?? null,
       lastAnalysis: latest ? new Date(latest.completedAt ?? latest.createdAt).toLocaleString(locale) : null,
-      modelsAnalyzed: latest ? latest.progress.familiesAnalyzed : null,
+      modelsAnalyzed: figures.modelsAnalyzed,
+      coverageLimited: figures.limited,
+      collectedRetailers: figures.collectedRetailers,
+      notReachedRetailers: figures.notReachedRetailers,
       detectedOpportunities: monitor.detectedOpportunities ?? null,
+      scoreDistribution: monitor.scoreDistribution ?? null,
+      acquisition: monitorAcquisitionKind(monitor.configuration.sources.map((source) => source.sourceId)),
     };
   });
-  const partial = selectedJob != null && !selectedJob.progress.catalogComplete && selectedJob.progress.terminal;
+  const workspaceMonitor = selectedMonitorId ? monitors.find((monitor) => monitor.id === selectedMonitorId) ?? null : null;
+  const workspaceCard = selectedMonitorId ? cards.find((card) => card.id === selectedMonitorId) ?? null : null;
+  const monitorJobs = selectedMonitorId ? jobsForMonitor(jobs, selectedMonitorId) : [];
+  const activeForMonitor = monitorJobs.some((job) => job.status === "queued" || job.status === "processing");
+  const presentation = latestIntelligencePresentation({
+    selectedJob: selectedJob
+      ? {
+          status: selectedJob.status,
+          terminal: selectedJob.progress.terminal,
+          catalogComplete: selectedJob.progress.catalogComplete,
+        }
+      : null,
+    activeExecution: activeForMonitor,
+    resultCount: resultsLoading ? null : resultTotal,
+    loading: resultsLoading,
+  });
+  const showLatestResults = presentation === "results" || presentation === "empty" || presentation === "partial";
+  const partial = presentation === "partial";
+  const viewingHistorical =
+    location.surface === "workspace" &&
+    location.jobId != null &&
+    location.jobId !== workspaceMonitor?.lastSuccessfulJobId;
+  for (const job of jobs) {
+    const active = job.status === "queued" || job.status === "processing";
+    if (active) seenActiveTasks.current.add(job.id);
+    else if (seenActiveTasks.current.has(job.id)) retainedTerminalTasks.current.add(job.id);
+  }
+  const floatingTasks: FloatingIntelligenceTask[] = jobs.flatMap((job) => {
+    const active = job.status === "queued" || job.status === "processing";
+    const visible = active || (retainedTerminalTasks.current.has(job.id) && !dismissedTaskIds.includes(job.id));
+    if (!visible) return [];
+    const monitor = monitors.find((item) => item.id === job.monitorId);
+    const intelligence = monitor?.intelligence ?? job.intelligence;
+    const currentRetailer = job.progress.terminal ? null : job.progress.currentRetailer;
+    const configuredRetailers = job.configurationSnapshot.sources.map((source) => retailerName(source.sourceId));
+    const retailer = job.progress.terminal
+      ? null
+      : currentRetailer
+        ? currentRetailer
+        : job.progress.acquisitionMode === "BROWSER_COMPANION"
+          ? (configuredRetailers[0] ?? null)
+          : configuredRetailers.filter(Boolean).join(", ") || null;
+    return [
+      {
+        id: job.id,
+        monitorId: job.monitorId,
+        monitorName: monitor?.name ?? job.configurationSnapshot.name,
+        capability: capabilityPresentation({
+          compatible: intelligence?.compatible === true,
+          capabilityId: intelligence?.capabilityId ?? null,
+          labels: {
+            BESTSELLER_INTELLIGENCE: copy.intelligence.capabilities.BESTSELLER_INTELLIGENCE.name,
+          },
+          unclassified: copy.intelligence.unclassified,
+        }),
+        retailer,
+        active,
+        cancellationRequested: Boolean(job.cancellationRequestedAt),
+        progress: job.progress,
+        sources: job.configurationSnapshot.sources,
+      },
+    ];
+  });
+  const evolutionChoices = monitorJobs.filter((job) => job.status !== "queued" && job.status !== "processing");
+  const defaultPair = selectedMonitorId
+    ? defaultEvolutionSelection(
+        evolutionChoices.map((job) => ({
+          id: job.id,
+          monitorId: job.monitorId,
+          status: job.status,
+          catalogComplete: job.progress.catalogComplete,
+          createdAt: job.createdAt,
+          coverageClass: job.progress.coverageClass,
+        })),
+        selectedMonitorId,
+      )
+    : null;
 
   return (
-    <div data-monitor-workspace data-monitor-layout="responsive" className="min-w-0">
-      <div role="tablist" aria-label={copy.title} className="mb-6 flex flex-wrap gap-2">
-        {(
-          [
-            ["monitors", copy.tabs.monitors],
-            ["results", copy.tabs.results],
-            ["history", copy.tabs.history],
-            ["active", copy.tabs.active],
-          ] as const
-        ).map(([key, label]) => (
+    <div data-monitor-workspace data-monitor-layout="responsive" className={floatingTasks.length > 0 ? "min-w-0 pb-36 sm:pb-28" : "min-w-0"}>
+      <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div role="tablist" aria-label={copy.title} data-main-nav className="flex gap-2 overflow-x-auto">
           <button
-            key={key}
             type="button"
             role="tab"
-            aria-selected={section === key}
-            className={section === key ? primaryClass : secondaryClass}
-            onClick={() => {
-              if (key === "results") {
-                void openResultsIntent("selected");
-                return;
-              }
-              setSection(key);
-            }}
+            aria-selected={location.surface === "overview" || (location.surface === "create" && location.origin !== "network")}
+            className={`shrink-0 ${location.surface === "overview" || (location.surface === "create" && location.origin !== "network") ? primaryClass : secondaryClass}`}
+            onClick={() => go(overviewLocation())}
           >
-            {label}
+            {copy.navigation.overview}
           </button>
-        ))}
+          <button
+            type="button"
+            role="tab"
+            aria-selected={location.surface === "network" || (location.surface === "create" && location.origin === "network")}
+            className={`shrink-0 ${location.surface === "network" || (location.surface === "create" && location.origin === "network") ? primaryClass : secondaryClass}`}
+            onClick={() => go(networkLocation(false))}
+          >
+            {copy.navigation.network}
+          </button>
+        </div>
+        {location.surface === "create" ? null : (
+          <button type="button" className={`${primaryClass} shrink-0`} data-new-monitor onClick={beginCreate}>
+            {copy.intelligence.newMonitor}
+          </button>
+        )}
       </div>
       {error ? (
         <p className="mb-4 rounded-2xl border border-rose-400/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-100">
@@ -994,29 +1460,31 @@ export function MonitorWorkspace({
           {notice}
         </p>
       ) : null}
+      {companionNotice ? (
+        <p data-companion-refresh className="mb-4 rounded-2xl border border-amber-200/30 bg-amber-400/10 px-4 py-3 text-sm text-amber-50">
+          {companionNotice}
+        </p>
+      ) : null}
 
-      {section === "monitors" && panel === "dashboard" ? (
+      {location.surface === "overview" ? (
         <MonitorDashboard
           copy={copy}
           loaded={loaded}
           metrics={metrics}
+          detectedOpportunities={overview?.complete ? overview.detectedOpportunities : null}
+          distribution={overview?.complete ? overview.distribution : null}
+          overlappingFamilies={overview?.overlappingFamilies ?? 0}
           cards={cards}
           onCreate={beginCreate}
-          onOpenNetwork={() => {
-            setPanel("network");
-            setSection("monitors");
-          }}
-          onRequestSource={() => {
-            setPanel("request");
-            setSection("monitors");
-          }}
-          onView={(monitorId) => void viewMonitor(monitorId)}
+          onOpenNetwork={() => go(networkLocation(false))}
+          onRequestSource={() => go(networkLocation(true))}
+          onView={viewMonitor}
           onRun={(monitorId) => void runMonitor(monitorId)}
           onEdit={editMonitor}
         />
       ) : null}
 
-      {section === "monitors" && panel === "create" && catalog ? (
+      {location.surface === "create" && catalog && (location.editId != null || appliedCreationKey === creationContextKey(location)) ? (
         <MonitorCreation
           copy={copy}
           locale={locale}
@@ -1026,12 +1494,9 @@ export function MonitorWorkspace({
           mixed={mixed}
           saving={saving}
           companionConnected={companionConnected}
-          categoryQuery={categoryQuery}
-          onCategoryQuery={setCategoryQuery}
-          onIndustry={(industryId) => setDraft((current) => ({ ...current, industryId }))}
-          onCapability={(capabilityId) =>
-            setDraft((current) => ({ ...current, capabilityId, classified: current.id ? current.classified : true }))
-          }
+          onIndustry={chooseIndustry}
+          onCapability={chooseCapability}
+          onAnalysisMethod={chooseAnalysisMethod}
           onToggleSource={toggleSource}
           onScopeMode={(sourceId, mode) => updateScope(sourceId, { mode, selectedKeys: mode === "whole_catalog" ? [] : draft.scopes[sourceId]?.selectedKeys ?? [] })}
           onToggleCategory={(sourceId, categoryKey) => {
@@ -1046,267 +1511,314 @@ export function MonitorWorkspace({
           onName={(name) => setDraft((current) => ({ ...current, name }))}
           onContinue={continueCreation}
           onBack={() => {
-            const order: CreationStep[] = ["industry", "capability", "sources", "scope", "review"];
-            const index = order.indexOf(step);
-            if (index > 0) setStep(order[index - 1]!);
+            const previous = previousCreationStep(step);
+            if (previous) setStep(previous);
+          }}
+          onReviewStep={(next) => {
+            if (creationStepState(step, next) === "completed") setStep(next);
           }}
           onActivate={() => void save()}
           onCancel={() => {
-            setPanel("dashboard");
             setDraft(emptyDraft());
+            setAppliedCreationKey(null);
+            go(creationReturnLocation(location));
           }}
           onConnectCompanion={() => void connectCompanion()}
           onDisconnectCompanion={disconnectCompanion}
           onDiscoverCategories={(sourceId) => void discoverCategories(sourceId)}
         />
       ) : null}
-      {section === "monitors" && panel === "create" && !catalog ? (
+      {location.surface === "create" && (!catalog || (location.editId == null && appliedCreationKey !== creationContextKey(location))) ? (
         <div className="space-y-3">
           <p className="text-sm text-white/55">
             {catalogLoaded ? copy.errors.generic : copy.intelligence.loading}
           </p>
           {catalogLoaded ? (
-            <button type="button" className={secondaryClass} onClick={() => setPanel("dashboard")}>
-              {copy.intelligence.close}
+            <button type="button" className={secondaryClass} onClick={() => go(creationReturnLocation(location))}>
+              {location.origin === "network" ? copy.intelligence.coverageRequest.backToNetwork : copy.intelligence.cancel}
             </button>
           ) : null}
         </div>
       ) : null}
-      {section === "monitors" && (panel === "network" || panel === "request") && catalog ? (
+      {location.surface === "network" && catalog ? (
         <IntelligenceNetworkPanel
           copy={copy}
           catalog={catalog}
-          showRequest={panel === "request"}
-          onRequestSource={() => setPanel("request")}
-          onClose={() => setPanel("dashboard")}
-          onBackToNetwork={() => setPanel("network")}
+          showRequest={location.request}
+          onRequestSource={() => go(networkLocation(true))}
+          onClose={() => go(overviewLocation())}
+          onBackToNetwork={() => go(networkLocation(false))}
+          onCreateCapability={beginCapabilityMonitor}
+          onCreateSource={beginSourceMonitor}
         />
       ) : null}
-
-      {section === "active" ? (
-        <section className="space-y-4">
-          <p className="text-sm text-white/55">
-            {activeJobs.some((job) => job.progress.acquisitionMode === "BROWSER_COMPANION")
-              ? copy.states.companionKeepOpen
-              : copy.states.continuesInBackground}
-          </p>
-          {activeJobs.length === 0 ? (
-            <div className="rounded-[24px] border border-white/10 p-6">
-              <h2 className="text-lg font-semibold">{copy.states.emptyActiveTitle}</h2>
-              <p className="mt-2 text-sm text-white/55">{copy.states.emptyActiveBody}</p>
-            </div>
-          ) : (
-            activeJobs.map((job) => <ProgressCard key={job.id} copy={copy} progress={job.progress} onCancel={() => void cancelActive(job.id)} />)
-          )}
-        </section>
+      {location.surface === "network" && !catalog ? (
+        <p className="text-sm text-white/55">{catalogLoaded ? copy.errors.generic : copy.intelligence.loading}</p>
       ) : null}
 
-      {section === "history" ? (
-        <section>
-          {marketEvolution ? (
-            <MarketEvolution
-              copy={copy}
-              locale={locale}
-              evolution={marketEvolution}
-              event={evolutionEvent}
-              score={evolutionScore}
-              page={evolutionPage}
-              pageCount={evolutionPageCount}
-              onEvent={(value) => {
-                setEvolutionEvent(value);
-                void loadEvolution(1, { event: value });
-              }}
-              onScore={(value) => {
-                setEvolutionScore(value);
-                void loadEvolution(1, { score: value });
-              }}
-              onPage={(nextPage) => void loadEvolution(nextPage)}
-            />
-          ) : null}
-          {jobs.length === 0 ? (
-            <div className="rounded-[24px] border border-white/10 p-6">
-              <h2 className="text-lg font-semibold">{copy.states.emptyHistoryTitle}</h2>
-              <p className="mt-2 text-sm text-white/55">{copy.states.emptyHistoryBody}</p>
-            </div>
-          ) : (
-            <>
-              <div className="mb-4 flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  className={secondaryClass}
-                  disabled={comparisonSelection.length !== 2}
-                  onClick={() => void loadEvolution(1)}
-                >
-                  {copy.history.viewEvolution}
-                </button>
-                <button
-                  type="button"
-                  className={secondaryClass}
-                  disabled={comparisonSelection.length === 0 && !marketEvolution}
-                  onClick={() => {
-                    setComparisonSelection([]);
-                    setMarketEvolution(null);
-                    setEvolutionEvent("");
-                    setEvolutionScore("");
-                    setChangeFilter("");
-                  }}
-                >
-                  {copy.history.clearComparison}
-                </button>
-              </div>
-              <ul className="space-y-3">
-                {jobs.map((job) => {
-                  const ordered = orderedComparison();
-                  const designation = !comparisonSelection.includes(job.id)
-                    ? null
-                    : ordered.length === 2 && ordered[0]?.id === job.id
-                      ? copy.history.earlierDesignation
-                      : ordered.length === 2 && ordered[1]?.id === job.id
-                        ? copy.history.laterDesignation
-                        : copy.history.selectedComparison;
-                  return (
-                    <HistoryAnalysisCard
-                      key={job.id}
-                      copy={copy}
-                      locale={locale}
-                      job={job}
-                      latest={monitors.find((monitor) => monitor.id === job.monitorId)?.lastSuccessfulJobId === job.id}
-                      selected={comparisonSelection.includes(job.id)}
-                      designation={designation}
-                      onOpen={() => void openResultsIntent("historical", job.id)}
-                      onSelect={() => toggleComparison(job.id)}
-                    />
-                  );
-                })}
-              </ul>
-            </>
-          )}
-        </section>
-      ) : null}
-
-      {section === "results" ? (
-        <section>
-          {partial ? <p className="mb-4 text-sm text-amber-100">{copy.states.partialBanner} {copy.states.notCompleteCatalog}</p> : null}
-          {selectedJob?.progress.sources.some((source) => source.status === "blocked" || source.status === "failed") ? (
-            <p className="mb-4 text-sm text-white/70">{copy.states.blockedBanner}</p>
-          ) : null}
-          {evolutionSummary && !evolutionSummary.comprehensive ? (
-            <p className="mb-4 text-sm text-amber-100" data-results-evolution-limit>
-              {copy.evolution.notComprehensive} {copy.evolution.coverageLimitation}
-            </p>
-          ) : null}
-          {comparisonSelection.length === 2 ? (
-            <div className="mb-4">
-              <button type="button" className={secondaryClass} onClick={() => void loadEvolution(1)}>
-                {copy.history.viewEvolution}
-              </button>
-            </div>
-          ) : null}
-          <IntelligenceResults
+      {location.surface === "workspace" && workspaceCard ? (
+        <div data-monitor-context>
+          <MonitorContextHeader
             copy={copy}
-            locale={locale}
-            loading={resultsLoading}
-            results={results}
-            total={resultTotal}
-            page={page}
-            pageCount={pageCount}
-            level={level}
-            sort={sort}
-            website={websiteFilter}
-            category={categoryFilter}
-            maxPrice={maxPrice}
-            change={changeFilter}
-            exactScore={exactScore}
-            distribution={distribution}
-            filterSources={filterSources}
-            filterCategories={filterCategories}
-            scope={resultsScope}
-            onLevel={chooseLevel}
-            onSort={setSort}
-            onWebsite={chooseSource}
-            onCategory={setCategoryFilter}
-            onMaxPrice={setMaxPrice}
-            onChange={setChangeFilter}
-            onExactScore={chooseExactScore}
-            onApply={() => void applyResultsFilter()}
-            onReset={resetResultFilters}
-            onPage={(nextPage) => void openAppliedPage(nextPage)}
-            historicalComparisonAvailable={evolutionSummary?.historicalComparisonAvailable === true}
+            section={location.section}
+            name={workspaceCard.name}
+            retailers={workspaceCard.retailers}
+            capability={workspaceCard.capability}
+            configuredScope={workspaceCard.scope}
+            analyzedScope={workspaceCard.executionScope ?? null}
+            lastAnalysis={workspaceCard.lastAnalysis}
+            status={workspaceCard.status ?? copy.intelligence.notAnalyzed}
+            onBack={() => go(overviewLocation())}
+            onSection={openWorkspaceSection}
+            analysisActive={activeForMonitor}
+            onRun={() => void runMonitor(workspaceCard.id)}
+            onEdit={() => editMonitor(workspaceCard.id)}
           />
-        </section>
-      ) : null}
-    </div>
-  );
-}
-
-function ProgressCard({
-  copy,
-  progress,
-  onCancel,
-}: {
-  copy: TenantMessages["monitor"];
-  progress: MonitorProgressView;
-  onCancel: () => void;
-}) {
-  const elapsed = presentElapsed(progress.elapsedSeconds);
-  return (
-    <article className="rounded-[24px] border border-white/10 p-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-lg font-semibold">{statusLabel(copy, progress.status)}</h2>
-        {!progress.terminal ? (
-          <button type="button" className={secondaryClass} onClick={onCancel}>
-            {copy.actions.cancel}
-          </button>
-        ) : null}
-      </div>
-      {!progress.catalogComplete && progress.terminal ? (
-        <p className="mt-2 text-sm text-amber-100">
-          {progress.coverageClass === "interrupted"
-            ? copy.states.interruptedCollection
-            : progress.coverageClass === "partial_sample"
-              ? copy.states.partialSample
-              : copy.states.notCompleteCatalog}
-        </p>
-      ) : null}
-      <p className="mt-3 text-sm leading-6 text-white/80">
-        {progress.acquisitionMode === "BROWSER_COMPANION"
-          ? progress.companionPhase === "collecting"
-            ? copy.states.companionCollecting
-            : progress.status === "completed"
-              ? copy.states.companionReady
-              : progress.coverageClass === "partial_sample" || progress.status === "partial"
-                ? copy.states.companionPartialReady
-                : progress.coverageClass === "interrupted" || progress.status === "failed" || progress.status === "blocked"
-                  ? copy.states.companionInterruptedGuide
-                  : copy.states.companionHowTo
-          : copy.states.continuesInBackground}
-      </p>
-      <p className="mt-2 text-sm text-white/70">
-        {copy.progress.acquisition}: {progress.acquisitionMode === "BROWSER_COMPANION" ? copy.intelligence.browserAssisted : copy.intelligence.automatic}
-        {progress.companionPhase === "awaiting" ? ` · ${copy.states.companionAwaiting}` : ""}
-        {progress.companionPhase === "collecting" ? ` · ${copy.states.companionCollecting}` : ""}
-        {progress.coverageClass === "completed_category" ? ` · ${copy.states.completedCategory}` : ""}
-      </p>
-      <dl className="mt-4 grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
-        <div><dt className="text-white/45">{copy.progress.currentSource}</dt><dd>{progress.currentRetailer ?? "—"}</dd></div>
-        <div><dt className="text-white/45">{copy.progress.phase}</dt><dd>{progress.phase === "discover" ? copy.progress.discover : progress.phase === "extract" ? copy.progress.extract : copy.progress.waiting}</dd></div>
-        <div><dt className="text-white/45">{copy.progress.categories}</dt><dd>{progress.wholeCatalog ? copy.progress.wholeCatalog : progress.categories.join(", ") || "—"}</dd></div>
-        <div><dt className="text-white/45">{copy.progress.familiesDiscovered}</dt><dd>{progress.familiesDiscovered}</dd></div>
-        <div><dt className="text-white/45">{copy.progress.familiesAnalyzed}</dt><dd>{progress.familiesAnalyzed}</dd></div>
-        <div><dt className="text-white/45">{copy.progress.failed}</dt><dd>{progress.familiesFailed}</dd></div>
-        <div>
-          <dt className="text-white/45">{copy.progress.elapsed}</dt>
-          <dd>{elapsed ? interpolateTenantMessage(copy.progress.elapsedValue, { minutes: String(elapsed.minutes), seconds: String(elapsed.remainder) }) : "—"}</dd>
+          {location.section === "latest" ? (
+            <section data-latest-intelligence>
+              {viewingHistorical ? (
+                <button type="button" className={`${secondaryClass} mb-4`} data-return-latest onClick={() => openWorkspaceSection("latest")}>
+                  {copy.navigation.returnToLatest}
+                </button>
+              ) : null}
+              {presentation === "in_progress" ? (
+                <section data-intelligence-pending className="rounded-[24px] border border-white/10 bg-[var(--athena-card)] p-6">
+                  <h3 className="text-lg font-semibold text-white">{copy.navigation.inProgress}</h3>
+                  <p className="mt-2 max-w-xl text-sm leading-6 text-white/60">{copy.navigation.inProgressBody}</p>
+                </section>
+              ) : null}
+              {presentation === "not_analyzed" ? (
+                <IntelligenceResults
+                  copy={copy}
+                  locale={locale}
+                  loading={false}
+                  results={[]}
+                  total={0}
+                  page={1}
+                  pageCount={1}
+                  level={level}
+                  sort={sort}
+                  website={websiteFilter}
+                  category={categoryFilter}
+                  maxPrice={maxPrice}
+                  change={changeFilter}
+                  exactScore={exactScore}
+                  distribution={distribution}
+                  filterSources={filterSources}
+                  filterCategories={filterCategories}
+                  scope={resultsScope}
+                  onLevel={chooseLevel}
+                  onSort={setSort}
+                  onWebsite={chooseSource}
+                  onCategory={setCategoryFilter}
+                  onMaxPrice={setMaxPrice}
+                  onChange={setChangeFilter}
+                  onExactScore={chooseExactScore}
+                  onApply={() => void applyResultsFilter()}
+                  onReset={resetResultFilters}
+                  onPage={(nextPage) => void openAppliedPage(nextPage)}
+                  selection="unanalyzed"
+                />
+              ) : null}
+              {showLatestResults ? (
+                <>
+                  {newerPartialJobId && intelligenceAuthority === "baseline" ? (
+                    <p className="mb-4 text-sm text-white/70" data-newer-partial-intelligence>
+                      {copy.intelligence.newerPartialAvailable}
+                    </p>
+                  ) : null}
+                  {partial && (intelligenceAuthority === "partial" || selectedJob?.status === "partial") ? (
+                    <p className="mb-4 text-sm text-amber-100" data-limited-coverage>
+                      {copy.intelligence.limitedCoverage}. {copy.intelligence.notComprehensiveAnalysis}
+                    </p>
+                  ) : partial ? (
+                    <p className="mb-4 text-sm text-amber-100">{copy.states.partialBanner} {copy.states.notCompleteCatalog}</p>
+                  ) : null}
+                  {selectedJob?.progress.sources.some((source) => source.status === "blocked" || source.status === "failed") ? (
+                    <p className="mb-4 text-sm text-white/70">{copy.states.blockedBanner}</p>
+                  ) : null}
+                  {evolutionSummary && !evolutionSummary.comprehensive ? (
+                    <p className="mb-4 text-sm text-amber-100" data-results-evolution-limit>
+                      {copy.evolution.notComprehensive} {copy.evolution.coverageLimitation}
+                    </p>
+                  ) : null}
+                  <IntelligenceResults
+                    copy={copy}
+                    locale={locale}
+                    loading={resultsLoading}
+                    results={results}
+                    total={resultTotal}
+                    page={page}
+                    pageCount={pageCount}
+                    level={level}
+                    sort={sort}
+                    website={websiteFilter}
+                    category={categoryFilter}
+                    maxPrice={maxPrice}
+                    change={changeFilter}
+                    exactScore={exactScore}
+                    distribution={distribution}
+                    filterSources={filterSources}
+                    filterCategories={filterCategories}
+                    scope={resultsScope}
+                    onLevel={chooseLevel}
+                    onSort={setSort}
+                    onWebsite={chooseSource}
+                    onCategory={setCategoryFilter}
+                    onMaxPrice={setMaxPrice}
+                    onChange={setChangeFilter}
+                    onExactScore={chooseExactScore}
+                    onApply={() => void applyResultsFilter()}
+                    onReset={resetResultFilters}
+                    onPage={(nextPage) => void openAppliedPage(nextPage)}
+                    historicalComparisonAvailable={evolutionSummary?.historicalComparisonAvailable === true}
+                    selection="ready"
+                  />
+                </>
+              ) : null}
+            </section>
+          ) : null}
+          {location.section === "evolution" ? (
+            <section data-market-evolution className="space-y-4">
+              <p className="text-sm text-white/65">
+                {defaultPair && comparisonSelection.length === 2 && defaultPair.every((id) => comparisonSelection.includes(id))
+                  ? copy.navigation.evolutionDefault
+                  : copy.navigation.evolutionNeedsPair}
+              </p>
+              {evolutionChoices.length === 0 ? (
+                <p className="text-sm text-white/55">{copy.navigation.noMonitorExecutions}</p>
+              ) : (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2" data-evolution-selection>
+                  {(["earlier", "later"] as const).map((slot, index) => (
+                    <label key={slot} className="text-sm text-white/70">
+                      {slot === "earlier" ? copy.navigation.earlierExecution : copy.navigation.laterExecution}
+                      <select
+                        className="mt-1 w-full rounded-2xl border border-white/10 bg-white/[0.03] px-3 py-2 text-sm text-white"
+                        value={orderedComparison()[index]?.id ?? ""}
+                        onChange={(event) => {
+                          const jobId = event.target.value;
+                          const ordered = orderedComparison();
+                          const earlier = slot === "earlier" ? jobId : ordered[0]?.id ?? "";
+                          const later = slot === "later" ? jobId : ordered[1]?.id ?? "";
+                          if (!earlier || !later || earlier === later) {
+                            setComparisonSelection(jobId ? [jobId] : []);
+                            setMarketEvolution(null);
+                            return;
+                          }
+                          const selection = [earlier, later];
+                          setComparisonSelection(selection);
+                          void loadEvolution(1, { selection });
+                        }}
+                      >
+                        <option value="">{copy.history.selectComparison}</option>
+                        {evolutionChoices.map((job) => (
+                          <option key={job.id} value={job.id}>
+                            {new Date(job.completedAt ?? job.createdAt).toLocaleString(locale)} · {statusLabel(copy, job.status)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  ))}
+                </div>
+              )}
+              {marketEvolution ? (
+                <MarketEvolution
+                  copy={copy}
+                  locale={locale}
+                  evolution={marketEvolution}
+                  event={evolutionEvent}
+                  score={evolutionScore}
+                  page={evolutionPage}
+                  pageCount={evolutionPageCount}
+                  onEvent={(value) => {
+                    setEvolutionEvent(value);
+                    void loadEvolution(1, { event: value });
+                  }}
+                  onScore={(value) => {
+                    setEvolutionScore(value);
+                    void loadEvolution(1, { score: value });
+                  }}
+                  onPage={(nextPage) => void loadEvolution(nextPage)}
+                />
+              ) : null}
+            </section>
+          ) : null}
+          {location.section === "history" ? (
+            <section data-analysis-history>
+              {monitorJobs.length === 0 ? (
+                <div className="rounded-[24px] border border-white/10 p-6">
+                  <h2 className="text-lg font-semibold">{copy.states.emptyHistoryTitle}</h2>
+                  <p className="mt-2 text-sm text-white/55">{copy.states.emptyHistoryBody}</p>
+                </div>
+              ) : (
+                <>
+                  <div className="mb-4 flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      className={secondaryClass}
+                      disabled={comparisonSelection.length !== 2}
+                      onClick={() => openWorkspaceSection("evolution")}
+                    >
+                      {copy.history.viewEvolution}
+                    </button>
+                    <button
+                      type="button"
+                      className={secondaryClass}
+                      disabled={comparisonSelection.length === 0}
+                      onClick={() => {
+                        setComparisonSelection([]);
+                        setMarketEvolution(null);
+                        setEvolutionEvent("");
+                        setEvolutionScore("");
+                        setChangeFilter("");
+                      }}
+                    >
+                      {copy.history.clearComparison}
+                    </button>
+                  </div>
+                  <ul className="space-y-3">
+                    {monitorJobs.map((job) => {
+                      const ordered = orderedComparison();
+                      const designation = !comparisonSelection.includes(job.id)
+                        ? null
+                        : ordered.length === 2 && ordered[0]?.id === job.id
+                          ? copy.history.earlierDesignation
+                          : ordered.length === 2 && ordered[1]?.id === job.id
+                            ? copy.history.laterDesignation
+                            : copy.history.selectedComparison;
+                      return (
+                        <HistoryAnalysisCard
+                          key={job.id}
+                          copy={copy}
+                          locale={locale}
+                          job={job}
+                          latest={workspaceMonitor?.lastSuccessfulJobId === job.id}
+                          selected={comparisonSelection.includes(job.id)}
+                          designation={designation}
+                          onOpen={() => openHistoricalIntelligence(job.id)}
+                          onSelect={() => toggleComparison(job.id)}
+                        />
+                      );
+                    })}
+                  </ul>
+                </>
+              )}
+            </section>
+          ) : null}
         </div>
-      </dl>
-      <h3 className="mt-4 text-sm font-medium">{copy.progress.sourceStatus}</h3>
-      <ul className="mt-2 space-y-1 text-sm">
-        {progress.sources.map((source) => (
-          <li key={source.sourceId}>
-            {source.retailer}: {sourceStatusLabel(copy, source.status)}
-          </li>
-        ))}
-      </ul>
-    </article>
+      ) : null}
+      {location.surface === "workspace" && loaded && !workspaceCard ? (
+        <p className="text-sm text-white/70">{copy.errors.notFound}</p>
+      ) : null}
+      <FloatingIntelligenceTasks
+        copy={copy}
+        tasks={floatingTasks}
+        companionConnected={companionConnected}
+        onCancel={(jobId) => void cancelActive(jobId)}
+        onConnect={() => void connectCompanion()}
+        onView={(monitorId, jobId) => go(workspaceLocation(monitorId, "latest", jobId))}
+        onDismiss={(jobId) => setDismissedTaskIds((current) => (current.includes(jobId) ? current : [...current, jobId]))}
+      />
+    </div>
   );
 }
