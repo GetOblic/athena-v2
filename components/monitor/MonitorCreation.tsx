@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AppWindow, Check, Zap } from "lucide-react";
 
 import { IntelligenceCoverageRequest } from "@/components/monitor/IntelligenceCoverageRequest";
@@ -18,13 +18,20 @@ import {
 } from "@/lib/monitor/monitorDashboard";
 import { interpolateTenantMessage } from "@/lib/tenantI18n/interpolate";
 import type { TenantMessages } from "@/lib/tenantI18n/types";
+import {
+  monitorChoiceClass,
+  monitorFieldClass,
+  monitorFocus,
+  monitorMotion,
+  monitorNameFieldClass,
+  monitorPrimaryClass as primaryClass,
+  monitorSecondaryClass as secondaryClass,
+  monitorTertiaryClass,
+} from "@/components/monitor/monitorInteraction";
+import { MONITOR_NAME_MAX, assessMonitorName } from "@/lib/monitor/monitorNameGuidance";
+import type { CompanionLinkState } from "@/lib/monitor/monitorWorkflowGuide";
 
-const fieldClass =
-  "w-full rounded-2xl border border-white/10 bg-white/[0.03] px-3 py-2 text-sm text-white placeholder:text-white/35 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ff6600]";
-const primaryClass =
-  "inline-flex h-11 items-center justify-center rounded-full bg-[#ff6600] px-5 text-sm font-semibold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ff6600] disabled:opacity-40";
-const secondaryClass =
-  "inline-flex h-11 items-center justify-center rounded-full border border-white/15 px-5 text-sm font-semibold text-white/80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ff6600] disabled:opacity-40";
+const fieldClass = monitorFieldClass;
 
 export type CreationScope = {
   mode: "categories" | "whole_catalog";
@@ -121,6 +128,7 @@ export function MonitorCreation({
   mixed,
   saving,
   companionConnected,
+  companionLink,
   onIndustry,
   onCapability,
   onAnalysisMethod,
@@ -132,6 +140,7 @@ export function MonitorCreation({
   onBack,
   onReviewStep,
   onActivate,
+  activationError = null,
   onCancel,
   onConnectCompanion,
   onDisconnectCompanion,
@@ -145,6 +154,7 @@ export function MonitorCreation({
   mixed: boolean;
   saving: boolean;
   companionConnected: boolean;
+  companionLink?: CompanionLinkState;
   onIndustry: (industryId: string) => void;
   onCapability: (capabilityId: string) => void;
   onAnalysisMethod: (method: AnalysisMethodId) => void;
@@ -156,16 +166,25 @@ export function MonitorCreation({
   onBack: () => void;
   onReviewStep: (step: CreationStep) => void;
   onActivate: () => void;
+  activationError?: string | null;
   onCancel: () => void;
   onConnectCompanion: () => void;
   onDisconnectCompanion: () => void;
   onDiscoverCategories: (sourceId: string) => void;
 }) {
   const intelligence = copy.intelligence;
+  const link: CompanionLinkState = companionLink ?? (companionConnected ? "connected" : "disconnected");
   const [coverageOpen, setCoverageOpen] = useState(false);
   const [categoryQueries, setCategoryQueries] = useState<Record<string, string>>({});
   const [pendingMethod, setPendingMethod] = useState<AnalysisMethodId | null>(null);
   const [seenStep, setSeenStep] = useState(step);
+  const nameInputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (step !== "review") return;
+    const desktop = window.matchMedia("(min-width: 1024px) and (hover: hover) and (pointer: fine)").matches;
+    if (!desktop) return;
+    nameInputRef.current?.focus({ preventScroll: true });
+  }, [step]);
   if (step !== seenStep) {
     setSeenStep(step);
     setPendingMethod(null);
@@ -191,6 +210,27 @@ export function MonitorCreation({
     intelligence.industries[industryId as keyof typeof intelligence.industries] ?? fallback;
   const capabilityCopy = intelligence.capabilities.BESTSELLER_INTELLIGENCE;
   const stepIndex = CREATION_STEPS.indexOf(step);
+  const nameState = assessMonitorName(draft.name);
+  const activationPromoted = nameState === "ready" && !mixed;
+  const activationReason = mixed
+    ? intelligence.errors.mixed
+    : nameState === "invalid"
+      ? intelligence.nameInvalid
+      : draft.id
+        ? intelligence.nameMissingSave
+        : intelligence.nameMissing;
+  const continueReason =
+    step === "industry"
+      ? intelligence.continueIndustry
+      : step === "capability"
+        ? intelligence.continueCapability
+        : step === "sources"
+          ? draft.analysisMethod
+            ? intelligence.continueRetailers
+            : intelligence.continueMethod
+          : step === "scope"
+            ? intelligence.selectCategories
+            : null;
   const continueEnabled = creationContinueEnabled({
     catalog,
     step,
@@ -243,9 +283,20 @@ export function MonitorCreation({
   return (
     <section data-monitor-creation data-creation-step={step} className="min-w-0 space-y-5 rounded-[28px] border border-white/10 bg-[var(--athena-card)] p-4 sm:p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <h2 className="text-xl font-semibold text-white">
-          {draft.id ? intelligence.save : intelligence.newMonitor}
-        </h2>
+        <div className="min-w-0">
+          <h2 className="text-xl font-semibold text-white">
+            {step === "review" && !draft.id
+              ? intelligence.activationHeading
+              : draft.id
+                ? intelligence.save
+                : intelligence.newMonitor}
+          </h2>
+          {step === "review" && !draft.id ? (
+            <p data-activation-support className="mt-2 max-w-2xl text-sm leading-6 text-white/70">
+              {intelligence.activationSupport}
+            </p>
+          ) : null}
+        </div>
         <button type="button" className={secondaryClass} onClick={onCancel}>
           {intelligence.cancel}
         </button>
@@ -256,10 +307,10 @@ export function MonitorCreation({
           const label = intelligence.steps[item];
           const className =
             state === "current"
-              ? "flex w-full items-center gap-2 whitespace-nowrap rounded-full border border-[#ff6600] bg-[#ff6600] px-3 py-2 text-xs font-semibold text-white sm:text-sm"
+              ? "flex min-h-11 w-full items-center gap-2 whitespace-nowrap rounded-full border border-[#ff6600] bg-[#ff6600]/15 px-3 py-2 text-xs font-semibold text-white sm:text-sm"
               : state === "completed"
-                ? "flex w-full items-center gap-2 whitespace-nowrap rounded-full border border-white/10 bg-white/[0.03] px-3 py-2 text-left text-xs font-medium text-white/55 sm:text-sm"
-                : "flex w-full items-center gap-2 whitespace-nowrap rounded-full border border-white/10 px-3 py-2 text-xs text-white/40 sm:text-sm";
+                ? `flex min-h-11 w-full items-center gap-2 whitespace-nowrap rounded-full border border-white/20 bg-white/[0.04] px-3 py-2 text-left text-xs font-medium text-white/80 hover:border-white/40 hover:bg-white/[0.08] sm:text-sm ${monitorMotion} ${monitorFocus}`
+                : "flex min-h-11 w-full items-center gap-2 whitespace-nowrap rounded-full border border-white/10 px-3 py-2 text-xs text-white/40 sm:text-sm";
           const content = (
             <>
               {state === "completed" ? (
@@ -302,11 +353,7 @@ export function MonitorCreation({
                 key={industry.id}
                 type="button"
                 aria-pressed={selected}
-                className={
-                  selected
-                    ? "rounded-[24px] border border-[#ff6600] bg-[#ff6600]/10 p-4 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ff6600]"
-                    : "rounded-[24px] border border-white/10 p-4 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ff6600]"
-                }
+                className={`${monitorChoiceClass(selected)} p-4`}
                 onClick={() => onIndustry(industry.id)}
               >
                 <span className="flex items-start justify-between gap-3">
@@ -335,11 +382,7 @@ export function MonitorCreation({
                 key={capability.id}
                 type="button"
                 aria-pressed={selected}
-                className={
-                  selected
-                    ? "w-full rounded-[24px] border border-[#ff6600] bg-[#ff6600]/10 p-4 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ff6600]"
-                    : "w-full rounded-[24px] border border-white/10 p-4 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ff6600]"
-                }
+                className={`${monitorChoiceClass(selected)} w-full p-4`}
                 onClick={() => onCapability(capability.id)}
               >
                 <span className="flex items-start justify-between gap-3">
@@ -368,11 +411,7 @@ export function MonitorCreation({
                   type="button"
                   data-analysis-method={method}
                   aria-pressed={selected}
-                  className={
-                    selected
-                      ? "rounded-[24px] border border-[#ff6600] bg-[#ff6600]/10 p-4 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ff6600]"
-                      : "rounded-[24px] border border-white/10 bg-white/[0.02] p-4 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ff6600]"
-                  }
+                  className={`${monitorChoiceClass(selected)} p-4`}
                   onClick={() => chooseMethod(method)}
                 >
                   <span className="flex items-start gap-3">
@@ -429,11 +468,7 @@ export function MonitorCreation({
                       type="button"
                       data-source-id={source.id}
                       aria-pressed={selected}
-                      className={
-                        selected
-                          ? "rounded-[24px] border border-[#ff6600] bg-[#ff6600]/10 p-4 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ff6600]"
-                          : "rounded-[24px] border border-white/10 p-4 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ff6600]"
-                      }
+                      className={`${monitorChoiceClass(selected)} p-4`}
                       onClick={() => onToggleSource(source.id)}
                     >
                       <span className="flex items-start gap-3">
@@ -477,16 +512,33 @@ export function MonitorCreation({
             <div data-companion-scope-guide className="rounded-2xl border border-white/10 p-4 text-sm">
               <p className="font-medium">{intelligence.companionName}</p>
               <p className="mt-2 leading-6 text-white/65">{intelligence.companionGuide}</p>
-              <p className="mt-2 text-white/80">
-                {companionConnected ? intelligence.companionConnected : intelligence.companionDisconnected}
+              <p className="mt-2 text-white/80" data-companion-link-state={link}>
+                {link === "connected"
+                  ? intelligence.companionConnected
+                  : link === "connecting"
+                    ? copy.tasks.connecting
+                    : link === "unavailable"
+                      ? copy.tasks.guideUnavailable
+                      : intelligence.companionDisconnected}
               </p>
+              {link !== "connected" ? <p className="mt-2 leading-6 text-white/75">{copy.tasks.guideConnect}</p> : null}
               <div className="mt-3 flex flex-wrap gap-2">
-                <button type="button" className={secondaryClass} onClick={onConnectCompanion}>
-                  {intelligence.connectCompanion}
-                </button>
-                <button type="button" className={secondaryClass} onClick={onDisconnectCompanion}>
-                  {intelligence.disconnectCompanion}
-                </button>
+                {link === "connected" ? null : (
+                  <button
+                    type="button"
+                    className={secondaryClass}
+                    disabled={link === "connecting"}
+                    aria-busy={link === "connecting"}
+                    onClick={onConnectCompanion}
+                  >
+                    {link === "connecting" ? copy.tasks.connecting : intelligence.connectCompanion}
+                  </button>
+                )}
+                {link === "connected" ? (
+                  <button type="button" className={monitorTertiaryClass} onClick={onDisconnectCompanion}>
+                    {intelligence.disconnectCompanion}
+                  </button>
+                ) : null}
               </div>
             </div>
           ) : null}
@@ -529,8 +581,14 @@ export function MonitorCreation({
                 ) : null}
                 {scope?.mode !== "whole_catalog" ? (
                   <div className="mt-3">
-                    <button type="button" className={secondaryClass} onClick={() => onDiscoverCategories(source.id)}>
-                      {intelligence.discoverCategories}
+                    <button
+                      type="button"
+                      className={secondaryClass}
+                      disabled={scope?.status === "loading"}
+                      aria-busy={scope?.status === "loading"}
+                      onClick={() => onDiscoverCategories(source.id)}
+                    >
+                      {scope?.status === "loading" ? copy.tasks.refreshingCategories : intelligence.discoverCategories}
                     </button>
                     {scope?.status === "loading" ? (
                       <p className="mt-3 text-sm text-white/55">{intelligence.loading}</p>
@@ -553,7 +611,7 @@ export function MonitorCreation({
                                 <button
                                   type="button"
                                   data-selected-category={category.categoryKey}
-                                  className="inline-flex items-center gap-2 rounded-full border border-[#ff6600]/50 bg-[#ff6600]/10 px-3 py-1 text-sm text-white"
+                                  className={`inline-flex min-h-11 items-center gap-2 rounded-full border border-[#ff6600] bg-[#ff6600]/15 px-3 text-sm text-white ${monitorMotion} ${monitorFocus}`}
                                   onClick={() => onToggleCategory(source.id, category.categoryKey)}
                                 >
                                   <span>{category.displayName}</span>
@@ -584,11 +642,7 @@ export function MonitorCreation({
                                 type="button"
                                 data-category-key={category.categoryKey}
                                 aria-pressed={selected}
-                                className={
-                                  selected
-                                    ? "flex w-full items-center justify-between gap-3 rounded-2xl border border-[#ff6600] bg-[#ff6600]/10 px-3 py-2 text-left text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ff6600]"
-                                    : "flex w-full items-center justify-between gap-3 rounded-2xl border border-white/10 px-3 py-2 text-left text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ff6600]"
-                                }
+                                className={`${monitorChoiceClass(selected)} flex min-h-11 w-full items-center justify-between gap-3 px-3 py-2 text-sm`}
                                 onClick={() => onToggleCategory(source.id, category.categoryKey)}
                               >
                                 <span className={category.parentCategoryKey ? "pl-4" : undefined}>{category.displayName}</span>
@@ -611,12 +665,131 @@ export function MonitorCreation({
       ) : null}
 
       {step === "review" ? (
-        <div className="space-y-4">
-          <label className="block text-sm" data-review-name>
-            <span className="mb-1 block text-white/70">{intelligence.name}</span>
-            <input className={fieldClass} value={draft.name} onChange={(event) => onName(event.target.value)} />
-          </label>
-          <div className="rounded-[24px] border border-white/10 p-4 text-sm">
+        <div data-activation-layout="split" className="grid items-start gap-4 lg:grid-cols-[minmax(0,0.9fr)_minmax(18rem,1.05fr)]">
+          <div data-layout-activation className="order-1 space-y-4 lg:order-2">
+            <section data-review-name data-name-state={nameState} aria-labelledby="monitor-name-step" className="rounded-[24px] border border-[#ff6600]/45 bg-[#ff6600]/10 p-4">
+              <div className="flex items-center gap-3">
+                <span data-step-marker="1" className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[#ff6600] text-xs font-semibold text-white" aria-hidden="true">
+                  1
+                </span>
+                <h3 id="monitor-name-step" className="text-base font-semibold text-white">
+                  {intelligence.nameStep}
+                </h3>
+              </div>
+              <label htmlFor="monitor-name" className="mt-4 block">
+                <span className="mb-2 flex flex-wrap items-center gap-2 text-sm font-semibold text-white">
+                  <span id="monitor-name-label">{intelligence.name}</span>
+                  <span className="rounded-full border border-white/40 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white">
+                    {intelligence.nameRequiredMark}
+                  </span>
+                </span>
+                <input
+                  ref={nameInputRef}
+                  id="monitor-name"
+                  className={`${monitorNameFieldClass} ${
+                    nameState === "invalid"
+                      ? "border-rose-200/80"
+                      : nameState === "ready"
+                        ? "border-emerald-200/70"
+                        : ""
+                  }`}
+                  value={draft.name}
+                  required
+                  aria-required="true"
+                  aria-invalid={nameState === "invalid"}
+                  aria-describedby={nameState === "invalid" ? "monitor-name-help monitor-name-feedback" : "monitor-name-help"}
+                  placeholder={intelligence.namePlaceholder}
+                  autoComplete="off"
+                  enterKeyHint="done"
+                  onChange={(event) => onName(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key !== "Enter") return;
+                    event.preventDefault();
+                    if (saving || !activationPromoted) return;
+                    onActivate();
+                  }}
+                />
+              </label>
+              <p id="monitor-name-help" className="mt-2 text-sm leading-6 text-white/75">
+                {intelligence.nameHelp}
+              </p>
+              <p className="mt-1 text-xs text-white/55" data-name-count>
+                {draft.name.trim().length}/{MONITOR_NAME_MAX}
+              </p>
+              {nameState === "invalid" ? (
+                <p id="monitor-name-feedback" data-name-feedback="invalid" role="alert" className="mt-2 text-sm text-rose-100">
+                  {intelligence.nameInvalid}
+                </p>
+              ) : null}
+            </section>
+            <section aria-labelledby="monitor-activate-step" className="rounded-[24px] border border-white/15 bg-white/[0.03] p-4">
+              <div className="flex items-center gap-3">
+                <span data-step-marker="2" className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-white/40 text-xs font-semibold text-white" aria-hidden="true">
+                  2
+                </span>
+                <h3 id="monitor-activate-step" className="text-base font-semibold text-white">
+                  {draft.id ? intelligence.saveStep : intelligence.activateStep}
+                </h3>
+              </div>
+              <button
+                type="button"
+                data-activation-action
+                data-activation-state={saving ? "saving" : activationError ? "error" : nameState === "empty" ? "missing" : nameState}
+                data-activation-promoted={activationPromoted ? "true" : "false"}
+                className={`${activationPromoted ? primaryClass : secondaryClass} mt-4 w-full`}
+                disabled={saving || !activationPromoted}
+                aria-busy={saving}
+                aria-describedby={
+                  activationError
+                    ? "activation-error"
+                    : !activationPromoted
+                      ? "activation-prerequisite"
+                      : !saving
+                        ? "activation-ready"
+                        : undefined
+                }
+                onClick={() => {
+                  if (saving || !activationPromoted) return;
+                  onActivate();
+                }}
+              >
+                {saving
+                  ? draft.id
+                    ? copy.tasks.savingConfiguration
+                    : copy.tasks.creatingMonitor
+                  : draft.id
+                    ? intelligence.save
+                    : intelligence.activate}
+              </button>
+              {!activationPromoted && !saving ? (
+                <p id="activation-prerequisite" data-activation-reason className="mt-3 text-sm leading-6 text-white">
+                  {activationReason}
+                </p>
+              ) : null}
+              {activationPromoted && !saving && !activationError ? (
+                <p id="activation-ready" data-activation-ready className="mt-3 text-sm text-emerald-200">
+                  {intelligence.nameReady}
+                </p>
+              ) : null}
+              {activationError ? (
+                <p id="activation-error" data-activation-error role="alert" className="mt-3 rounded-2xl border border-rose-300/40 bg-rose-500/10 px-3 py-2 text-sm text-rose-100">
+                  {activationError}
+                </p>
+              ) : null}
+              {stepIndex > 0 ? (
+                <div data-creation-actions className="mt-4">
+                  <button type="button" className={secondaryClass} onClick={onBack}>
+                    {intelligence.back}
+                  </button>
+                </div>
+              ) : null}
+            </section>
+          </div>
+          <section
+            data-layout-summary
+            data-review-summary
+            className="order-2 max-h-48 overflow-y-auto rounded-[24px] border border-white/10 p-4 text-sm lg:order-1 lg:max-h-[28rem]"
+          >
             <h3 className="font-medium">{intelligence.summary}</h3>
             {mixed ? (
               <p data-legacy-mixed className="mt-3 leading-6 text-white/75">
@@ -659,31 +832,33 @@ export function MonitorCreation({
                 );
               })}
             </ul>
-          </div>
+          </section>
         </div>
       ) : null}
 
-      <div data-creation-actions className="flex flex-wrap gap-2">
-        {stepIndex > 0 ? (
-          <button type="button" className={secondaryClass} onClick={onBack}>
-            {intelligence.back}
-          </button>
-        ) : null}
-        {step !== "review" ? (
-          <button type="button" className={primaryClass} disabled={!continueEnabled} onClick={onContinue}>
-            {intelligence.continue}
-          </button>
-        ) : (
+      {step !== "review" ? (
+        <div data-creation-actions className="flex flex-wrap gap-2">
+          {stepIndex > 0 ? (
+            <button type="button" className={secondaryClass} onClick={onBack}>
+              {intelligence.back}
+            </button>
+          ) : null}
           <button
             type="button"
             className={primaryClass}
-            disabled={saving || mixed || !draft.name.trim()}
-            onClick={onActivate}
+            disabled={!continueEnabled}
+            aria-describedby={!continueEnabled ? "creation-continue-reason" : undefined}
+            onClick={onContinue}
           >
-            {saving ? copy.actions.saving : draft.id ? intelligence.save : intelligence.activate}
+            {intelligence.continue}
           </button>
-        )}
-      </div>
+          {!continueEnabled && continueReason ? (
+            <p id="creation-continue-reason" data-disabled-reason className="w-full text-sm text-white/70">
+              {continueReason}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
     </section>
   );
 }

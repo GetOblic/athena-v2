@@ -331,6 +331,6 @@ describe("runtime monitor dictionary", () => {
     assert.match(english, /1 limited/);
     assert.match(english, /Intelligence tasks/);
     assert.match(english, /Companion interaction required/);
-    assert.match(english, /Continue with next retailer/);
+    assert.match(english, /Continue with Bréal/);
   });
 });

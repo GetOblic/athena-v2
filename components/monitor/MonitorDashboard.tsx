@@ -1,8 +1,17 @@
 "use client";
 
+import { useState } from "react";
 import { Layers, Network, Radar, Sparkles, type LucideIcon } from "lucide-react";
 
+import { MonitorCollectionToolbar } from "@/components/monitor/MonitorCollectionToolbar";
 import { ScoreIndicator } from "@/components/monitor/IntelligenceProductCard";
+import { monitorPrimaryClass as primaryClass, monitorSecondaryClass as secondaryClass } from "@/components/monitor/monitorInteraction";
+import {
+  arrangeMonitors,
+  DEFAULT_MONITOR_COLLECTION,
+  monitorPresentationStatus,
+  type MonitorCollectionControls,
+} from "@/lib/monitor/monitorCollection";
 import type { DashboardMetrics } from "@/lib/monitor/monitorDashboard";
 import {
   formatOpportunityCount,
@@ -10,11 +19,6 @@ import {
 } from "@/lib/monitor/intelligenceResult";
 import { interpolateTenantMessage } from "@/lib/tenantI18n/interpolate";
 import type { TenantMessages } from "@/lib/tenantI18n/types";
-
-const primaryClass =
-  "inline-flex h-11 items-center justify-center rounded-full bg-[#ff6600] px-5 text-sm font-semibold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ff6600] disabled:opacity-40";
-const secondaryClass =
-  "inline-flex min-h-11 items-center justify-center rounded-full border border-white/15 px-4 py-2 text-center text-sm font-semibold leading-snug text-white/80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ff6600] disabled:opacity-40";
 
 const TIER_COLOR = {
   exceptional: "#FF6600",
@@ -39,6 +43,11 @@ export type MonitorCardView = {
   detectedOpportunities?: number | null;
   scoreDistribution?: IntelligenceScoreDistribution | null;
   acquisition?: "automatic" | "companion" | null;
+  sources?: ReadonlyArray<{ id: string; label: string }>;
+  categories?: readonly string[];
+  industries?: readonly string[];
+  analyzedAt?: string | null;
+  createdAt?: string | null;
 };
 
 function monogram(name: string): string {
@@ -130,6 +139,10 @@ export function MonitorDashboard({
   onView,
   onRun,
   onEdit,
+  launchingMonitorId = null,
+  locale = "en",
+  collection,
+  onCollectionChange,
 }: {
   copy: TenantMessages["monitor"];
   loaded: boolean;
@@ -144,7 +157,18 @@ export function MonitorDashboard({
   onView: (monitorId: string) => void;
   onRun: (monitorId: string) => void;
   onEdit: (monitorId: string) => void;
+  launchingMonitorId?: string | null;
+  locale?: string;
+  collection?: MonitorCollectionControls;
+  onCollectionChange?: (next: MonitorCollectionControls) => void;
 }) {
+  const [storedCollection, setStoredCollection] = useState(DEFAULT_MONITOR_COLLECTION);
+  const controls = collection ?? storedCollection;
+  const changeCollection = (next: MonitorCollectionControls) => {
+    if (onCollectionChange) onCollectionChange(next);
+    else setStoredCollection(next);
+  };
+  const visible = arrangeMonitors(cards, controls);
   const intelligence = copy.intelligence;
   const view = intelligence.resultsView;
   const metricValue = (value: number | null | undefined) => (value == null ? "—" : String(value));
@@ -248,8 +272,27 @@ export function MonitorDashboard({
         </section>
       ) : null}
       {loaded && cards.length > 0 ? (
-        <ul className="grid grid-cols-1 gap-4 min-[1100px]:grid-cols-2">
-          {cards.map((card) => {
+        <>
+          <MonitorCollectionToolbar
+            copy={copy}
+            locale={locale}
+            cards={cards}
+            shown={visible.length}
+            controls={controls}
+            onChange={changeCollection}
+            onReset={() => changeCollection(DEFAULT_MONITOR_COLLECTION)}
+          />
+          {visible.length === 0 ? (
+            <section data-monitor-empty-results className="rounded-[28px] border border-white/10 bg-[var(--athena-card)] px-6 py-12 text-center" role="status">
+              <h3 className="text-xl font-semibold text-white">{intelligence.collection.emptyTitle}</h3>
+              <p className="mx-auto mt-3 max-w-xl text-sm leading-6 text-white/65">{intelligence.collection.emptyBody}</p>
+              <button type="button" className={`${secondaryClass} mt-6`} data-monitor-empty-reset onClick={() => changeCollection(DEFAULT_MONITOR_COLLECTION)}>
+                {intelligence.collection.reset}
+              </button>
+            </section>
+          ) : (
+        <ul id="monitor-card-grid" className="grid grid-cols-1 gap-4 min-[1100px]:grid-cols-2">
+          {visible.map((card) => {
             const executionDiffers = Boolean(card.executionScope && card.executionScope !== card.scope);
             const tone =
               card.statusCode === "completed"
@@ -270,7 +313,7 @@ export function MonitorDashboard({
             const tiers = card.scoreDistribution;
             return (
               <li key={card.id} className="min-w-0">
-                <article data-monitor-card={card.id} className="flex h-full flex-col gap-4 rounded-[28px] border border-white/10 bg-[var(--athena-card)] p-5">
+                <article data-monitor-card={card.id} data-presentation-status={monitorPresentationStatus(card)} className="flex h-full flex-col gap-4 rounded-[28px] border border-white/10 bg-[var(--athena-card)] p-5">
                   <header className="flex items-start gap-3">
                     <span
                       className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-[#ff6600]/30 bg-[#ff6600]/10 text-sm font-semibold tracking-wide text-white"
@@ -354,30 +397,22 @@ export function MonitorDashboard({
                     {acquisition ? <span data-acquisition={card.acquisition}> · {acquisition}</span> : null}
                   </p>
                   <div className="mt-auto flex flex-col gap-2">
-                    <button type="button" className={`${primaryClass} w-full`} data-primary-action="view" onClick={() => onView(card.id)}>
-                      {intelligence.view}
-                    </button>
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        className={secondaryClass}
-                        data-run-state={card.statusCode === "queued" || card.statusCode === "processing" ? "active" : "ready"}
-                        onClick={() => onRun(card.id)}
-                      >
-                        {card.statusCode === "queued" || card.statusCode === "processing"
-                          ? copy.tasks.alreadyRunning
-                          : intelligence.run}
-                      </button>
-                      <button type="button" className={secondaryClass} onClick={() => onEdit(card.id)}>
-                        {intelligence.edit}
-                      </button>
-                    </div>
+                    <MonitorCardActions
+                      copy={copy}
+                      card={card}
+                      launching={launchingMonitorId === card.id}
+                      onView={() => onView(card.id)}
+                      onRun={() => onRun(card.id)}
+                      onEdit={() => onEdit(card.id)}
+                    />
                   </div>
                 </article>
               </li>
             );
           })}
         </ul>
+          )}
+        </>
       ) : null}
       <section
         data-intelligence-network-section
@@ -399,5 +434,70 @@ export function MonitorDashboard({
         </div>
       </section>
     </div>
+  );
+}
+
+function MonitorCardActions({
+  copy,
+  card,
+  launching,
+  onView,
+  onRun,
+  onEdit,
+}: {
+  copy: TenantMessages["monitor"];
+  card: MonitorCardView;
+  launching: boolean;
+  onView: () => void;
+  onRun: () => void;
+  onEdit: () => void;
+}) {
+  const intelligence = copy.intelligence;
+  const running = card.statusCode === "queued" || card.statusCode === "processing" || launching;
+  const hasIntelligence =
+    card.modelsAnalyzed != null || card.detectedOpportunities != null || card.statusCode === "completed" || card.statusCode === "partial";
+  const runIsPrimary = !hasIntelligence && !running;
+  const runLabel = launching ? copy.tasks.startingAnalysis : running ? copy.tasks.alreadyRunning : intelligence.run;
+  return (
+    <>
+      {runIsPrimary ? (
+        <button
+          type="button"
+          className={`${primaryClass} w-full`}
+          data-primary-action="run"
+          data-run-state="ready"
+          disabled={launching}
+          aria-busy={launching}
+          onClick={onRun}
+        >
+          {runLabel}
+        </button>
+      ) : (
+        <button type="button" className={`${primaryClass} w-full`} data-primary-action="view" onClick={onView}>
+          {intelligence.view}
+        </button>
+      )}
+      <div className="grid grid-cols-2 gap-2">
+        {runIsPrimary ? (
+          <button type="button" className={secondaryClass} data-run-state="ready" onClick={onView}>
+            {intelligence.view}
+          </button>
+        ) : (
+          <button
+            type="button"
+            className={secondaryClass}
+            data-run-state={running ? "active" : "ready"}
+            disabled={launching || card.statusCode === "queued" || card.statusCode === "processing"}
+            aria-busy={launching}
+            onClick={onRun}
+          >
+            {runLabel}
+          </button>
+        )}
+        <button type="button" className={secondaryClass} onClick={onEdit}>
+          {intelligence.edit}
+        </button>
+      </div>
+    </>
   );
 }

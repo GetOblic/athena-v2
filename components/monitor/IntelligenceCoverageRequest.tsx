@@ -9,13 +9,13 @@ import {
   type CoverageRequestField,
 } from "@/lib/monitor/intelligenceCoverageRequest";
 import type { TenantMessages } from "@/lib/tenantI18n/types";
+import {
+  monitorFieldClass,
+  monitorPrimaryClass as primaryClass,
+  monitorSecondaryClass as secondaryClass,
+} from "@/components/monitor/monitorInteraction";
 
-const fieldClass =
-  "w-full rounded-2xl border border-white/10 bg-white/[0.03] px-3 py-2 text-sm text-white placeholder:text-white/35 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ff6600] disabled:opacity-60";
-const primaryClass =
-  "inline-flex h-11 items-center justify-center rounded-full bg-[#ff6600] px-5 text-sm font-semibold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ff6600] disabled:opacity-40";
-const secondaryClass =
-  "inline-flex h-11 items-center justify-center rounded-full border border-white/15 px-5 text-sm font-semibold text-white/80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ff6600]";
+const fieldClass = `${monitorFieldClass} disabled:opacity-60`;
 
 type Confirmation = { id: string };
 
@@ -141,6 +141,14 @@ export function IntelligenceCoverageRequest({
     );
   }
 
+  const readiness = parseCoverageRequest({
+    companyOrBrand,
+    websiteUrl,
+    industry,
+    industryDetail: industry === "other" ? industryDetail : "",
+    requirements,
+  });
+  const incomplete = !readiness.ok;
   const companyError = fieldMessage(fieldErrors, "companyOrBrand", formCopy.errors);
   const websiteError = fieldMessage(fieldErrors, "websiteUrl", formCopy.errors);
   const industryError = fieldMessage(fieldErrors, "industry", formCopy.errors);
@@ -230,9 +238,20 @@ export function IntelligenceCoverageRequest({
           {formError}
         </p>
       ) : null}
-      <button type="submit" className={`${primaryClass} mt-5`} disabled={submitting}>
+      <button
+        type="submit"
+        className={`${incomplete && !submitting ? secondaryClass : primaryClass} mt-5`}
+        disabled={submitting || incomplete}
+        aria-busy={submitting}
+        aria-describedby={incomplete && !submitting ? "coverage-submit-reason" : undefined}
+      >
         {submitting ? formCopy.submitting : formCopy.submit}
       </button>
+      {incomplete && !submitting ? (
+        <p id="coverage-submit-reason" data-coverage-submit-reason className="mt-2 text-sm leading-6 text-white/75">
+          {formCopy.completeFields}
+        </p>
+      ) : null}
     </form>
   );
 }

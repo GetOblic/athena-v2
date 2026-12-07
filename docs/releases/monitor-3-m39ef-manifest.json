@@ -1,0 +1,146 @@
+{
+  "release": "monitor-3-m39ef",
+  "branch": "session/20261206-monitor-3",
+  "parent": "3f5d08720c875c5bc0637f62aa470bba1f9f7108",
+  "localBuildId": "Ilz2TboPPrkZuf0e24Ddb",
+  "scope": [
+    "M3.9A shared Monitor interaction design, feedback, guided tasks, and companion presentation",
+    "M3.9B monitor naming, activation sequence, and workflow guidance",
+    "M3.9C monitor collection search, filters, sorting, and navigation continuity"
+  ],
+  "validation": {
+    "monitorTests": 321,
+    "testSuites": 73,
+    "failures": 0,
+    "typecheckProjects": [
+      "tsconfig.json",
+      "tsconfig.monitor.json"
+    ],
+    "typecheck": "pass",
+    "sixLanguageValidation": "pass",
+    "productionBuild": "pass"
+  },
+  "companionVersion": "0.3.5",
+  "companionDistributionPath": "prototype/monitor/chrome-companion",
+  "companionLoadableFileCount": 7,
+  "companionLoadableBytes": 836581,
+  "companionDirectoryFileCount": 27,
+  "companionDirectoryBytes": 1017220,
+  "companionPermissions": [
+    "activeTab",
+    "alarms",
+    "storage",
+    "scripting"
+  ],
+  "companionOrigins": [
+    "http://localhost/*",
+    "http://127.0.0.1/*",
+    "https://athena-v2.getoblic.com/*"
+  ],
+  "companionChecksums": {
+    "manifest.json": "68163c903d7791b83ff7d823c71488a3c12a6478eeed0980ee0bb9ed8ddf3ad8",
+    "popup.html": "02629a2da899dfc677278c8ee78df162bca0d0ea62cdf784ef930bf416a9ad4e",
+    "popup.css": "d58334e3a0045b2c3a7999592f6efdd50d359af7e18aec7499e0ac918f4eff1b",
+    "popup.js": "d7df0a00639257049b4d8e251eb026418a5f54b903eaffbcc8d8c69ea4370bd9",
+    "content.js": "b71993c0ec306f1c9d7f41da04160b9807055c0743e65c00c7c57464ea8fd07c",
+    "background.js": "8630988948500674fcbb29c3e24b1ce442c43f3465df3e02c85b47c171ed55b1",
+    "bridge.js": "480681008659d61ef47462eb840ccf33c9478010d6a8bdada4818247f270fb20"
+  },
+  "acquisitionBundlesUnchanged": [
+    "content.js",
+    "background.js",
+    "bridge.js"
+  ],
+  "preview": {
+    "route": "/monitor/workflow-preview",
+    "productionBehavior": "excluded from the production runtime transfer and isolated production build",
+    "compiledGuard": "local production compilation calls notFound before any synthetic preview render",
+    "excludedFiles": [
+      "app/monitor/workflow-preview/page.tsx",
+      "components/monitor/MonitorWorkflowPreview.tsx"
+    ]
+  },
+  "deployment": {
+    "scope": "web",
+    "publicUrl": "https://athena-v2.getoblic.com",
+    "applicationPath": "/home/master/applications/esusfxktea/public_html",
+    "databaseMigrationRequired": false,
+    "intelligenceWorkerRebuildRequired": false,
+    "monitorWorkerRebuildRequired": false,
+    "webRuntimeFiles": [
+      "components/monitor/FloatingIntelligenceTasks.tsx",
+      "components/monitor/HistoryAnalysisCard.tsx",
+      "components/monitor/IntelligenceCoverageRequest.tsx",
+      "components/monitor/IntelligenceNetworkPanel.tsx",
+      "components/monitor/IntelligenceProductCard.tsx",
+      "components/monitor/IntelligenceResults.tsx",
+      "components/monitor/MarketEvolution.tsx",
+      "components/monitor/MonitorCollectionToolbar.tsx",
+      "components/monitor/MonitorContextHeader.tsx",
+      "components/monitor/MonitorCreation.tsx",
+      "components/monitor/MonitorDashboard.tsx",
+      "components/monitor/MonitorWorkspace.tsx",
+      "components/monitor/monitorInteraction.ts",
+      "lib/monitor/monitorCollection.ts",
+      "lib/monitor/monitorDashboard.ts",
+      "lib/monitor/monitorNameGuidance.ts",
+      "lib/monitor/monitorWorkflowGuide.ts",
+      "lib/tenantI18n/monitorCopy.ts"
+    ]
+  },
+  "files": {
+    "app/monitor/workflow-preview/page.tsx": "079981bfb20dbe9c952ed2210c08ac41a31b0e4527bb23866a488de28f760957",
+    "components/monitor/FloatingIntelligenceTasks.tsx": "4ac9096acd76f9ee9b22945b9f00894059c3a50c4b70983a10a6d9e9c5e74197",
+    "components/monitor/HistoryAnalysisCard.tsx": "c32b13ee44f31399356fd4b927f19d2fb1d5f7b23ce15234a82813b41a51a79a",
+    "components/monitor/IntelligenceCoverageRequest.tsx": "b8844b4ea85ca43a4b222d4f79585f270e31a071da710f4ef383812a4b0974cf",
+    "components/monitor/IntelligenceNetworkPanel.tsx": "6a87fb0b0363df55c2aae504fc875a72ed418bb3dab741f92a970ee2a569a784",
+    "components/monitor/IntelligenceProductCard.tsx": "205c35e02206c887b9409c2e3fa2d1ccbefdade8960d09739644219c13137259",
+    "components/monitor/IntelligenceResults.tsx": "568d66196c40814d65ac4b0f070145fca7dced2a5590a9c9a2a1ac4be8d91455",
+    "components/monitor/MarketEvolution.tsx": "73987bbb4c8989e19284698bc572af96d4d8a17733f0ca0888c46ac6ce5f1ef1",
+    "components/monitor/MonitorCollectionToolbar.tsx": "4c9cbd287a1bf3c7ddc9a2cfa46a529d85bb209a442b78e5b9db2794c536503d",
+    "components/monitor/MonitorContextHeader.tsx": "761f9b0d715af01a88268e61235d2fae32b4d444ceac1264db4a4b3aec1a60e8",
+    "components/monitor/MonitorCreation.tsx": "4f69fe2c69b47981eb3b61ceccebd820fb1edf145d342b747eaeaf9cacb2ee04",
+    "components/monitor/MonitorDashboard.tsx": "7e5bc645058bbd95fbbf25f1f6d88bca0997502c3e18889e7fb261404ca58504",
+    "components/monitor/MonitorWorkflowPreview.tsx": "17ec366f92a40d19451f6f1553146589cc6c5f65535164c7fda33d07f5dece6e",
+    "components/monitor/MonitorWorkspace.tsx": "dc127eb8274c11cf684db34d716fe5c480b97a8982fd494f12ad8f0c21c19160",
+    "components/monitor/monitorInteraction.ts": "27f01019bde4fe3a15bf48f4a02611997b3dce0629eec0bccf4f82fb1d88400d",
+    "lib/monitor/monitorCollection.ts": "1defed6e9cce69a19316699803721770d9d452e1b978e1512505a2b94b18f068",
+    "lib/monitor/monitorDashboard.ts": "fa117b7d2eb273b4113e7fe2aef123317273f0e503d526ba3ec1286d8bc997d8",
+    "lib/monitor/monitorNameGuidance.ts": "f70a4a0991c2d9e0ea15f0cf515ef0d51d584250f00b36505c371e5734988524",
+    "lib/monitor/monitorWorkflowGuide.ts": "e0160452370c7537a75ece134f465ac0b7984d2fa3c44ebeaef6be84ff97f8ab",
+    "lib/tenantI18n/monitorCopy.ts": "4093b25a0967728ebec27e7511b5e9ba9a0af83a0325ad34fcd972beeac51e50",
+    "prototype/monitor/chrome-companion/manifest.json": "68163c903d7791b83ff7d823c71488a3c12a6478eeed0980ee0bb9ed8ddf3ad8",
+    "prototype/monitor/chrome-companion/popup.css": "d58334e3a0045b2c3a7999592f6efdd50d359af7e18aec7499e0ac918f4eff1b",
+    "prototype/monitor/chrome-companion/popup.js": "d7df0a00639257049b4d8e251eb026418a5f54b903eaffbcc8d8c69ea4370bd9",
+    "prototype/monitor/chrome-companion/src/copy.ts": "3498b6fbceb699282acf9312b8b92af726ac2b50adaaa0cf77591176da2306cc",
+    "prototype/monitor/chrome-companion/src/popup.ts": "38b2ec25fe91ead2df1035ba074ab0da2af47970c35e0563a8e2f4f018ecf2e3",
+    "tests/monitor/acquisitionReliability.test.ts": "e17c0373eaaac5568c78274a1573dd47d282f2b1df222790648aa2f1dda6d633",
+    "tests/monitor/gateM39aInteraction.test.ts": "5ac79ce9eb54e465f75f6417e9bb057ae14e9044560e14364b4a70b60d9196e3",
+    "tests/monitor/gateM39bActivationGuidance.test.ts": "599ea538caac3fc02e94474f133836237fc4b7aa057b7888beed4862078fa832",
+    "tests/monitor/gateM39cMonitorManagement.test.ts": "13e9bd5cece86688ea70525b003679d411474ae8984f8e9d623404a8293fb8f4",
+    "tests/monitor/intelligenceCoverageRequest.test.ts": "07b6e128e4fead8805624736bf838e39b7e23182b62b10f9626f7b8ab71685e5",
+    "tests/monitor/monitorNavigation.test.ts": "a2b1884e3bd5172f36532f5e59f2ae200ee42c73aaf5c06d257ea52371a3e3f2",
+    "tests/monitor/monitorRuntimeDictionary.test.ts": "7cd0b7a30c76a179b28e3649418a7a49ff5d0cfcc26c69e9ae9595d791a8869c",
+    "tests/monitor/sequentialCompanion.test.ts": "d90a66fa315c96695b3ef9a20e721f59dc81941a8198695a02256c2ee7968e88"
+  },
+  "webRuntimeChecksums": {
+    "components/monitor/FloatingIntelligenceTasks.tsx": "4ac9096acd76f9ee9b22945b9f00894059c3a50c4b70983a10a6d9e9c5e74197",
+    "components/monitor/HistoryAnalysisCard.tsx": "c32b13ee44f31399356fd4b927f19d2fb1d5f7b23ce15234a82813b41a51a79a",
+    "components/monitor/IntelligenceCoverageRequest.tsx": "b8844b4ea85ca43a4b222d4f79585f270e31a071da710f4ef383812a4b0974cf",
+    "components/monitor/IntelligenceNetworkPanel.tsx": "6a87fb0b0363df55c2aae504fc875a72ed418bb3dab741f92a970ee2a569a784",
+    "components/monitor/IntelligenceProductCard.tsx": "205c35e02206c887b9409c2e3fa2d1ccbefdade8960d09739644219c13137259",
+    "components/monitor/IntelligenceResults.tsx": "568d66196c40814d65ac4b0f070145fca7dced2a5590a9c9a2a1ac4be8d91455",
+    "components/monitor/MarketEvolution.tsx": "73987bbb4c8989e19284698bc572af96d4d8a17733f0ca0888c46ac6ce5f1ef1",
+    "components/monitor/MonitorCollectionToolbar.tsx": "4c9cbd287a1bf3c7ddc9a2cfa46a529d85bb209a442b78e5b9db2794c536503d",
+    "components/monitor/MonitorContextHeader.tsx": "761f9b0d715af01a88268e61235d2fae32b4d444ceac1264db4a4b3aec1a60e8",
+    "components/monitor/MonitorCreation.tsx": "4f69fe2c69b47981eb3b61ceccebd820fb1edf145d342b747eaeaf9cacb2ee04",
+    "components/monitor/MonitorDashboard.tsx": "7e5bc645058bbd95fbbf25f1f6d88bca0997502c3e18889e7fb261404ca58504",
+    "components/monitor/MonitorWorkspace.tsx": "dc127eb8274c11cf684db34d716fe5c480b97a8982fd494f12ad8f0c21c19160",
+    "components/monitor/monitorInteraction.ts": "27f01019bde4fe3a15bf48f4a02611997b3dce0629eec0bccf4f82fb1d88400d",
+    "lib/monitor/monitorCollection.ts": "1defed6e9cce69a19316699803721770d9d452e1b978e1512505a2b94b18f068",
+    "lib/monitor/monitorDashboard.ts": "fa117b7d2eb273b4113e7fe2aef123317273f0e503d526ba3ec1286d8bc997d8",
+    "lib/monitor/monitorNameGuidance.ts": "f70a4a0991c2d9e0ea15f0cf515ef0d51d584250f00b36505c371e5734988524",
+    "lib/monitor/monitorWorkflowGuide.ts": "e0160452370c7537a75ece134f465ac0b7984d2fa3c44ebeaef6be84ff97f8ab",
+    "lib/tenantI18n/monitorCopy.ts": "4093b25a0967728ebec27e7511b5e9ba9a0af83a0325ad34fcd972beeac51e50"
+  }
+}

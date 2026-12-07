@@ -39,6 +39,7 @@ export type CompanionCopy = {
   noRetailer: string;
   connected: string;
   notConnected: string;
+  working: string;
   pairingRefresh: string;
   terminalRetailers: string;
   terminalProducts: string;
@@ -87,6 +88,7 @@ const copy: Record<CompanionLanguage, CompanionCopy> = {
     noRetailer: "No retailer page",
     connected: "Connected",
     notConnected: "Not connected",
+    working: "Working…",
     pairingRefresh: "If Athena was already open, refresh that page after installing or reloading the companion.",
     terminalRetailers: "Retailers analyzed",
     terminalProducts: "Accepted products",
@@ -129,6 +131,7 @@ const copy: Record<CompanionLanguage, CompanionCopy> = {
     noRetailer: "Aucune page d'enseigne",
     connected: "Connecté",
     notConnected: "Non connecté",
+    working: "En cours…",
     pairingRefresh: "Si Athena était déjà ouverte, actualisez cette page après l'installation ou le rechargement du compagnon.",
     terminalRetailers: "Enseignes analysées",
     terminalProducts: "Produits acceptés",
@@ -171,6 +174,7 @@ const copy: Record<CompanionLanguage, CompanionCopy> = {
     noRetailer: "Ninguna página de minorista",
     connected: "Conectado",
     notConnected: "No conectado",
+    working: "En curso…",
     pairingRefresh: "Si Athena ya estaba abierta, actualice esa página después de instalar o recargar el acompañante.",
     terminalRetailers: "Minoristas analizados",
     terminalProducts: "Productos aceptados",
@@ -213,6 +217,7 @@ const copy: Record<CompanionLanguage, CompanionCopy> = {
     noRetailer: "Nessuna pagina del rivenditore",
     connected: "Connesso",
     notConnected: "Non connesso",
+    working: "In corso…",
     pairingRefresh: "Se Athena era già aperta, aggiorni quella pagina dopo l'installazione o il ricaricamento del compagno.",
     terminalRetailers: "Rivenditori analizzati",
     terminalProducts: "Prodotti accettati",
@@ -255,6 +260,7 @@ const copy: Record<CompanionLanguage, CompanionCopy> = {
     noRetailer: "Keine Händlerseite",
     connected: "Verbunden",
     notConnected: "Nicht verbunden",
+    working: "Wird ausgeführt…",
     pairingRefresh: "Wenn Athena bereits geöffnet war, aktualisieren Sie diese Seite nach der Installation oder dem Neuladen des Companions.",
     terminalRetailers: "Analysierte Händler",
     terminalProducts: "Akzeptierte Produkte",
@@ -297,6 +303,7 @@ const copy: Record<CompanionLanguage, CompanionCopy> = {
     noRetailer: "Nenhuma página de retalhista",
     connected: "Ligado",
     notConnected: "Não ligado",
+    working: "Em curso…",
     pairingRefresh: "Se a Athena já estava aberta, atualize essa página depois de instalar ou recarregar o companheiro.",
     terminalRetailers: "Retalhistas analisados",
     terminalProducts: "Produtos aceites",

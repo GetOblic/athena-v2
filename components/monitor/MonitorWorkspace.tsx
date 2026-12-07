@@ -10,6 +10,14 @@ import { MarketEvolution, type CustomerMarketEvolution } from "@/components/moni
 import { MonitorContextHeader } from "@/components/monitor/MonitorContextHeader";
 import { MonitorCreation, type CreationDraft, type CreationScope } from "@/components/monitor/MonitorCreation";
 import { MonitorDashboard } from "@/components/monitor/MonitorDashboard";
+import {
+  monitorNavActiveClass,
+  monitorNavIdleClass,
+  monitorPrimaryClass as primaryClass,
+  monitorSecondaryClass as secondaryClass,
+} from "@/components/monitor/monitorInteraction";
+import { assessMonitorName } from "@/lib/monitor/monitorNameGuidance";
+import type { CompanionLinkState } from "@/lib/monitor/monitorWorkflowGuide";
 import type { CustomerEvolutionSummary } from "@/lib/monitor/historicalIntelligence";
 import {
   EMPTY_SCORE_DISTRIBUTION,
@@ -34,6 +42,7 @@ import {
   mergeDiscoveredCategories,
   latestMonitorJob,
   monitorCardFigures,
+  monitorScopeLabels,
   monitorScopeText,
   previousCreationStep,
   resolveContextualCreation,
@@ -63,6 +72,7 @@ import {
   type MonitorLocation,
   type MonitorWorkspaceSection,
 } from "@/lib/monitor/monitorNavigation";
+import { DEFAULT_MONITOR_COLLECTION } from "@/lib/monitor/monitorCollection";
 import {
   monitorAcquisitionKind,
   monitorResultsSearchParams,
@@ -82,6 +92,7 @@ type MonitorSummary = {
   intelligence?: { capabilityId: string | null; compatible: boolean } | null;
   lastSuccessfulJobId: string | null;
   lastSuccessfulAt?: string | null;
+  createdAt?: string;
   updatedAt: string;
   detectedOpportunities?: number | null;
   scoreDistribution?: IntelligenceScoreDistribution | null;
@@ -99,11 +110,6 @@ type JobSummary = {
   completedAt: string | null;
   detectedOpportunities?: number | null;
 };
-
-const primaryClass =
-  "inline-flex h-11 items-center justify-center rounded-full bg-[var(--athena-orange)] px-5 text-sm font-semibold text-white disabled:opacity-40";
-const secondaryClass =
-  "inline-flex h-11 items-center justify-center rounded-full border border-white/15 px-5 text-sm font-semibold text-white/80 disabled:opacity-40";
 
 function emptyScope(mode: CreationScope["mode"] = "categories"): CreationScope {
   return { mode, categories: [], selectedKeys: [], status: "idle" };
@@ -159,6 +165,24 @@ function draftFromCreation(
       scopes: Object.fromEntries(resolved.sourceIds.map((sourceId) => [sourceId, emptyScope("categories")])),
     },
   };
+}
+
+function industryLabels(
+  sources: readonly { sourceId: string }[],
+  catalog: CustomerIntelligenceCatalog | null,
+  industries: Readonly<Record<string, string>>,
+): string[] {
+  const labels: string[] = [];
+  const seen = new Set<string>();
+  for (const source of sources) {
+    const listed = catalog?.sources.find((item) => item.id === source.sourceId);
+    const label = (listed?.industryId ? industries[listed.industryId] : "") || listed?.industryName || "";
+    const trimmed = label.trim();
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    labels.push(trimmed);
+  }
+  return labels;
 }
 
 function statusLabel(copy: TenantMessages["monitor"], status: string): string {
@@ -248,6 +272,7 @@ export function MonitorWorkspace({
 }) {
   const copy = messages.monitor;
   const [location, setLocation] = useState<MonitorLocation>(initialLocation);
+  const [collection, setCollection] = useState(DEFAULT_MONITOR_COLLECTION);
   const [step, setStep] = useState<CreationStep>("industry");
   const [monitors, setMonitors] = useState<MonitorSummary[]>([]);
   const [jobs, setJobs] = useState<JobSummary[]>([]);
@@ -286,6 +311,8 @@ export function MonitorWorkspace({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [companionConnected, setCompanionConnected] = useState(false);
+  const [companionLink, setCompanionLink] = useState<CompanionLinkState>("unknown");
+  const [launchingMonitorId, setLaunchingMonitorId] = useState<string | null>(null);
   const [companionNotice, setCompanionNotice] = useState<string | null>(null);
   const [pairingCredentialId, setPairingCredentialId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -296,6 +323,9 @@ export function MonitorWorkspace({
   const seenActiveTasks = useRef(new Set<string>());
   const retainedTerminalTasks = useRef(new Set<string>());
   const launchInFlight = useRef(new Set<string>());
+  const saveInFlight = useRef(false);
+  const connectGeneration = useRef(0);
+  const workspaceMounted = useRef(true);
   const previousJobStatus = useRef(new Map<string, string>());
   const locationRef = useRef(location);
   const showLatestRef = useRef<(monitorId: string, jobId: string | null) => Promise<void>>(async () => undefined);
@@ -398,13 +428,29 @@ export function MonitorWorkspace({
   }, []);
 
   useEffect(() => {
+    workspaceMounted.current = true;
     function onCompanion(event: MessageEvent) {
       if (event.origin !== window.location.origin) return;
       const data = event.data as { source?: string; type?: string; connected?: boolean; reason?: string } | null;
       if (!data || data.source !== "athena-monitor-companion") return;
       if (data.type === "status" || data.type === "paired") {
-        setCompanionConnected(data.connected === true);
-        setCompanionNotice(data.reason === "context-invalidated" ? copy.intelligence.companionRefresh : null);
+        if (data.reason === "context-invalidated") {
+          connectGeneration.current += 1;
+          setCompanionConnected(false);
+          setCompanionLink("unavailable");
+          setCompanionNotice(copy.intelligence.companionRefresh);
+          return;
+        }
+        if (data.connected === true) {
+          connectGeneration.current += 1;
+          setCompanionConnected(true);
+          setCompanionLink("connected");
+          setCompanionNotice(null);
+          return;
+        }
+        setCompanionConnected(false);
+        setCompanionLink((current) => (current === "connecting" ? current : "disconnected"));
+        setCompanionNotice(null);
       }
     }
     function requestStatus() {
@@ -415,6 +461,7 @@ export function MonitorWorkspace({
     window.addEventListener("focus", requestStatus);
     requestStatus();
     return () => {
+      workspaceMounted.current = false;
       window.removeEventListener("message", onCompanion);
       document.removeEventListener("visibilitychange", requestStatus);
       window.removeEventListener("focus", requestStatus);
@@ -599,23 +646,39 @@ export function MonitorWorkspace({
   }, [location.surface, step, catalog, draft.sourceIds]);
 
   async function connectCompanion() {
-    const response = await fetch("/api/monitor/companion/credentials", { method: "POST" });
-    const payload = await readPayload(response);
-    if (!response.ok || payload.ok !== true || typeof payload.token !== "string") {
-      setError(errorLabel(copy, String((payload.error as { code?: string } | undefined)?.code ?? "")));
-      return;
+    if (companionLink === "connecting") return;
+    const generation = ++connectGeneration.current;
+    setCompanionLink("connecting");
+    setError(null);
+    try {
+      const response = await fetch("/api/monitor/companion/credentials", { method: "POST" });
+      const payload = await readPayload(response);
+      if (generation !== connectGeneration.current) return;
+      if (!response.ok || payload.ok !== true || typeof payload.token !== "string") {
+        setCompanionLink("disconnected");
+        setError(errorLabel(copy, String((payload.error as { code?: string } | undefined)?.code ?? "")));
+        return;
+      }
+      setPairingCredentialId(typeof payload.credentialId === "string" ? payload.credentialId : null);
+      window.postMessage(
+        {
+          source: "athena-monitor-companion",
+          type: "pair",
+          token: payload.token,
+          athenaOrigin: window.location.origin,
+          language: locale,
+        },
+        window.location.origin,
+      );
+      window.setTimeout(() => {
+        if (!workspaceMounted.current || generation !== connectGeneration.current) return;
+        setCompanionLink((current) => (current === "connecting" ? "unavailable" : current));
+      }, 4000);
+    } catch {
+      if (generation !== connectGeneration.current) return;
+      setCompanionLink("disconnected");
+      setError(copy.errors.generic);
     }
-    setPairingCredentialId(typeof payload.credentialId === "string" ? payload.credentialId : null);
-    window.postMessage(
-      {
-        source: "athena-monitor-companion",
-        type: "pair",
-        token: payload.token,
-        athenaOrigin: window.location.origin,
-        language: locale,
-      },
-      window.location.origin,
-    );
   }
 
   function disconnectCompanion() {
@@ -628,6 +691,8 @@ export function MonitorWorkspace({
     }
     setPairingCredentialId(null);
     setCompanionConnected(false);
+    setCompanionLink("disconnected");
+    connectGeneration.current += 1;
     window.postMessage({ source: "athena-monitor-companion", type: "revoke" }, window.location.origin);
   }
 
@@ -682,28 +747,39 @@ export function MonitorWorkspace({
   }
 
   async function save() {
+    if (saveInFlight.current || saving) return;
+    const nameState = assessMonitorName(draft.name);
+    if (nameState !== "ready") {
+      setError(nameState === "invalid" ? copy.intelligence.nameInvalid : copy.intelligence.nameMissing);
+      return;
+    }
     const configuration = guidedConfiguration();
     if (!configuration) {
       setError(mixed ? copy.intelligence.errors.mixed : copy.errors.emptyCategories);
       return;
     }
+    saveInFlight.current = true;
     setSaving(true);
     setError(null);
-    const response = await fetch(draft.id ? `/api/monitor/${draft.id}` : "/api/monitor", {
-      method: draft.id ? "PATCH" : "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ configuration }),
-    });
-    const payload = await readPayload(response);
-    setSaving(false);
-    if (!response.ok || payload.ok !== true) {
-      setError(errorLabel(copy, String((payload.error as { code?: string } | undefined)?.code ?? "")));
-      return;
+    try {
+      const response = await fetch(draft.id ? `/api/monitor/${draft.id}` : "/api/monitor", {
+        method: draft.id ? "PATCH" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ configuration }),
+      });
+      const payload = await readPayload(response);
+      if (!response.ok || payload.ok !== true) {
+        setError(errorLabel(copy, String((payload.error as { code?: string } | undefined)?.code ?? "")));
+        return;
+      }
+      const monitor = payload.monitor as MonitorSummary;
+      setDraft(emptyDraft());
+      go(workspaceLocation(monitor.id));
+      await loadMonitors();
+    } finally {
+      saveInFlight.current = false;
+      setSaving(false);
     }
-    const monitor = payload.monitor as MonitorSummary;
-    setDraft(emptyDraft());
-    go(workspaceLocation(monitor.id));
-    await loadMonitors();
   }
 
   async function runMonitor(monitorId: string) {
@@ -718,6 +794,7 @@ export function MonitorWorkspace({
       return listed?.requiredCustomerAcquisitionInteraction.id === "browser_companion";
     });
     launchInFlight.current.add(monitorId);
+    setLaunchingMonitorId(monitorId);
     try {
       const response = await fetch(`/api/monitor/${monitorId}/jobs`, {
         method: "POST",
@@ -741,6 +818,7 @@ export function MonitorWorkspace({
       await loadMonitors();
     } finally {
       launchInFlight.current.delete(monitorId);
+      setLaunchingMonitorId((current) => (current === monitorId ? null : current));
     }
   }
 
@@ -1307,10 +1385,11 @@ export function MonitorWorkspace({
       jobs,
     });
     const latest = latestMonitorJob(jobs, monitor.id);
-    const configuredScope = monitorScopeText({
+    const categoryLabels = monitorScopeLabels({
       sources: monitor.configuration.sources,
       wholeCatalog: copy.fields.wholeCatalog,
     });
+    const configuredScope = categoryLabels.join(", ");
     const executedScope = latest
       ? monitorScopeText({
           sources: latest.configurationSnapshot.sources,
@@ -1341,6 +1420,18 @@ export function MonitorWorkspace({
       detectedOpportunities: monitor.detectedOpportunities ?? null,
       scoreDistribution: monitor.scoreDistribution ?? null,
       acquisition: monitorAcquisitionKind(monitor.configuration.sources.map((source) => source.sourceId)),
+      sources: monitor.configuration.sources.map((source) => ({
+        id: source.sourceId,
+        label: retailerName(source.sourceId),
+      })),
+      categories: categoryLabels,
+      industries: industryLabels(
+        monitor.configuration.sources,
+        catalog,
+        copy.intelligence.industries as Readonly<Record<string, string>>,
+      ),
+      createdAt: monitor.createdAt ?? null,
+      analyzedAt: latest ? (latest.completedAt ?? latest.createdAt) : null,
     };
   });
   const workspaceMonitor = selectedMonitorId ? monitors.find((monitor) => monitor.id === selectedMonitorId) ?? null : null;
@@ -1429,7 +1520,7 @@ export function MonitorWorkspace({
             type="button"
             role="tab"
             aria-selected={location.surface === "overview" || (location.surface === "create" && location.origin !== "network")}
-            className={`shrink-0 ${location.surface === "overview" || (location.surface === "create" && location.origin !== "network") ? primaryClass : secondaryClass}`}
+            className={`shrink-0 ${location.surface === "overview" || (location.surface === "create" && location.origin !== "network") ? monitorNavActiveClass : monitorNavIdleClass}`}
             onClick={() => go(overviewLocation())}
           >
             {copy.navigation.overview}
@@ -1438,7 +1529,7 @@ export function MonitorWorkspace({
             type="button"
             role="tab"
             aria-selected={location.surface === "network" || (location.surface === "create" && location.origin === "network")}
-            className={`shrink-0 ${location.surface === "network" || (location.surface === "create" && location.origin === "network") ? primaryClass : secondaryClass}`}
+            className={`shrink-0 ${location.surface === "network" || (location.surface === "create" && location.origin === "network") ? monitorNavActiveClass : monitorNavIdleClass}`}
             onClick={() => go(networkLocation(false))}
           >
             {copy.navigation.network}
@@ -1481,6 +1572,10 @@ export function MonitorWorkspace({
           onView={viewMonitor}
           onRun={(monitorId) => void runMonitor(monitorId)}
           onEdit={editMonitor}
+          launchingMonitorId={launchingMonitorId}
+          locale={locale}
+          collection={collection}
+          onCollectionChange={setCollection}
         />
       ) : null}
 
@@ -1494,6 +1589,7 @@ export function MonitorWorkspace({
           mixed={mixed}
           saving={saving}
           companionConnected={companionConnected}
+          companionLink={companionLink}
           onIndustry={chooseIndustry}
           onCapability={chooseCapability}
           onAnalysisMethod={chooseAnalysisMethod}
@@ -1518,6 +1614,7 @@ export function MonitorWorkspace({
             if (creationStepState(step, next) === "completed") setStep(next);
           }}
           onActivate={() => void save()}
+          activationError={step === "review" ? error : null}
           onCancel={() => {
             setDraft(emptyDraft());
             setAppliedCreationKey(null);
@@ -1571,6 +1668,7 @@ export function MonitorWorkspace({
             onBack={() => go(overviewLocation())}
             onSection={openWorkspaceSection}
             analysisActive={activeForMonitor}
+            launching={launchingMonitorId === workspaceCard.id}
             onRun={() => void runMonitor(workspaceCard.id)}
             onEdit={() => editMonitor(workspaceCard.id)}
           />
@@ -1814,6 +1912,7 @@ export function MonitorWorkspace({
         copy={copy}
         tasks={floatingTasks}
         companionConnected={companionConnected}
+        companionLink={companionLink}
         onCancel={(jobId) => void cancelActive(jobId)}
         onConnect={() => void connectCompanion()}
         onView={(monitorId, jobId) => go(workspaceLocation(monitorId, "latest", jobId))}

@@ -14,11 +14,9 @@ import type { ExactScoreTier } from "@/lib/monitor/intelligenceResult";
 import { humanCategoryLabel } from "@/lib/monitor/monitorDashboard";
 import { interpolateTenantMessage } from "@/lib/tenantI18n/interpolate";
 import type { TenantMessages } from "@/lib/tenantI18n/types";
+import { monitorFieldClass, monitorSecondaryClass as secondaryClass } from "@/components/monitor/monitorInteraction";
 
-const fieldClass =
-  "mt-1 w-full rounded-2xl border border-white/10 bg-white/[0.03] px-3 py-2 text-sm text-white";
-const secondaryClass =
-  "inline-flex h-11 items-center justify-center rounded-full border border-white/15 px-5 text-sm font-semibold text-white/80 disabled:opacity-40";
+const fieldClass = `mt-1 ${monitorFieldClass}`;
 
 const SCORE_TIERS: readonly ExactScoreTier[] = [5, 4, 3];
 

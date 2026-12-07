@@ -266,13 +266,15 @@ function paint(input: {
           : input.view === "completed"
             ? input.copy.viewResults
             : input.copy.openAthena;
-  primary.textContent = primaryLabel;
+  primary.textContent = input.busy && actions.primary ? input.copy.working : primaryLabel;
   primary.hidden = !actions.primary;
   primary.disabled = input.busy;
+  primary.setAttribute("aria-busy", input.busy && actions.primary ? "true" : "false");
   const discover = element<HTMLButtonElement>("discover");
-  discover.textContent = input.copy.discover;
   discover.hidden = !input.connected || input.terminal != null || input.view === "unsupported" || input.view === "collecting" || input.view === "finalizing";
+  discover.textContent = input.busy && !discover.hidden ? input.copy.working : input.copy.discover;
   discover.disabled = input.busy;
+  discover.setAttribute("aria-busy", input.busy && !discover.hidden ? "true" : "false");
   const open = element<HTMLButtonElement>("open");
   open.textContent = input.copy.openAthena;
   open.hidden = !actions.openAthena;

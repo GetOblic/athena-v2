@@ -2,11 +2,12 @@
 
 import type { MonitorWorkspaceSection } from "@/lib/monitor/monitorNavigation";
 import type { TenantMessages } from "@/lib/tenantI18n/types";
-
-const primaryClass =
-  "inline-flex h-11 items-center justify-center rounded-full bg-[#ff6600] px-5 text-sm font-semibold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ff6600] disabled:opacity-40";
-const secondaryClass =
-  "inline-flex min-h-11 items-center justify-center rounded-full border border-white/15 px-4 py-2 text-center text-sm font-semibold leading-snug text-white/80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ff6600] disabled:opacity-40";
+import {
+  monitorNavActiveClass,
+  monitorNavIdleClass,
+  monitorPrimaryClass as primaryClass,
+  monitorSecondaryClass as secondaryClass,
+} from "@/components/monitor/monitorInteraction";
 
 export function MonitorContextHeader({
   copy,
@@ -19,6 +20,7 @@ export function MonitorContextHeader({
   lastAnalysis,
   status,
   analysisActive = false,
+  launching = false,
   onBack,
   onSection,
   onRun,
@@ -34,6 +36,7 @@ export function MonitorContextHeader({
   lastAnalysis: string | null;
   status: string;
   analysisActive?: boolean;
+  launching?: boolean;
   onBack: () => void;
   onSection: (section: MonitorWorkspaceSection) => void;
   onRun: () => void;
@@ -61,11 +64,13 @@ export function MonitorContextHeader({
           <div className="flex flex-col gap-2 sm:flex-row">
             <button
               type="button"
-              className={analysisActive ? secondaryClass : primaryClass}
+              className={analysisActive || launching ? secondaryClass : primaryClass}
               data-run-state={analysisActive ? "active" : "ready"}
+              disabled={analysisActive || launching}
+              aria-busy={launching}
               onClick={onRun}
             >
-              {analysisActive ? copy.tasks.alreadyRunning : copy.intelligence.run}
+              {launching ? copy.tasks.startingAnalysis : analysisActive ? copy.tasks.alreadyRunning : copy.intelligence.run}
             </button>
             <button type="button" className={secondaryClass} onClick={onEdit}>
               {copy.intelligence.edit}
@@ -106,7 +111,7 @@ export function MonitorContextHeader({
             role="tab"
             aria-selected={section === key}
             data-context-section={key}
-            className={`shrink-0 ${section === key ? primaryClass : secondaryClass}`}
+            className={`shrink-0 ${section === key ? monitorNavActiveClass : monitorNavIdleClass}`}
             onClick={() => onSection(key)}
           >
             {label}

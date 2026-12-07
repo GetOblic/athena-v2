@@ -15,11 +15,9 @@ import {
 } from "@/lib/monitor/intelligenceResult";
 import { interpolateTenantMessage } from "@/lib/tenantI18n/interpolate";
 import type { TenantMessages } from "@/lib/tenantI18n/types";
+import { monitorFieldClass, monitorFocus, monitorMotion, monitorSecondaryClass as secondaryClass } from "@/components/monitor/monitorInteraction";
 
-const fieldClass =
-  "mt-1 w-full rounded-2xl border border-white/10 bg-white/[0.03] px-3 py-2 text-sm text-white";
-const secondaryClass =
-  "inline-flex h-11 items-center justify-center rounded-full border border-white/15 px-5 text-sm font-semibold text-white/80 disabled:opacity-40";
+const fieldClass = `mt-1 ${monitorFieldClass}`;
 
 const SCORE_TIERS: readonly ExactScoreTier[] = [5, 4, 3];
 
@@ -182,7 +180,7 @@ export function IntelligenceResults({
               data-score-tier={score}
               data-tier-count={tier.count}
               aria-pressed={selected}
-              className="rounded-[24px] border bg-white/[0.03] p-3 text-left"
+              className={`min-h-11 rounded-[24px] border bg-white/[0.04] p-3 text-left hover:bg-white/[0.08] ${selected ? "ring-2 ring-[#ff6600] ring-offset-2 ring-offset-[#0c0c0d]" : ""} ${monitorMotion} ${monitorFocus}`}
               style={{ borderColor: selected ? BESTSELLER_SCORE_COLOR[score] : "rgba(255,255,255,0.1)" }}
               onClick={() => onExactScore(selected ? null : score)}
             >
@@ -292,14 +290,18 @@ export function IntelligenceResults({
         )}
       </div>
       <div className="mb-4 flex flex-wrap gap-3">
-        <button type="button" className={secondaryClass} onClick={onApply}>
-          {view.apply}
+        <button type="button" className={secondaryClass} disabled={loading} aria-busy={loading} onClick={onApply}>
+          {loading ? copy.tasks.loadingIntelligence : view.apply}
         </button>
-        <button type="button" className={secondaryClass} data-reset-filters onClick={onReset}>
+        <button type="button" className={secondaryClass} data-reset-filters disabled={loading} onClick={onReset}>
           {view.resetFilters}
         </button>
       </div>
-      {loading ? <p className="text-sm text-white/55">{view.loading}</p> : null}
+      {loading ? (
+        <p className="text-sm text-white/80" data-results-loading role="status">
+          {copy.tasks.loadingIntelligence}
+        </p>
+      ) : null}
       {!loading && results.length === 0 ? (
         <div data-intelligence-empty className="rounded-[24px] border border-white/10 p-6">
           <h3 className="text-lg font-semibold text-white">{view.emptyTitle}</h3>

@@ -649,11 +649,11 @@ export function resolveContextualCreation(
   return { industryId, capabilityId, analysisMethod, sourceIds, step };
 }
 
-export function monitorScopeText(input: {
+export function monitorScopeLabels(input: {
   sources: readonly DashboardMonitorSource[];
   wholeCatalog: string;
   names?: ReadonlyMap<string, string>;
-}): string {
+}): string[] {
   const labels: string[] = [];
   for (const source of input.sources) {
     if (source.selection.mode === "whole_catalog") {
@@ -670,7 +670,15 @@ export function monitorScopeText(input: {
       labels.push(named || humanCategoryLabel(url || key || ""));
     }
   }
-  return labels.filter(Boolean).join(", ");
+  return labels.filter(Boolean);
+}
+
+export function monitorScopeText(input: {
+  sources: readonly DashboardMonitorSource[];
+  wholeCatalog: string;
+  names?: ReadonlyMap<string, string>;
+}): string {
+  return monitorScopeLabels(input).join(", ");
 }
 
 export function capabilityPresentation(input: {

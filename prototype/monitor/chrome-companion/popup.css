@@ -94,15 +94,36 @@ h1 {
 }
 
 button {
+  min-height: 36px;
   border-radius: 999px;
   padding: 8px 12px;
   font: inherit;
+  font-weight: 650;
   cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease, transform 150ms ease, box-shadow 150ms ease;
+}
+
+button:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+button:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+button:focus-visible {
+  outline: 2px solid #ff6600;
+  outline-offset: 2px;
 }
 
 button:disabled {
   opacity: 0.45;
   cursor: default;
+  transform: none;
+}
+
+button[aria-busy="true"] {
+  cursor: progress;
 }
 
 .primary {
@@ -110,10 +131,33 @@ button:disabled {
   color: #111111;
   border: 0;
   font-weight: 650;
+  box-shadow: 0 8px 18px -12px #ff6600;
+}
+
+.primary:hover:not(:disabled) {
+  background: #ff7a26;
 }
 
 .secondary {
-  background: transparent;
-  color: rgba(255, 255, 255, 0.86);
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: #1a1e27;
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+}
+
+.secondary:hover:not(:disabled) {
+  background: #242a36;
+  border-color: rgba(255, 255, 255, 0.48);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button,
+  .progress span {
+    transition: none;
+    animation: none;
+  }
+
+  button:hover:not(:disabled),
+  button:active:not(:disabled) {
+    transform: none;
+  }
 }

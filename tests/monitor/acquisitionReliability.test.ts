@@ -585,7 +585,7 @@ describe("new acquisition copy", () => {
     }
     assert.equal(getTenantMessages("en").monitor.actions.cancel, "Cancel analysis");
     const manifest = JSON.parse(readFileSync(join(ROOT, "prototype/monitor/chrome-companion/manifest.json"), "utf8")) as { version: string; permissions: string[] };
-    assert.equal(manifest.version, "0.3.4");
+    assert.equal(manifest.version, "0.3.5");
     assert.ok(manifest.permissions.includes("alarms"));
   });
 });

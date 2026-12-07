@@ -5,6 +5,7 @@ import { useState } from "react";
 import { humanCategoryLabel } from "@/lib/monitor/monitorDashboard";
 import type { CustomerIntelligenceResult, ScoreClassificationKey } from "@/lib/monitor/intelligenceResult";
 import type { TenantMessages } from "@/lib/tenantI18n/types";
+import { monitorFocus, monitorMotion } from "@/components/monitor/monitorInteraction";
 
 export const BESTSELLER_SCORE_COLOR: Record<number, string> = {
   5: "#FF6600",
@@ -155,7 +156,12 @@ export function IntelligenceProductCard({
           </ul>
         ) : null}
         {card.productUrl ? (
-          <a className="mt-auto inline-flex text-sm font-medium text-[#ff6600]" href={card.productUrl} target="_blank" rel="noreferrer">
+          <a
+            className={`mt-auto inline-flex min-h-11 items-center text-sm font-semibold text-[#ff6600] underline decoration-[#ff6600]/50 underline-offset-4 hover:decoration-[#ff6600] ${monitorMotion} ${monitorFocus}`}
+            href={card.productUrl}
+            target="_blank"
+            rel="noreferrer"
+          >
             {openProduct}
           </a>
         ) : null}

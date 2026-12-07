@@ -309,7 +309,8 @@ describe("intelligence coverage request persistence", () => {
     assert.match(html, /Request intelligence coverage/);
     assert.doesNotMatch(html, /Intelligence coverage requested/);
     const source = readFileSync(join(ROOT, "components/monitor/IntelligenceCoverageRequest.tsx"), "utf8");
-    assert.match(source, /disabled=\{submitting\}/);
+    assert.match(source, /disabled=\{submitting \|\| incomplete\}/);
+    assert.match(source, /data-coverage-submit-reason/);
     assert.match(source, /\/api\/monitor\/coverage-requests/);
     assert.doesNotMatch(source, /setCompanyOrBrand\(""\)|setWebsiteUrl\(""\)|setRequirements\(""\)/);
   });

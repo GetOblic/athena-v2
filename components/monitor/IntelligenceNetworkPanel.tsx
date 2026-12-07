@@ -5,11 +5,7 @@ import { networkCoverageProjection } from "@/lib/monitor/monitorDashboard";
 import type { TenantMessages } from "@/lib/tenantI18n/types";
 
 import { IntelligenceCoverageRequest } from "@/components/monitor/IntelligenceCoverageRequest";
-
-const primaryClass =
-  "inline-flex h-11 items-center justify-center rounded-full bg-[#ff6600] px-5 text-sm font-semibold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ff6600]";
-const secondaryClass =
-  "inline-flex h-11 items-center justify-center rounded-full border border-white/15 px-5 text-sm font-semibold text-white/80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ff6600]";
+import { monitorPrimaryClass as primaryClass, monitorSecondaryClass as secondaryClass } from "@/components/monitor/monitorInteraction";
 
 const SCORE_CLASS = [
   { key: "exceptional", color: "#FF6600" },
@@ -248,7 +244,7 @@ export function IntelligenceNetworkPanel({
               <li key={capability.id}>
                 <article
                   data-capability-card={capability.id}
-                  className="rounded-[28px] border border-white/10 border-l-[#ff6600] bg-[var(--athena-card)] p-5 sm:p-6"
+                  className="rounded-[28px] border border-white/10 border-l-[#ff6600] bg-[var(--athena-card)] p-5 transition duration-150 ease-out hover:border-white/25 motion-reduce:transition-none sm:p-6"
                   style={{ borderLeftWidth: 3 }}
                 >
                   <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
@@ -304,7 +300,7 @@ export function IntelligenceNetworkPanel({
               <li key={source.id} className="h-full">
                 <article
                   data-network-source={source.id}
-                  className="flex h-full flex-col rounded-[24px] border border-white/10 bg-[var(--athena-card)] p-5"
+                  className="flex h-full flex-col rounded-[24px] border border-white/10 bg-[var(--athena-card)] p-5 transition duration-150 ease-out hover:border-white/25 motion-reduce:transition-none"
                 >
                   <div className="flex items-center gap-3">
                     <span className="flex h-12 w-12 items-center justify-center rounded-2xl border border-white/10 bg-white/[0.03] text-sm font-semibold text-white" aria-hidden="true">

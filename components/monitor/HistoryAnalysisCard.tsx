@@ -4,9 +4,7 @@ import { formatOpportunityCount } from "@/lib/monitor/intelligenceResult";
 import { retailerChecklist, type RetailerChecklistState } from "@/lib/monitor/monitorNavigation";
 import type { MonitorProgressView } from "@/lib/monitor/monitorWorkspaceModel";
 import type { TenantMessages } from "@/lib/tenantI18n/types";
-
-const secondaryClass =
-  "inline-flex h-11 items-center justify-center rounded-full border border-white/15 px-5 text-sm font-semibold text-white/80 disabled:opacity-40";
+import { monitorNavActiveClass, monitorSecondaryClass as secondaryClass } from "@/components/monitor/monitorInteraction";
 
 export type HistoryAnalysisJob = {
   id: string;
@@ -156,7 +154,7 @@ export function HistoryAnalysisCard({
         <button type="button" className={secondaryClass} onClick={onOpen}>
           {copy.actions.openHistory}
         </button>
-        <button type="button" className={secondaryClass} aria-pressed={selected} onClick={onSelect}>
+        <button type="button" className={selected ? monitorNavActiveClass : secondaryClass} aria-pressed={selected} onClick={onSelect}>
           {selected ? copy.history.selectedComparison : copy.history.selectComparison}
         </button>
       </div>

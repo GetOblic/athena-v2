@@ -609,7 +609,7 @@ describe("sequential multi-retailer companion collection", () => {
     assert.match(html, /data-retailer-state="interaction_required"/);
     assert.match(html, /data-retailer-state="awaiting"/);
     assert.match(html, /data-retailer-current="true"/);
-    assert.match(html, /Continue with next retailer/);
+    assert.match(html, /Continue with Bonobo/);
     assert.match(html, new RegExp(BONOBO.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
     assert.doesNotMatch(html, new RegExp(BREAL.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
     assert.doesNotMatch(html, /%|familiesMatching|threshold|estimated/i);

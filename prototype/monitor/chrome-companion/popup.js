@@ -142,6 +142,7 @@
       noRetailer: "No retailer page",
       connected: "Connected",
       notConnected: "Not connected",
+      working: "Working\u2026",
       pairingRefresh: "If Athena was already open, refresh that page after installing or reloading the companion.",
       terminalRetailers: "Retailers analyzed",
       terminalProducts: "Accepted products",
@@ -184,6 +185,7 @@
       noRetailer: "Aucune page d'enseigne",
       connected: "Connect\xE9",
       notConnected: "Non connect\xE9",
+      working: "En cours\u2026",
       pairingRefresh: "Si Athena \xE9tait d\xE9j\xE0 ouverte, actualisez cette page apr\xE8s l'installation ou le rechargement du compagnon.",
       terminalRetailers: "Enseignes analys\xE9es",
       terminalProducts: "Produits accept\xE9s",
@@ -226,6 +228,7 @@
       noRetailer: "Ninguna p\xE1gina de minorista",
       connected: "Conectado",
       notConnected: "No conectado",
+      working: "En curso\u2026",
       pairingRefresh: "Si Athena ya estaba abierta, actualice esa p\xE1gina despu\xE9s de instalar o recargar el acompa\xF1ante.",
       terminalRetailers: "Minoristas analizados",
       terminalProducts: "Productos aceptados",
@@ -268,6 +271,7 @@
       noRetailer: "Nessuna pagina del rivenditore",
       connected: "Connesso",
       notConnected: "Non connesso",
+      working: "In corso\u2026",
       pairingRefresh: "Se Athena era gi\xE0 aperta, aggiorni quella pagina dopo l'installazione o il ricaricamento del compagno.",
       terminalRetailers: "Rivenditori analizzati",
       terminalProducts: "Prodotti accettati",
@@ -310,6 +314,7 @@
       noRetailer: "Keine H\xE4ndlerseite",
       connected: "Verbunden",
       notConnected: "Nicht verbunden",
+      working: "Wird ausgef\xFChrt\u2026",
       pairingRefresh: "Wenn Athena bereits ge\xF6ffnet war, aktualisieren Sie diese Seite nach der Installation oder dem Neuladen des Companions.",
       terminalRetailers: "Analysierte H\xE4ndler",
       terminalProducts: "Akzeptierte Produkte",
@@ -352,6 +357,7 @@
       noRetailer: "Nenhuma p\xE1gina de retalhista",
       connected: "Ligado",
       notConnected: "N\xE3o ligado",
+      working: "Em curso\u2026",
       pairingRefresh: "Se a Athena j\xE1 estava aberta, atualize essa p\xE1gina depois de instalar ou recarregar o companheiro.",
       terminalRetailers: "Retalhistas analisados",
       terminalProducts: "Produtos aceites",
@@ -686,13 +692,15 @@
     const actions = companionChromeActions(input.view);
     const primary = element("primary");
     const primaryLabel = input.view === "disconnected" ? input.copy.connect : input.view === "ready" ? input.copy.collect : input.view === "next-retailer" ? input.copy.continueNext : input.view === "partial" ? input.copy.viewAvailable : input.view === "completed" ? input.copy.viewResults : input.copy.openAthena;
-    primary.textContent = primaryLabel;
+    primary.textContent = input.busy && actions.primary ? input.copy.working : primaryLabel;
     primary.hidden = !actions.primary;
     primary.disabled = input.busy;
+    primary.setAttribute("aria-busy", input.busy && actions.primary ? "true" : "false");
     const discover = element("discover");
-    discover.textContent = input.copy.discover;
     discover.hidden = !input.connected || input.terminal != null || input.view === "unsupported" || input.view === "collecting" || input.view === "finalizing";
+    discover.textContent = input.busy && !discover.hidden ? input.copy.working : input.copy.discover;
     discover.disabled = input.busy;
+    discover.setAttribute("aria-busy", input.busy && !discover.hidden ? "true" : "false");
     const open = element("open");
     open.textContent = input.copy.openAthena;
     open.hidden = !actions.openAthena;
