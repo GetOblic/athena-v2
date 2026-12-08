@@ -5,9 +5,12 @@
  */
 
 import { credentialOverwritePlan } from "../../../../lib/monitor/companionLogout";
+import { COMPANION_PROTOCOL_VERSION, COMPANION_VERSION } from "../../../../lib/monitor/companionCommandProtocol";
 import { approvedAthenaOrigin, PRODUCTION_ATHENA_ORIGIN } from "./athenaOrigin";
 import { COMPANION_ACQUISITION_CONTRACT, COMPANION_SEQUENTIAL_CONTRACT } from "./interaction";
 import { parseSupervision } from "./supervision";
+
+export { COMPANION_PROTOCOL_VERSION, COMPANION_VERSION };
 
 /** Content-script matches. Retailer pages are not included. */
 export const ATHENA_BRIDGE_MATCH_PATTERNS = [
@@ -15,9 +18,6 @@ export const ATHENA_BRIDGE_MATCH_PATTERNS = [
   "http://127.0.0.1/*",
   `${PRODUCTION_ATHENA_ORIGIN}/*`,
 ] as const;
-
-export const COMPANION_VERSION = "0.4.0";
-export const COMPANION_PROTOCOL_VERSION = 1;
 
 export const COMPANION_COLLECTION_CONTRACTS = [COMPANION_ACQUISITION_CONTRACT, COMPANION_SEQUENTIAL_CONTRACT] as const;
 

@@ -4,7 +4,7 @@
  */
 
 import type { BrowserAssistantState } from "@/lib/monitor/browserAssistant";
-import { COMPANION_PROTOCOL_VERSION, COMPANION_VERSION } from "../../prototype/monitor/chrome-companion/src/commandProtocol";
+import { COMPANION_PROTOCOL_VERSION, COMPANION_VERSION } from "@/lib/monitor/companionCommandProtocol";
 
 export const ASSISTED_ANALYSIS_STATES = [
   "preparing",

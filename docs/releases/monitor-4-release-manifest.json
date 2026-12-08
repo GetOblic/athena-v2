@@ -1,9 +1,12 @@
 {
   "release": "monitor-4",
-  "cumulativeGate": "M4.7A.2",
-  "freezeTimestampUtc": "2026-12-08T20:08:15Z",
+  "cumulativeGate": "M4.7C.2",
+  "freezeTimestampUtc": "2026-12-08T20:28:44Z",
   "initialFreezeTimestampUtc": "2026-12-08T19:26:26Z",
   "initialFrozenReleaseSha": "7f50c89746820bca3312f110be968ef608331905",
+  "previousCumulativeGate": "M4.7A.2",
+  "previousFrozenReleaseSha": "c52fbc415b66c1868c4e5d619b6b8be1e12abffd",
+  "previousFreezeTimestampUtc": "2026-12-08T20:08:15Z",
   "sessionBranch": "session/20261208-monitor-4",
   "sessionWorktree": "/Users/laurentcohen/Athena/athena-v3-monitor-4",
   "releaseParentSha": "1d0ea67a726336a49ee5ac06923f779d9c76a893",
@@ -14,11 +17,12 @@
   "ctoLocalQa": "ACCEPTED",
   "development": "CLOSED",
   "deploymentAuthorization": "GRANTED_FOR_FREEZE_ONLY",
-  "deploymentReady": true,
+  "deploymentReady": false,
   "scopeReconciliation": {
     "baseline": "Accepted Monitor-3 production baseline 1d0ea67a726336a49ee5ac06923f779d9c76a893",
-    "method": "Git delta of the session worktree against the Monitor-3 parent, reconciled with accepted Monitor-4 gate reports through the initial frozen release, plus the accepted UX-21 and UX-22 supplementary delta on that frozen commit.",
+    "method": "Git delta of the session worktree against the Monitor-3 parent, reconciled with accepted Monitor-4 gate reports through the initial frozen release, plus the accepted UX-21 and UX-22 supplementary delta on that frozen commit, plus the accepted M4.7C.1 production dependency correction on the M4.7A.2 frozen commit.",
     "included": [
+      "Canonical companion protocol constants in lib/monitor/companionCommandProtocol.ts, shared by the web runtime and the Browser Assistant without a production import of the prototype directory",
       "UX-01 through UX-17 cumulative Monitor experience corrections present in the session worktree",
       "UX-18 starting analysis, UX-19 cancellation pending, and UX-20 intelligence loading",
       "Category label sanitation and discovery failure classification",
@@ -64,6 +68,7 @@
       "lib/monitor/categoryLabel.ts",
       "lib/monitor/companionBridgeClient.ts",
       "lib/monitor/companionCollection.ts",
+      "lib/monitor/companionCommandProtocol.ts",
       "lib/monitor/companionLogout.ts",
       "lib/monitor/monitorInventory.ts",
       "lib/monitor/monitorPendingUx.ts",
@@ -86,6 +91,7 @@
       "tests/monitor/gateM467ConnectionRecovery.test.ts",
       "tests/monitor/gateM468Corrections.test.ts",
       "tests/monitor/gateM47a1HistoricalUx.test.ts",
+      "tests/monitor/gateM47c1RuntimeBoundary.test.ts",
       "tests/monitor/monitorPendingUx.test.ts"
     ],
     "modified": [
@@ -133,8 +139,8 @@
       "tests/monitor/sequentialCompanion.test.ts"
     ],
     "deleted": [],
-    "productFileCount": 78,
-    "releaseFileCountIncludingManifest": 79,
+    "productFileCount": 80,
+    "releaseFileCountIncludingManifest": 81,
     "inventory": [
       {
         "path": "app/api/monitor/companion/binding/route.ts",
@@ -280,8 +286,15 @@
         "path": "lib/monitor/companionCollection.ts",
         "status": "added",
         "classification": "web",
-        "bytes": 5839,
-        "sha256": "e3070bd1757329711006bf1ae0844bbc33ed1d56896c8624617c6c383e854fd4"
+        "bytes": 5817,
+        "sha256": "c47c85a3c83bbe4452b56c53140c239b2b87c8595d5e9b0632ed579dfbcf4f4a"
+      },
+      {
+        "path": "lib/monitor/companionCommandProtocol.ts",
+        "status": "added",
+        "classification": "web",
+        "bytes": 292,
+        "sha256": "8741fa97985d835ddf60a341fcc435be200e241718c23fe77a8d39eb147532c0"
       },
       {
         "path": "lib/monitor/companionLogout.ts",
@@ -434,8 +447,8 @@
         "path": "prototype/monitor/chrome-companion/src/commandProtocol.ts",
         "status": "added",
         "classification": "browser_assistant",
-        "bytes": 19661,
-        "sha256": "1346fe47003f94f39f3256ee86e47dcb9a8ada9424fc5e7f410219111e2387a6"
+        "bytes": 19746,
+        "sha256": "9c93b4a548fd5e3d5c07010f7cd875b80399347250f446765fc40309c4626b30"
       },
       {
         "path": "prototype/monitor/chrome-companion/src/content.ts",
@@ -641,6 +654,13 @@
         "sha256": "2436658a7d32fae1cceb475c3d3387bb0d48e686ef6fdf04923c1494d99076d5"
       },
       {
+        "path": "tests/monitor/gateM47c1RuntimeBoundary.test.ts",
+        "status": "added",
+        "classification": "tests",
+        "bytes": 2966,
+        "sha256": "1163721d1ef793eefaa87698cb6da443f7aab28e8e4cfa424b615286810fc62e"
+      },
+      {
         "path": "tests/monitor/guidedCreationUx.test.ts",
         "status": "modified",
         "classification": "tests",
@@ -710,6 +730,7 @@
         "lib/monitor/categoryLabel.ts",
         "lib/monitor/companionBridgeClient.ts",
         "lib/monitor/companionCollection.ts",
+        "lib/monitor/companionCommandProtocol.ts",
         "lib/monitor/companionLogout.ts",
         "lib/monitor/monitorDashboard.ts",
         "lib/monitor/monitorInventory.ts",
@@ -744,7 +765,8 @@
         "lib/monitor/categoryDiscoveryUx.ts": "84b8896f78672fb06ece5e07be52b93eca4684013467759904f53849b6e5911f",
         "lib/monitor/categoryLabel.ts": "cacc275085fa3ecb049848f78bb7f7b290e1db716101846823f0b259a13dea33",
         "lib/monitor/companionBridgeClient.ts": "5237f89d2bf5fee6022ad5ca1a8013b1e27923e04592f69a5a9f7bfaccc558e9",
-        "lib/monitor/companionCollection.ts": "e3070bd1757329711006bf1ae0844bbc33ed1d56896c8624617c6c383e854fd4",
+        "lib/monitor/companionCollection.ts": "c47c85a3c83bbe4452b56c53140c239b2b87c8595d5e9b0632ed579dfbcf4f4a",
+        "lib/monitor/companionCommandProtocol.ts": "8741fa97985d835ddf60a341fcc435be200e241718c23fe77a8d39eb147532c0",
         "lib/monitor/companionLogout.ts": "e5ff3666a2cc903ec0a6fde7af0a84368dcab5f49660f6132a2113f6860cf8b0",
         "lib/monitor/monitorDashboard.ts": "4f3e15446a31951ce788091eb93d9393ccc093e6bbaefd89adcda1f6496e4b7b",
         "lib/monitor/monitorInventory.ts": "71ef8c7ed0986ed1609684ea988a98cb9b2860bdb327d90c776256f56fd9139e",
@@ -772,7 +794,7 @@
         "services/monitor/monitorService.ts"
       ],
       "determination": "workers/athenaMonitorWorker.ts dynamically loads createMonitorService and defaultResolveMonitorPlan. The worker invokes claimNextMonitorJob, heartbeatMonitorJob, prepareMonitorExtractionBatch, yieldMonitorJob, persistMonitorObservations, finalizeMonitorJob, listDiscoveredCategories, recordSharedCategoryDiscovery, recordSharedDiscoveryCoverage, and reuseSharedObservations. Those function bodies are unchanged. The Monitor-4 edits add browser-assistant binding, release, and category-label behavior on other methods of the same modules. Those methods are executed by the Next.js web process. The running monitor worker does not need a new bundle or a restart.",
-      "supplementaryDelta": "Unchanged since the initial frozen release 7f50c89746820bca3312f110be968ef608331905. The UX-21 and UX-22 delta does not modify worker entrypoints or the previously classified execution paths."
+      "supplementaryDelta": "Unchanged since the initial frozen release 7f50c89746820bca3312f110be968ef608331905. The UX-21 and UX-22 delta does not modify worker entrypoints or the previously classified execution paths. The M4.7C.1 canonical protocol module does not change worker entrypoints or the previously classified execution paths."
     },
     "intelligenceWorkerRuntime": {
       "affected": false,
@@ -783,7 +805,7 @@
         "lib/tenantI18n/monitorCopy.ts"
       ],
       "determination": "workers/athenaWorker.ts reaches monitorCopy.ts only because getTenantMessages loads the six language catalogs, and those catalogs attach monitorCopy. The intelligence worker does not read messages.monitor. SEO and other job readers use their own catalog keys. Monitor copy is served by the web application. The intelligence worker does not need a new bundle or a restart.",
-      "supplementaryDelta": "Unchanged since the initial frozen release 7f50c89746820bca3312f110be968ef608331905. The UX-21 and UX-22 delta does not modify worker entrypoints or the previously classified execution paths."
+      "supplementaryDelta": "Unchanged since the initial frozen release 7f50c89746820bca3312f110be968ef608331905. The UX-21 and UX-22 delta does not modify worker entrypoints or the previously classified execution paths. The M4.7C.1 canonical protocol module does not change worker entrypoints or the previously classified execution paths."
     },
     "browserAssistantDistribution": {
       "affected": true,
@@ -810,8 +832,8 @@
       ],
       "loadableFileCount": 8,
       "loadableBytes": 943270,
-      "bundleChecksumValidation": "PASS",
-      "bundleChecksumValidationMethod": "Rebuilt content.js, popup.js, background.js, bridge.js, and presence.js with the repository build.mjs esbuild settings into a temporary directory. SHA-256 matched the worktree bundles byte for byte.",
+      "bundleChecksumValidation": "RETAINED_M47A_LOADABLE_FILES",
+      "bundleChecksumValidationMethod": "The eight loadable Browser Assistant 0.4.0 files are unchanged and match the M4.7A frozen checksums. A temporary M4.7C.1 rebuild from the corrected source was byte-identical for content.js, popup.js, and presence.js. background.js and bridge.js differed because esbuild emits the same two constants from the relocated canonical module. The previously validated loadable bundles were retained. Source-to-bundle byte equivalence is no longer claimed for background.js and bridge.js. Protocol version and values remain 0.4.0 and 1. Extension reload is not required. A fresh distribution build and validation will occur before Chrome Web Store packaging.",
       "checksumsSha256": {
         "manifest.json": {
           "path": "prototype/monitor/chrome-companion/manifest.json",
@@ -879,8 +901,35 @@
         "prototype/monitor/chrome-companion/src/presence.ts",
         "prototype/monitor/chrome-companion/src/supervision.ts"
       ],
-      "changedSinceInitialFreeze": false,
-      "supplementaryDelta": "No companion source or loadable bundle differs from the initial frozen release. Version remains 0.4.0."
+      "changedSinceInitialFreeze": true,
+      "supplementaryDelta": "The eight loadable files match the M4.7A.2 freeze. commandProtocol.ts now re-exports the canonical constants. Version remains 0.4.0 and protocol remains 1. Extension reload is not required.",
+      "loadableFilesChangedSinceInitialFreeze": false,
+      "extensionReloadRequired": false,
+      "generatedBundleRebuild": {
+        "byteIdentical": [
+          "content.js",
+          "popup.js",
+          "presence.js"
+        ],
+        "diverged": [
+          "background.js",
+          "bridge.js"
+        ],
+        "divergence": "Accepted module-relocation differences. COMPANION_VERSION and COMPANION_PROTOCOL_VERSION are emitted from lib/monitor/companionCommandProtocol.ts. The values and their uses are unchanged.",
+        "retainedLoadableBundles": [
+          "background.js",
+          "bridge.js"
+        ],
+        "sourceToBundleByteEquivalenceClaimed": {
+          "content.js": true,
+          "popup.js": true,
+          "presence.js": true,
+          "background.js": false,
+          "bridge.js": false
+        },
+        "extensionReloadRequired": false,
+        "chromeWebStore": "Fresh distribution build and validation will occur before Chrome Web Store packaging."
+      }
     },
     "databaseMigrations": {
       "required": false,
@@ -908,6 +957,7 @@
       "tests/monitor/gateM467ConnectionRecovery.test.ts",
       "tests/monitor/gateM468Corrections.test.ts",
       "tests/monitor/gateM47a1HistoricalUx.test.ts",
+      "tests/monitor/gateM47c1RuntimeBoundary.test.ts",
       "tests/monitor/guidedCreationUx.test.ts",
       "tests/monitor/marketIntelligenceExperience.test.ts",
       "tests/monitor/monitorNavigation.test.ts",
@@ -917,24 +967,29 @@
     ]
   },
   "validation": {
-    "reused": false,
-    "priorFrozenEvidence": "Initial M4.7A freeze at 2026-12-08T19:26:26Z recorded 460 tests, 116 suites, and 0 failures. That classification of worker, database, and companion impact is reused because the supplementary delta does not change those surfaces.",
-    "evidence": "Monitor-4 gate M4.7A.2 cumulative freeze",
-    "monitorTests": 466,
-    "testSuites": 117,
+    "reused": true,
+    "priorFrozenEvidence": "Initial M4.7A freeze at 2026-12-08T19:26:26Z recorded 460 tests, 116 suites, and 0 failures. M4.7A.2 at 2026-12-08T20:08:15Z recorded 466 tests, 117 suites, 0 failures, typecheck PASS, Next.js build PASS, build id rwmk3nkeuzWXyEu09Nr9k, and byte-identical companion bundle validation. M4.7C.1 recorded 468 tests, 118 suites, 0 failures, typecheck PASS, and a passing prototype-excluded build. M4.7C.2 reuses the M4.7C.1 evidence because the validated source is unchanged. Worker, database, and loadable companion classifications from the earlier freezes remain in force.",
+    "evidence": "Monitor-4 gate M4.7C.2 corrective freeze reusing accepted M4.7C.1 validation",
+    "monitorTests": 468,
+    "testSuites": 118,
     "testFailures": 0,
     "typecheck": "PASS",
     "typecheckProjects": [
       "tsconfig.json",
       "tsconfig.monitor.json"
     ],
-    "nextBuild": "PASS",
+    "nextBuild": "NOT_REPEATED",
     "buildId": "rwmk3nkeuzWXyEu09Nr9k",
     "sixLanguageValidation": "PASS",
     "sixLanguageValidationMethod": "Runtime monitor catalogs for en, fr, es, it, de, and pt have the same key shape and placeholders across 652 string nodes. The new history-selection strings are present and translated. The Monitor regression suite also passed its six-language cases.",
     "gitDiffCheck": "PASS",
-    "companionBundleChecksumValidation": "PASS",
-    "companionBundleChecksumValidationMethod": "Reused from the initial M4.7A freeze. The supplementary delta does not change prototype/monitor/chrome-companion."
+    "companionBundleChecksumValidation": "RETAINED_M47A_LOADABLE_FILES",
+    "companionBundleChecksumValidationMethod": "The eight loadable Browser Assistant 0.4.0 files are unchanged and match the M4.7A frozen checksums. A temporary M4.7C.1 rebuild from the corrected source was byte-identical for content.js, popup.js, and presence.js. background.js and bridge.js differed because esbuild emits the same two constants from the relocated canonical module. The previously validated loadable bundles were retained. Source-to-bundle byte equivalence is no longer claimed for background.js and bridge.js. Protocol version and values remain 0.4.0 and 1. Extension reload is not required. A fresh distribution build and validation will occur before Chrome Web Store packaging.",
+    "prototypeExcludedBuild": "PASS",
+    "prototypeExcludedBuildEvidence": "M4.7C.1 compiled, typechecked, and generated the Monitor page, /api/monitor/companion/binding, and /api/monitor/companion/connection/release with the prototype directory excluded.",
+    "buildIdScope": "M4.7A.2 local production build of the previous frozen source. It does not validate the corrective source.",
+    "productionPrototypeImports": 0,
+    "productionTestOnlyImports": 0
   },
   "knownNonBlockingLimitations": [
     "A denial page that copies a normal storefront shell and is missed by the existing access-block evidence can still be classified as an empty catalog. A zero category count is not itself treated as denial.",
@@ -942,19 +997,72 @@
     "Partial analyses remain comparable, including a partial whose stored progress counter is still zero after products were saved. Overlap limits stay inside the comparison."
   ],
   "productionDeploymentPrerequisites": [
-    "The cumulative M4.7A.2 freeze is the deployment source. The initial frozen release remains 7f50c89746820bca3312f110be968ef608331905, and the production baseline remains 1d0ea67a726336a49ee5ac06923f779d9c76a893. Do not transfer or activate production from this freeze operation itself.",
-    "Transfer only the 33 web runtime files listed in productionImpact.webApplicationRuntime.runtimeTransferFiles to /home/master/applications/esusfxktea/public_html. Do not transfer .next, tests, the companion directory, worker bundles, or environment files.",
-    "Run a production Next.js build for that web application and restart only the web process. The local production build for this source already passed.",
+    "The cumulative M4.7C.2 corrective freeze is the isolated-build source. The previous cumulative frozen release remains c52fbc415b66c1868c4e5d619b6b8be1e12abffd. The initial frozen release remains 7f50c89746820bca3312f110be968ef608331905. The production baseline remains 1d0ea67a726336a49ee5ac06923f779d9c76a893. Do not transfer or activate production from this freeze operation itself. Activation waits for a successful isolated build of this corrective source.",
+    "Transfer only the 34 web runtime files listed in productionImpact.webApplicationRuntime.runtimeTransferFiles to /home/master/applications/esusfxktea/public_html. Do not transfer .next, tests, the companion directory, worker bundles, or environment files.",
+    "Run a production Next.js build for that web application only after the isolated build of this corrective source passes, then restart only the web process. The M4.7C isolated build of the previous frozen source failed. The M4.7C.1 prototype-excluded build of this correction passed and is reused.",
     "Install or reload unpacked Browser Assistant 0.4.0 from prototype/monitor/chrome-companion in Chrome. This is separate from the Cloudways deployment. The previous accepted companion version on the parent is 0.3.5.",
     "Do not execute SQL. This release has no new or pending migration.",
     "Do not rebuild or restart the monitor worker or the intelligence worker.",
     "Do not change environment variables, extension storage, or credentials as part of the file deployment."
   ],
   "rollback": {
-    "web": "Restore web source to release parent 1d0ea67a726336a49ee5ac06923f779d9c76a893, remove the added web runtime files, rebuild Next.js, and restart only the web process.",
-    "browserAssistant": "If Browser Assistant 0.4.0 was loaded, replace it with the 0.3.5 unpacked companion from that parent and reload the extension in Chrome.",
+    "web": "After a later gate changes production, remove the 17 new web runtime files, restore the 17 existing web runtime files from the M4.7B backup, rebuild Next.js, and restart only the web process. lib/monitor/companionCommandProtocol.ts is absent from the production baseline and must be removed.",
+    "browserAssistant": "This corrective freeze does not change the eight loadable Browser Assistant 0.4.0 files, so the correction itself does not require an extension reload. If a later activation loaded Browser Assistant 0.4.0, a full release rollback replaces it with the 0.3.5 unpacked companion from the production baseline and reloads the extension in Chrome.",
     "database": "No down migration. This release adds no SQL.",
-    "workers": "Leave both worker bundles and processes on the Monitor-3 artifacts. Do not restart them for this rollback."
+    "workers": "Leave both worker bundles and processes on the Monitor-3 artifacts. Do not restart them for this rollback.",
+    "backup": {
+      "path": "/home/master/backups/athena-monitor-4-m47b-20261208T201215Z",
+      "gate": "M4.7B",
+      "validation": "PASS",
+      "remainsValid": true,
+      "productionBaselineSha": "1d0ea67a726336a49ee5ac06923f779d9c76a893",
+      "productionBaselineUnchanged": true,
+      "newFullBackupRequired": false,
+      "reason": "Production remains on the Monitor-3 baseline. The verified M4.7B backup is still the rollback copy for that baseline."
+    },
+    "inventory": {
+      "restoreExistingFiles": [
+        "components/auth/LogoutCta.tsx",
+        "components/monitor/FloatingIntelligenceTasks.tsx",
+        "components/monitor/HistoryAnalysisCard.tsx",
+        "components/monitor/IntelligenceResults.tsx",
+        "components/monitor/MonitorContextHeader.tsx",
+        "components/monitor/MonitorCreation.tsx",
+        "components/monitor/MonitorDashboard.tsx",
+        "components/monitor/MonitorWorkspace.tsx",
+        "lib/monitor/monitorDashboard.ts",
+        "lib/monitor/monitorNavigation.ts",
+        "lib/monitor/monitorWorkspaceModel.ts",
+        "lib/tenantI18n/monitorCopy.ts",
+        "services/monitor/monitorAuthorization.ts",
+        "services/monitor/monitorCompanionAuth.ts",
+        "services/monitor/monitorCompanionIngest.ts",
+        "services/monitor/monitorCustomerApi.ts",
+        "services/monitor/monitorService.ts"
+      ],
+      "restoreCount": 17,
+      "removeNewFiles": [
+        "app/api/monitor/companion/binding/route.ts",
+        "app/api/monitor/companion/connection/release/route.ts",
+        "components/monitor/BrowserAssistant.tsx",
+        "components/monitor/HistorySelectionBar.tsx",
+        "components/monitor/MonitorPendingNotice.tsx",
+        "components/monitor/useBrowserAssistant.ts",
+        "lib/monitor/browserAssistant.ts",
+        "lib/monitor/browserAssistantDistribution.ts",
+        "lib/monitor/browserAssistantPresence.ts",
+        "lib/monitor/categoryDiscoveryUx.ts",
+        "lib/monitor/categoryLabel.ts",
+        "lib/monitor/companionBridgeClient.ts",
+        "lib/monitor/companionCollection.ts",
+        "lib/monitor/companionCommandProtocol.ts",
+        "lib/monitor/companionLogout.ts",
+        "lib/monitor/monitorInventory.ts",
+        "lib/monitor/monitorPendingUx.ts"
+      ],
+      "removeCount": 17,
+      "newCanonicalModuleRemovedOnRollback": "lib/monitor/companionCommandProtocol.ts"
+    }
   },
   "supplementaryUx": {
     "gate": "M4.7A.2",
@@ -974,5 +1082,64 @@
       "lib/tenantI18n/monitorCopy.ts",
       "tests/monitor/gateM47a1HistoricalUx.test.ts"
     ]
+  },
+  "isolatedBuildRetryReady": true,
+  "activationReady": false,
+  "correctiveDependencyBoundary": {
+    "gate": "M4.7C.2",
+    "acceptedCorrection": "M4.7C.1",
+    "functionalDevelopment": "CLOSED",
+    "previousFrozenReleaseSha": "c52fbc415b66c1868c4e5d619b6b8be1e12abffd",
+    "initialFrozenReleaseSha": "7f50c89746820bca3312f110be968ef608331905",
+    "productionBaselineSha": "1d0ea67a726336a49ee5ac06923f779d9c76a893",
+    "changedFiles": [
+      "lib/monitor/companionCommandProtocol.ts",
+      "lib/monitor/companionCollection.ts",
+      "prototype/monitor/chrome-companion/src/commandProtocol.ts",
+      "tests/monitor/gateM47c1RuntimeBoundary.test.ts"
+    ],
+    "canonicalModule": "lib/monitor/companionCommandProtocol.ts",
+    "companionVersion": "0.4.0",
+    "companionProtocolVersion": 1,
+    "protocolSemanticsChanged": false,
+    "isolatedProductionBuild": {
+      "gate": "M4.7C",
+      "status": "FAIL",
+      "workspace": "/home/master/builds/athena-monitor-4-c52fbc415b66",
+      "sourceSha": "c52fbc415b66c1868c4e5d619b6b8be1e12abffd",
+      "durationSeconds": 21,
+      "error": "Module not found: Can't resolve '../../prototype/monitor/chrome-companion/src/commandProtocol'",
+      "importer": "lib/monitor/companionCollection.ts",
+      "importChain": [
+        "app/monitor/page.tsx",
+        "components/monitor/MonitorWorkspace.tsx",
+        "lib/monitor/companionCollection.ts",
+        "prototype/monitor/chrome-companion/src/commandProtocol"
+      ],
+      "rootCause": "The web runtime imported COMPANION_VERSION and COMPANION_PROTOCOL_VERSION from the Browser Assistant command protocol. That module also imports assistant-only source, and the isolated production build excludes the prototype directory.",
+      "correctiveAction": "The two shared constants now live in lib/monitor/companionCommandProtocol.ts. Production imports that module. The assistant source re-exports the same constants. Command envelopes, validation, and retailer rules remain in commandProtocol.ts.",
+      "prototypeExcludedBuild": "PASS",
+      "prototypeExcludedBuildEvidence": "M4.7C.1 compiled, typechecked, and generated the Monitor page, /api/monitor/companion/binding, and /api/monitor/companion/connection/release with the prototype directory excluded."
+    },
+    "browserAssistantDecision": {
+      "loadableFilesPreserved": true,
+      "loadableFileCount": 8,
+      "loadableFilesMatchM47aChecksums": true,
+      "backgroundJsReplaced": false,
+      "bridgeJsReplaced": false,
+      "byteIdenticalGeneratedBundles": [
+        "content.js",
+        "popup.js",
+        "presence.js"
+      ],
+      "divergedGeneratedBundles": [
+        "background.js",
+        "bridge.js"
+      ],
+      "sourceToBundleByteEquivalenceClaimedForDivergedBundles": false,
+      "protocolVersionUnchanged": true,
+      "extensionReloadRequired": false,
+      "chromeWebStore": "Fresh distribution build and validation will occur before Chrome Web Store packaging."
+    }
   }
 }
