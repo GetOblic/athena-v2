@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { BrowserAssistant } from "@/components/monitor/BrowserAssistant";
 import { FloatingIntelligenceTasks, type FloatingIntelligenceTask } from "@/components/monitor/FloatingIntelligenceTasks";
 import { HistoryAnalysisCard } from "@/components/monitor/HistoryAnalysisCard";
+import { historyActionBarVisible, HistorySelectionBar } from "@/components/monitor/HistorySelectionBar";
 import { IntelligenceNetworkPanel } from "@/components/monitor/IntelligenceNetworkPanel";
 import { IntelligenceResults } from "@/components/monitor/IntelligenceResults";
 import { IntelligenceLoadingPanel } from "@/components/monitor/MonitorPendingNotice";
@@ -77,6 +78,7 @@ import {
   creationReturnLocation,
   defaultEvolutionSelection,
   executionEligibleForComparison,
+  historicalResultsTarget,
   jobsForMonitor,
   latestIntelligencePresentation,
   selectLatestIntelligence,
@@ -1755,6 +1757,17 @@ export function MonitorWorkspace({
   const evolutionChoices = monitorJobs.filter((job) =>
     executionEligibleForComparison({ status: job.status, familiesAnalyzed: job.progress.familiesAnalyzed }),
   );
+  const historySelection = comparisonSelection.filter((id) => monitorJobs.some((job) => job.id === id));
+  const historyOpenTarget = historicalResultsTarget(
+    monitorJobs.map((job) => ({
+      id: job.id,
+      monitorId: job.monitorId,
+      createdAt: job.createdAt,
+      status: job.status,
+      familiesAnalyzed: job.progress.familiesAnalyzed,
+    })),
+    historySelection,
+  );
   const defaultPair = selectedMonitorId
     ? defaultEvolutionSelection(
         evolutionChoices.map((job) => ({
@@ -2116,7 +2129,16 @@ export function MonitorWorkspace({
             </section>
           ) : null}
           {location.section === "history" ? (
-            <section data-analysis-history>
+            <section
+              data-analysis-history
+              className={
+                historyActionBarVisible(location.section, historySelection.length)
+                  ? floatingTasks.length > 0
+                    ? "lg:pb-40"
+                    : "pb-40"
+                  : undefined
+              }
+            >
               {monitorJobs.length === 0 ? (
                 <div className="rounded-[24px] border border-white/10 p-6">
                   <h2 className="text-lg font-semibold">{copy.states.emptyHistoryTitle}</h2>
@@ -2124,30 +2146,28 @@ export function MonitorWorkspace({
                 </div>
               ) : (
                 <>
-                  <div className="mb-4 flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      className={secondaryClass}
-                      disabled={comparisonSelection.length !== 2}
-                      onClick={() => openWorkspaceSection("evolution")}
-                    >
-                      {copy.history.viewEvolution}
-                    </button>
-                    <button
-                      type="button"
-                      className={secondaryClass}
-                      disabled={comparisonSelection.length === 0}
-                      onClick={() => {
+                  {historyActionBarVisible(location.section, historySelection.length) ? (
+                    <HistorySelectionBar
+                      copy={copy}
+                      selectedCount={historySelection.length}
+                      canOpen={historyOpenTarget != null}
+                      canClear={historySelection.length > 0}
+                      canEvolve={historyOpenTarget != null && historySelection.length === 2}
+                      reserveFloatingTasks={floatingTasks.length > 0}
+                      onOpen={() => {
+                        if (!historyOpenTarget) return;
+                        openHistoricalIntelligence(historyOpenTarget);
+                      }}
+                      onClear={() => {
                         setComparisonSelection([]);
                         setMarketEvolution(null);
                         setEvolutionEvent("");
                         setEvolutionScore("");
                         setChangeFilter("");
                       }}
-                    >
-                      {copy.history.clearComparison}
-                    </button>
-                  </div>
+                      onEvolve={() => openWorkspaceSection("evolution")}
+                    />
+                  ) : null}
                   <ul className="space-y-3">
                     {monitorJobs.map((job) => {
                       const ordered = orderedComparison();

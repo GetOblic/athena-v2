@@ -242,6 +242,38 @@ export function executionEligibleForComparison(job: { status: string; familiesAn
   return job.status === "completed" || job.status === "partial";
 }
 
+export type HistoricalResultsJob = {
+  id: string;
+  monitorId: string;
+  createdAt: string;
+  status: string;
+  familiesAnalyzed?: number;
+};
+
+/**
+ * One eligible analysis opens that execution.
+ * Two eligible analyses on the same Monitor open the later execution, keeping the earlier one as the comparison baseline.
+ * Missing, ineligible, mixed-monitor, and oversized selections do not open.
+ */
+export function historicalResultsTarget(
+  jobs: readonly HistoricalResultsJob[],
+  selection: readonly string[],
+): string | null {
+  if (selection.length < 1 || selection.length > 2) return null;
+  const selected = selection.map((id) => jobs.find((job) => job.id === id) ?? null);
+  if (selected.some((job) => job == null)) return null;
+  const eligible = selected.filter(
+    (job): job is HistoricalResultsJob =>
+      job != null && executionEligibleForComparison({ status: job.status, familiesAnalyzed: job.familiesAnalyzed }),
+  );
+  if (eligible.length !== selection.length) return null;
+  if (new Set(eligible.map((job) => job.monitorId)).size !== 1) return null;
+  const ordered = [...eligible].sort(
+    (left, right) => Date.parse(left.createdAt) - Date.parse(right.createdAt) || left.id.localeCompare(right.id),
+  );
+  return ordered[ordered.length - 1]?.id ?? null;
+}
+
 /**
  * View intelligence dismisses only that terminal task, and only after navigation starts.
  * A different execution is left untouched.

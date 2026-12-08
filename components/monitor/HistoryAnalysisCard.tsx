@@ -4,7 +4,7 @@ import { formatOpportunityCount } from "@/lib/monitor/intelligenceResult";
 import { retailerChecklist, type RetailerChecklistState } from "@/lib/monitor/monitorNavigation";
 import type { MonitorProgressView } from "@/lib/monitor/monitorWorkspaceModel";
 import type { TenantMessages } from "@/lib/tenantI18n/types";
-import { monitorNavActiveClass, monitorSecondaryClass as secondaryClass } from "@/components/monitor/monitorInteraction";
+import { monitorFocus, monitorMotion, monitorTertiaryClass } from "@/components/monitor/monitorInteraction";
 
 export type HistoryAnalysisJob = {
   id: string;
@@ -95,7 +95,12 @@ export function HistoryAnalysisCard({
               : copy.states.notCompleteCatalog
           : null;
   return (
-    <li data-history-card={job.id} data-history-kind={latest ? "latest" : "historical"} className="rounded-[24px] border border-white/10 p-5">
+    <li
+      data-history-card={job.id}
+      data-history-kind={latest ? "latest" : "historical"}
+      data-history-selected={selected ? "true" : "false"}
+      className={`rounded-[24px] border p-5 ${selected ? "border-[#ff6600] bg-[#ff6600]/10" : "border-white/10"}`}
+    >
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0 flex-1">
           <p className="text-sm text-[#ff6600]">{latest ? copy.intelligence.resultsView.scopeLatest : copy.intelligence.resultsView.scopeHistorical}</p>
@@ -153,20 +158,37 @@ export function HistoryAnalysisCard({
       ) : null}
       {designation ? <p className="mt-3 text-sm text-white/80" data-history-designation>{designation}</p> : null}
       {failure ? <p className="mt-3 text-sm text-amber-100">{failure}</p> : null}
-      <div className="mt-4 flex flex-wrap gap-2">
-        <button type="button" className={secondaryClass} onClick={onOpen}>
-          {copy.actions.openHistory}
-        </button>
-        <button
-          type="button"
-          className={selected ? monitorNavActiveClass : secondaryClass}
-          aria-pressed={selected}
-          disabled={!comparable}
-          data-comparison-eligible={comparable ? "true" : "false"}
-          onClick={onSelect}
-        >
-          {selected ? copy.history.selectedComparison : copy.history.selectComparison}
-        </button>
+      <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
+        {comparable ? (
+          <label
+            data-comparison-control
+            data-comparison-eligible="true"
+            data-comparison-selected={selected ? "true" : "false"}
+            className={
+              selected
+                ? `inline-flex min-h-11 cursor-pointer items-center gap-3 rounded-full border border-[#ff6600] bg-[#ff6600]/20 px-4 text-sm font-semibold text-white shadow-[0_8px_20px_-12px_#ff6600] ${monitorMotion} ${monitorFocus}`
+                : `inline-flex min-h-11 cursor-pointer items-center gap-3 rounded-full border border-white/55 bg-white/[0.08] px-4 text-sm font-semibold text-white hover:border-[#ff6600] hover:bg-[#ff6600]/10 ${monitorMotion} ${monitorFocus}`
+            }
+          >
+            <input
+              type="checkbox"
+              className={`h-5 w-5 shrink-0 accent-[#ff6600] ${monitorFocus}`}
+              checked={selected}
+              data-comparison-checkbox
+              onChange={onSelect}
+            />
+            <span>{selected ? copy.history.selectedComparison : copy.history.selectComparison}</span>
+          </label>
+        ) : (
+          <>
+            <p data-comparison-control data-comparison-eligible="false" className="text-sm text-white/45">
+              {copy.history.comparisonIneligible}
+            </p>
+            <button type="button" className={monitorTertiaryClass} data-history-view-execution onClick={onOpen}>
+              {copy.history.viewExecutionDetails}
+            </button>
+          </>
+        )}
       </div>
     </li>
   );

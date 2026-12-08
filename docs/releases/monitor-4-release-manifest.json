@@ -1,6 +1,9 @@
 {
   "release": "monitor-4",
-  "freezeTimestampUtc": "2026-12-08T19:26:26Z",
+  "cumulativeGate": "M4.7A.2",
+  "freezeTimestampUtc": "2026-12-08T20:08:15Z",
+  "initialFreezeTimestampUtc": "2026-12-08T19:26:26Z",
+  "initialFrozenReleaseSha": "7f50c89746820bca3312f110be968ef608331905",
   "sessionBranch": "session/20261208-monitor-4",
   "sessionWorktree": "/Users/laurentcohen/Athena/athena-v3-monitor-4",
   "releaseParentSha": "1d0ea67a726336a49ee5ac06923f779d9c76a893",
@@ -9,10 +12,12 @@
   "productionChanged": false,
   "databaseChanged": false,
   "ctoLocalQa": "ACCEPTED",
+  "development": "CLOSED",
   "deploymentAuthorization": "GRANTED_FOR_FREEZE_ONLY",
+  "deploymentReady": true,
   "scopeReconciliation": {
     "baseline": "Accepted Monitor-3 production baseline 1d0ea67a726336a49ee5ac06923f779d9c76a893",
-    "method": "Git delta of the session worktree against that parent, reconciled with accepted Monitor-4 gate reports through the final asynchronous UX polish.",
+    "method": "Git delta of the session worktree against the Monitor-3 parent, reconciled with accepted Monitor-4 gate reports through the initial frozen release, plus the accepted UX-21 and UX-22 supplementary delta on that frozen commit.",
     "included": [
       "UX-01 through UX-17 cumulative Monitor experience corrections present in the session worktree",
       "UX-18 starting analysis, UX-19 cancellation pending, and UX-20 intelligence loading",
@@ -28,7 +33,11 @@
       "Explicit reconnection and quarantine recovery",
       "Legacy protocol compatibility protections",
       "Six-language Monitor copy in lib/tenantI18n/monitorCopy.ts for en, fr, es, it, de, and pt",
-      "Associated Monitor regression tests"
+      "Associated Monitor regression tests",
+      "UX-21 prominent historical comparison selection, orange selected-card treatment, and no disabled comparison controls on ineligible executions",
+      "UX-22 persistent contextual selection bar: one selection views historical intelligence, two selections compare analyses, and zero selections show no action bar",
+      "Main-content alignment and floating-task collision prevention for the historical selection bar",
+      "Existing historical navigation and the existing comparison engine preserved"
     ],
     "languageCatalogNote": "messages/en.ts, fr.ts, es.ts, it.ts, de.ts, and pt.ts already compose monitorCopy and did not themselves change.",
     "excluded": [
@@ -44,8 +53,10 @@
       "app/api/monitor/companion/binding/route.ts",
       "app/api/monitor/companion/connection/release/route.ts",
       "components/monitor/BrowserAssistant.tsx",
+      "components/monitor/HistorySelectionBar.tsx",
       "components/monitor/MonitorPendingNotice.tsx",
       "components/monitor/useBrowserAssistant.ts",
+      "docs/releases/monitor-4-release-manifest.json",
       "lib/monitor/browserAssistant.ts",
       "lib/monitor/browserAssistantDistribution.ts",
       "lib/monitor/browserAssistantPresence.ts",
@@ -74,8 +85,8 @@
       "tests/monitor/gateM465ChromeStability.test.ts",
       "tests/monitor/gateM467ConnectionRecovery.test.ts",
       "tests/monitor/gateM468Corrections.test.ts",
-      "tests/monitor/monitorPendingUx.test.ts",
-      "docs/releases/monitor-4-release-manifest.json"
+      "tests/monitor/gateM47a1HistoricalUx.test.ts",
+      "tests/monitor/monitorPendingUx.test.ts"
     ],
     "modified": [
       "components/auth/LogoutCta.tsx",
@@ -122,8 +133,8 @@
       "tests/monitor/sequentialCompanion.test.ts"
     ],
     "deleted": [],
-    "productFileCount": 76,
-    "releaseFileCountIncludingManifest": 77,
+    "productFileCount": 78,
+    "releaseFileCountIncludingManifest": 79,
     "inventory": [
       {
         "path": "app/api/monitor/companion/binding/route.ts",
@@ -164,8 +175,15 @@
         "path": "components/monitor/HistoryAnalysisCard.tsx",
         "status": "modified",
         "classification": "web",
-        "bytes": 7351,
-        "sha256": "283f91a27573afada700eb9e4619fb1eb8ca37a2cf828aea807c6c435d0f975f"
+        "bytes": 8494,
+        "sha256": "8cb5f4017de834789d1042e18e6be2e15a3c9ffebebaaf53dfd91acae3d4654a"
+      },
+      {
+        "path": "components/monitor/HistorySelectionBar.tsx",
+        "status": "added",
+        "classification": "web",
+        "bytes": 4312,
+        "sha256": "9dbe1dec4a303aa1e092cbabcbb1e4164c416ae1fdfafdb35163172c9a81d210"
       },
       {
         "path": "components/monitor/IntelligenceResults.tsx",
@@ -206,8 +224,8 @@
         "path": "components/monitor/MonitorWorkspace.tsx",
         "status": "modified",
         "classification": "web",
-        "bytes": 90928,
-        "sha256": "24b9bf54c5b09a376a019f935cd89fb7ee73f15d8710c352b20d6a94e35f9294"
+        "bytes": 91837,
+        "sha256": "25caf06d497b0682b70ef1837e0ed8e7264e0e376ca2d8daafcede7cd3d04e90"
       },
       {
         "path": "components/monitor/useBrowserAssistant.ts",
@@ -290,8 +308,8 @@
         "path": "lib/monitor/monitorNavigation.ts",
         "status": "modified",
         "classification": "web",
-        "bytes": 25739,
-        "sha256": "3dd44887fc15c2394021a850575b068c44ec99f43f92b8bfe24095eafd7c5a01"
+        "bytes": 27021,
+        "sha256": "185a66f945bfd88018af9bae1af5692a7b3ff109778a1aa37079e303d4a82bac"
       },
       {
         "path": "lib/monitor/monitorPendingUx.ts",
@@ -311,8 +329,8 @@
         "path": "lib/tenantI18n/monitorCopy.ts",
         "status": "modified",
         "classification": "web",
-        "bytes": 228925,
-        "sha256": "f77d770bf73aec268576518d769cbe7b0cc4296451dd92f13178d9b7bb6e078c"
+        "bytes": 232714,
+        "sha256": "cd4ca564ffaea057f6bd2b3d140727cb44374b790ac6017d93e5a1c6be4dfe24"
       },
       {
         "path": "prototype/monitor/chrome-companion/background.js",
@@ -616,6 +634,13 @@
         "sha256": "ad7c2a0b19bc29bea9b241caf9f8deb06421c3217cdc013fc4757e827fcf585b"
       },
       {
+        "path": "tests/monitor/gateM47a1HistoricalUx.test.ts",
+        "status": "added",
+        "classification": "tests",
+        "bytes": 22662,
+        "sha256": "2436658a7d32fae1cceb475c3d3387bb0d48e686ef6fdf04923c1494d99076d5"
+      },
+      {
         "path": "tests/monitor/guidedCreationUx.test.ts",
         "status": "modified",
         "classification": "tests",
@@ -670,6 +695,7 @@
         "components/monitor/BrowserAssistant.tsx",
         "components/monitor/FloatingIntelligenceTasks.tsx",
         "components/monitor/HistoryAnalysisCard.tsx",
+        "components/monitor/HistorySelectionBar.tsx",
         "components/monitor/IntelligenceResults.tsx",
         "components/monitor/MonitorContextHeader.tsx",
         "components/monitor/MonitorCreation.tsx",
@@ -703,13 +729,14 @@
         "components/auth/LogoutCta.tsx": "0c9839ae5f091737a7e19a78953cfaef333d95216cc71d662864b7077449fb81",
         "components/monitor/BrowserAssistant.tsx": "177421d95c41c4389595a7e56a5b448872abdaf43e8999810642493ebf3fd5a1",
         "components/monitor/FloatingIntelligenceTasks.tsx": "f1c14e0308365765ea4384f40c8acc5b344e7dd9c69a74fa29c8ee0defc46df1",
-        "components/monitor/HistoryAnalysisCard.tsx": "283f91a27573afada700eb9e4619fb1eb8ca37a2cf828aea807c6c435d0f975f",
+        "components/monitor/HistoryAnalysisCard.tsx": "8cb5f4017de834789d1042e18e6be2e15a3c9ffebebaaf53dfd91acae3d4654a",
+        "components/monitor/HistorySelectionBar.tsx": "9dbe1dec4a303aa1e092cbabcbb1e4164c416ae1fdfafdb35163172c9a81d210",
         "components/monitor/IntelligenceResults.tsx": "1f5510ece261844120b29f091aa8d4ebe8adc1714c213c44aa25d4d46c6e8f82",
         "components/monitor/MonitorContextHeader.tsx": "ab4f659e765eba652d3339adb43b9fecd1f8a8f59f9a009930e1d01e31884372",
         "components/monitor/MonitorCreation.tsx": "58c3dcf5416e6fb582675ab13a384eb3c5ba631b661d02e07833f8eeb668f24e",
         "components/monitor/MonitorDashboard.tsx": "eb61e28819bf1d82c87e1b2fae467cbc8cec77ceea61e72f59be779459af5cab",
         "components/monitor/MonitorPendingNotice.tsx": "dcd9bffcf8ebc49c8289a8c4837d11dc2bf762f269a7ff03182a09a3f53f2f18",
-        "components/monitor/MonitorWorkspace.tsx": "24b9bf54c5b09a376a019f935cd89fb7ee73f15d8710c352b20d6a94e35f9294",
+        "components/monitor/MonitorWorkspace.tsx": "25caf06d497b0682b70ef1837e0ed8e7264e0e376ca2d8daafcede7cd3d04e90",
         "components/monitor/useBrowserAssistant.ts": "2a217f133873ba9d959da21aaec4476ad1bd897153e1a017af7db8ded63452e6",
         "lib/monitor/browserAssistant.ts": "9b78b0d04924e5edeea92664a01a31c109544678a2a47377b1e170ffe7af8b7e",
         "lib/monitor/browserAssistantDistribution.ts": "55d9926e83cc65e76a4a572134ce5e9ae19dc01d57ad34ef9bf8d8646c55481a",
@@ -721,10 +748,10 @@
         "lib/monitor/companionLogout.ts": "e5ff3666a2cc903ec0a6fde7af0a84368dcab5f49660f6132a2113f6860cf8b0",
         "lib/monitor/monitorDashboard.ts": "4f3e15446a31951ce788091eb93d9393ccc093e6bbaefd89adcda1f6496e4b7b",
         "lib/monitor/monitorInventory.ts": "71ef8c7ed0986ed1609684ea988a98cb9b2860bdb327d90c776256f56fd9139e",
-        "lib/monitor/monitorNavigation.ts": "3dd44887fc15c2394021a850575b068c44ec99f43f92b8bfe24095eafd7c5a01",
+        "lib/monitor/monitorNavigation.ts": "185a66f945bfd88018af9bae1af5692a7b3ff109778a1aa37079e303d4a82bac",
         "lib/monitor/monitorPendingUx.ts": "4cc98b58cb03cb490193d9db003278afe140222ccef8b37afcfaafb010ef2b8a",
         "lib/monitor/monitorWorkspaceModel.ts": "50c484160d3ad8c7929d3a9e5e6dc5e955d7a0e70c4499d1694c326657c33564",
-        "lib/tenantI18n/monitorCopy.ts": "f77d770bf73aec268576518d769cbe7b0cc4296451dd92f13178d9b7bb6e078c",
+        "lib/tenantI18n/monitorCopy.ts": "cd4ca564ffaea057f6bd2b3d140727cb44374b790ac6017d93e5a1c6be4dfe24",
         "services/monitor/monitorAuthorization.ts": "3f4ab63f6d649fb6bd4d81b5d72453b7260ec5188cd11c6253a402f24cb01dcf",
         "services/monitor/monitorCompanionAuth.ts": "c9d30673817f3234769f3eee0c78b35f5abcb94e55252d1e1490b58386247bd8",
         "services/monitor/monitorCompanionIngest.ts": "c0741a6f9351f18f427f11f5d05efe2a898bab847584bb177e234a5f97f016eb",
@@ -744,7 +771,8 @@
         "services/monitor/monitorCompanionIngest.ts",
         "services/monitor/monitorService.ts"
       ],
-      "determination": "workers/athenaMonitorWorker.ts dynamically loads createMonitorService and defaultResolveMonitorPlan. The worker invokes claimNextMonitorJob, heartbeatMonitorJob, prepareMonitorExtractionBatch, yieldMonitorJob, persistMonitorObservations, finalizeMonitorJob, listDiscoveredCategories, recordSharedCategoryDiscovery, recordSharedDiscoveryCoverage, and reuseSharedObservations. Those function bodies are unchanged. The Monitor-4 edits add browser-assistant binding, release, and category-label behavior on other methods of the same modules. Those methods are executed by the Next.js web process. The running monitor worker does not need a new bundle or a restart."
+      "determination": "workers/athenaMonitorWorker.ts dynamically loads createMonitorService and defaultResolveMonitorPlan. The worker invokes claimNextMonitorJob, heartbeatMonitorJob, prepareMonitorExtractionBatch, yieldMonitorJob, persistMonitorObservations, finalizeMonitorJob, listDiscoveredCategories, recordSharedCategoryDiscovery, recordSharedDiscoveryCoverage, and reuseSharedObservations. Those function bodies are unchanged. The Monitor-4 edits add browser-assistant binding, release, and category-label behavior on other methods of the same modules. Those methods are executed by the Next.js web process. The running monitor worker does not need a new bundle or a restart.",
+      "supplementaryDelta": "Unchanged since the initial frozen release 7f50c89746820bca3312f110be968ef608331905. The UX-21 and UX-22 delta does not modify worker entrypoints or the previously classified execution paths."
     },
     "intelligenceWorkerRuntime": {
       "affected": false,
@@ -754,7 +782,8 @@
       "graphReachableChangedFiles": [
         "lib/tenantI18n/monitorCopy.ts"
       ],
-      "determination": "workers/athenaWorker.ts reaches monitorCopy.ts only because getTenantMessages loads the six language catalogs, and those catalogs attach monitorCopy. The intelligence worker does not read messages.monitor. SEO and other job readers use their own catalog keys. Monitor copy is served by the web application. The intelligence worker does not need a new bundle or a restart."
+      "determination": "workers/athenaWorker.ts reaches monitorCopy.ts only because getTenantMessages loads the six language catalogs, and those catalogs attach monitorCopy. The intelligence worker does not read messages.monitor. SEO and other job readers use their own catalog keys. Monitor copy is served by the web application. The intelligence worker does not need a new bundle or a restart.",
+      "supplementaryDelta": "Unchanged since the initial frozen release 7f50c89746820bca3312f110be968ef608331905. The UX-21 and UX-22 delta does not modify worker entrypoints or the previously classified execution paths."
     },
     "browserAssistantDistribution": {
       "affected": true,
@@ -849,16 +878,20 @@
         "prototype/monitor/chrome-companion/src/popup.ts",
         "prototype/monitor/chrome-companion/src/presence.ts",
         "prototype/monitor/chrome-companion/src/supervision.ts"
-      ]
+      ],
+      "changedSinceInitialFreeze": false,
+      "supplementaryDelta": "No companion source or loadable bundle differs from the initial frozen release. Version remains 0.4.0."
     },
     "databaseMigrations": {
       "required": false,
       "newMigrations": [],
       "pendingMigrations": [],
       "sqlExecuted": false,
-      "note": "No migration file differs from the Monitor-3 parent. Existing baseline migrations, including supabase/migrations/20261207033000_preserve_companion_retailer_coverage.sql from commit 3f5d087, are outside this release delta."
+      "note": "No migration file differs from the Monitor-3 parent. Existing baseline migrations, including supabase/migrations/20261207033000_preserve_companion_retailer_coverage.sql from commit 3f5d087, are outside this release delta.",
+      "supplementaryDelta": "No migration file was added or modified after the initial frozen release."
     },
     "testsAndDocumentationOnly": [
+      "docs/releases/monitor-4-release-manifest.json",
       "tests/monitor/acquisitionReliability.test.ts",
       "tests/monitor/browserAssistantGate.test.ts",
       "tests/monitor/chromeCompanionOrigin.test.ts",
@@ -874,21 +907,21 @@
       "tests/monitor/gateM465ChromeStability.test.ts",
       "tests/monitor/gateM467ConnectionRecovery.test.ts",
       "tests/monitor/gateM468Corrections.test.ts",
+      "tests/monitor/gateM47a1HistoricalUx.test.ts",
       "tests/monitor/guidedCreationUx.test.ts",
       "tests/monitor/marketIntelligenceExperience.test.ts",
       "tests/monitor/monitorNavigation.test.ts",
       "tests/monitor/monitorPendingUx.test.ts",
       "tests/monitor/monitorRuntimeDictionary.test.ts",
-      "tests/monitor/sequentialCompanion.test.ts",
-      "docs/releases/monitor-4-release-manifest.json"
+      "tests/monitor/sequentialCompanion.test.ts"
     ]
   },
   "validation": {
-    "reused": true,
-    "reason": "Application and companion source last changed at 2026-12-08T18:41:22Z, before the final UX polish validation completed at 2026-12-08T18:46:00Z. The freeze removes one extra end-of-file blank line from lib/monitor/companionBridgeClient.ts so git diff --check passes. That whitespace has no runtime effect. The release manifest is the only other addition.",
-    "evidence": "Monitor-4 final asynchronous UX polish",
-    "monitorTests": 460,
-    "testSuites": 116,
+    "reused": false,
+    "priorFrozenEvidence": "Initial M4.7A freeze at 2026-12-08T19:26:26Z recorded 460 tests, 116 suites, and 0 failures. That classification of worker, database, and companion impact is reused because the supplementary delta does not change those surfaces.",
+    "evidence": "Monitor-4 gate M4.7A.2 cumulative freeze",
+    "monitorTests": 466,
+    "testSuites": 117,
     "testFailures": 0,
     "typecheck": "PASS",
     "typecheckProjects": [
@@ -896,9 +929,12 @@
       "tsconfig.monitor.json"
     ],
     "nextBuild": "PASS",
+    "buildId": "rwmk3nkeuzWXyEu09Nr9k",
     "sixLanguageValidation": "PASS",
+    "sixLanguageValidationMethod": "Runtime monitor catalogs for en, fr, es, it, de, and pt have the same key shape and placeholders across 652 string nodes. The new history-selection strings are present and translated. The Monitor regression suite also passed its six-language cases.",
     "gitDiffCheck": "PASS",
-    "companionBundleChecksumValidation": "PASS"
+    "companionBundleChecksumValidation": "PASS",
+    "companionBundleChecksumValidationMethod": "Reused from the initial M4.7A freeze. The supplementary delta does not change prototype/monitor/chrome-companion."
   },
   "knownNonBlockingLimitations": [
     "A denial page that copies a normal storefront shell and is missed by the existing access-block evidence can still be classified as an empty catalog. A zero category count is not itself treated as denial.",
@@ -906,8 +942,8 @@
     "Partial analyses remain comparable, including a partial whose stored progress counter is still zero after products were saved. Overlap limits stay inside the comparison."
   ],
   "productionDeploymentPrerequisites": [
-    "Gate M4.7A must be accepted by the orchestrator before any production transfer or activation.",
-    "Transfer only the web runtime files listed in productionImpact.webApplicationRuntime.runtimeTransferFiles to /home/master/applications/esusfxktea/public_html. Do not transfer .next, tests, the companion directory, worker bundles, or environment files.",
+    "The cumulative M4.7A.2 freeze is the deployment source. The initial frozen release remains 7f50c89746820bca3312f110be968ef608331905, and the production baseline remains 1d0ea67a726336a49ee5ac06923f779d9c76a893. Do not transfer or activate production from this freeze operation itself.",
+    "Transfer only the 33 web runtime files listed in productionImpact.webApplicationRuntime.runtimeTransferFiles to /home/master/applications/esusfxktea/public_html. Do not transfer .next, tests, the companion directory, worker bundles, or environment files.",
     "Run a production Next.js build for that web application and restart only the web process. The local production build for this source already passed.",
     "Install or reload unpacked Browser Assistant 0.4.0 from prototype/monitor/chrome-companion in Chrome. This is separate from the Cloudways deployment. The previous accepted companion version on the parent is 0.3.5.",
     "Do not execute SQL. This release has no new or pending migration.",
@@ -919,5 +955,24 @@
     "browserAssistant": "If Browser Assistant 0.4.0 was loaded, replace it with the 0.3.5 unpacked companion from that parent and reload the extension in Chrome.",
     "database": "No down migration. This release adds no SQL.",
     "workers": "Leave both worker bundles and processes on the Monitor-3 artifacts. Do not restart them for this rollback."
+  },
+  "supplementaryUx": {
+    "gate": "M4.7A.2",
+    "acceptedBy": "CTO local QA",
+    "ux21": "Prominent historical comparison selection. Eligible cards use a visible checkbox and an orange selected-card treatment. Ineligible executions have no disabled comparison control; they keep an explanation and View execution details. Eligible cards do not repeat a per-card results action.",
+    "ux22": "Persistent contextual selection bar, aligned to the main content and kept clear of floating tasks. One selection offers View historical intelligence for that execution. Two selections offer Compare analyses. Zero selections show no action bar.",
+    "preserved": [
+      "Existing historical navigation",
+      "Existing comparison engine",
+      "Six-language support for en, fr, es, it, de, and pt"
+    ],
+    "files": [
+      "components/monitor/HistoryAnalysisCard.tsx",
+      "components/monitor/HistorySelectionBar.tsx",
+      "components/monitor/MonitorWorkspace.tsx",
+      "lib/monitor/monitorNavigation.ts",
+      "lib/tenantI18n/monitorCopy.ts",
+      "tests/monitor/gateM47a1HistoricalUx.test.ts"
+    ]
   }
 }
