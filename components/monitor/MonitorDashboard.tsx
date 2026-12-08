@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Layers, Network, Radar, Sparkles, type LucideIcon } from "lucide-react";
 
+import { AnalysisStartingNotice } from "@/components/monitor/MonitorPendingNotice";
 import { MonitorCollectionToolbar } from "@/components/monitor/MonitorCollectionToolbar";
 import { ScoreIndicator } from "@/components/monitor/IntelligenceProductCard";
 import { monitorPrimaryClass as primaryClass, monitorSecondaryClass as secondaryClass } from "@/components/monitor/monitorInteraction";
@@ -140,9 +141,12 @@ export function MonitorDashboard({
   onRun,
   onEdit,
   launchingMonitorId = null,
+  startingMonitorId = null,
   locale = "en",
   collection,
   onCollectionChange,
+  modelsReady = true,
+  retrievalFailed = false,
 }: {
   copy: TenantMessages["monitor"];
   loaded: boolean;
@@ -158,9 +162,15 @@ export function MonitorDashboard({
   onRun: (monitorId: string) => void;
   onEdit: (monitorId: string) => void;
   launchingMonitorId?: string | null;
+  /** Prominent starting notice. Omitted once the live task window is visible. */
+  startingMonitorId?: string | null;
   locale?: string;
   collection?: MonitorCollectionControls;
   onCollectionChange?: (next: MonitorCollectionControls) => void;
+  /** False while job totals are still loading. An empty job list is not a resolved zero. */
+  modelsReady?: boolean;
+  /** The inventory request failed before any monitors were available. */
+  retrievalFailed?: boolean;
 }) {
   const [storedCollection, setStoredCollection] = useState(DEFAULT_MONITOR_COLLECTION);
   const controls = collection ?? storedCollection;
@@ -178,11 +188,45 @@ export function MonitorDashboard({
     <div data-monitor-dashboard className="space-y-6">
       <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4" data-executive-kpis>
         <MetricCard metric="monitors" label={intelligence.metrics.monitors} value={metricValue(loaded ? metrics?.configuredMonitors ?? null : null)} icon={Radar} />
-        <MetricCard metric="models" label={intelligence.metrics.models} value={metricValue(loaded ? metrics?.modelsAnalyzed ?? null : null)} icon={Layers} />
+        <MetricCard metric="models" label={intelligence.metrics.models} value={metricValue(loaded && modelsReady ? metrics?.modelsAnalyzed ?? null : null)} icon={Layers} />
         <MetricCard metric="opportunities" label={intelligence.detectedOpportunities} value={metricValue(loaded ? detectedOpportunities : null)} icon={Sparkles} />
         <MetricCard metric="sources" label={intelligence.metrics.sources} value={metricValue(loaded ? metrics?.distinctSources ?? null : null)} icon={Network} />
       </section>
-      {!loaded ? <p className="text-sm text-white/55">{intelligence.loading}</p> : null}
+      {!loaded && retrievalFailed ? (
+        <section
+          data-monitor-retrieval-failed
+          className="rounded-[28px] border border-white/10 bg-[var(--athena-card)] px-6 py-10"
+          role="alert"
+        >
+          <h2 className="text-xl font-semibold text-white">{copy.errors.generic}</h2>
+        </section>
+      ) : null}
+      {!loaded && !retrievalFailed ? (
+        <section
+          data-monitor-loading
+          className="rounded-[28px] border border-white/10 bg-[var(--athena-card)] p-5 sm:p-6"
+          aria-busy="true"
+        >
+          <div className="flex items-center gap-3">
+            <span
+              className="inline-block h-5 w-5 shrink-0 animate-spin rounded-full border-2 border-[#ff6600]/30 border-t-[#ff6600] motion-reduce:animate-none"
+              data-monitor-loading-indicator
+              aria-hidden="true"
+            />
+            <h2 className="text-xl font-semibold tracking-tight text-white">{intelligence.loadingHeading}</h2>
+          </div>
+          <p className="mt-2 text-sm leading-6 text-white/65">{intelligence.loadingSupport}</p>
+          <ul className="mt-6 grid grid-cols-1 gap-4 min-[1100px]:grid-cols-2" aria-hidden="true">
+            {[0, 1].map((item) => (
+              <li
+                key={item}
+                data-monitor-skeleton
+                className="h-40 animate-pulse rounded-[28px] border border-white/10 bg-white/[0.04] motion-reduce:animate-none"
+              />
+            ))}
+          </ul>
+        </section>
+      ) : null}
       {loaded && cards.length > 0 ? (
         <section
           data-intelligence-overview
@@ -401,6 +445,7 @@ export function MonitorDashboard({
                       copy={copy}
                       card={card}
                       launching={launchingMonitorId === card.id}
+                      starting={startingMonitorId === card.id}
                       onView={() => onView(card.id)}
                       onRun={() => onRun(card.id)}
                       onEdit={() => onEdit(card.id)}
@@ -441,6 +486,7 @@ function MonitorCardActions({
   copy,
   card,
   launching,
+  starting,
   onView,
   onRun,
   onEdit,
@@ -448,6 +494,7 @@ function MonitorCardActions({
   copy: TenantMessages["monitor"];
   card: MonitorCardView;
   launching: boolean;
+  starting: boolean;
   onView: () => void;
   onRun: () => void;
   onEdit: () => void;
@@ -457,17 +504,19 @@ function MonitorCardActions({
   const hasIntelligence =
     card.modelsAnalyzed != null || card.detectedOpportunities != null || card.statusCode === "completed" || card.statusCode === "partial";
   const runIsPrimary = !hasIntelligence && !running;
-  const runLabel = launching ? copy.tasks.startingAnalysis : running ? copy.tasks.alreadyRunning : intelligence.run;
+  const runLabel = starting ? copy.tasks.startingAnalysis : running ? copy.tasks.alreadyRunning : intelligence.run;
+  const runState = starting ? "starting" : running ? "active" : "ready";
   return (
     <>
+      {starting ? <AnalysisStartingNotice copy={copy} /> : null}
       {runIsPrimary ? (
         <button
           type="button"
           className={`${primaryClass} w-full`}
           data-primary-action="run"
-          data-run-state="ready"
-          disabled={launching}
-          aria-busy={launching}
+          data-run-state={runState}
+          disabled={launching || starting}
+          aria-busy={launching || starting}
           onClick={onRun}
         >
           {runLabel}
@@ -486,9 +535,9 @@ function MonitorCardActions({
           <button
             type="button"
             className={secondaryClass}
-            data-run-state={running ? "active" : "ready"}
-            disabled={launching || card.statusCode === "queued" || card.statusCode === "processing"}
-            aria-busy={launching}
+            data-run-state={runState}
+            disabled={launching || starting || card.statusCode === "queued" || card.statusCode === "processing"}
+            aria-busy={launching || starting}
             onClick={onRun}
           >
             {runLabel}

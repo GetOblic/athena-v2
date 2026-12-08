@@ -1,15 +1,18 @@
 /**
  * Monitor application service.
- * Every user-facing read and write checks Full Athena before touching stored rows.
+ * User-facing reads and writes check Full Athena before touching stored rows.
+ * Revoking an owned browser credential does not require the current plan.
  * The worker rechecks the same plan at claim and before each extraction batch.
  * A denied plan does not delete saved monitors, jobs, or observations.
  */
 
 import { randomUUID } from "node:crypto";
 
+import { selectableCategoryName } from "@/lib/monitor/categoryLabel";
 import type { AthenaPlan } from "@/services/athenaPlan";
 import {
   assertFullAthenaMonitorAccess,
+  requireAuthenticatedOrganizationContext,
   requireMonitorOperatorContext,
   type MonitorOrganizationContextResolver,
   type MonitorPlanResolver,
@@ -23,7 +26,11 @@ import {
   configurationAcquisitionMode,
   isBrowserCompanionJob,
 } from "@/services/monitor/monitorAcquisition";
-import { issueCompanionCredential } from "@/services/monitor/monitorCompanionAuth";
+import {
+  authorizeCompanionCredentialRelease,
+  issueCompanionCredential,
+  verifyCompanionWorkspaceBinding,
+} from "@/services/monitor/monitorCompanionAuth";
 import {
   finishCompanionCollection,
   ingestCompanionBatch,
@@ -235,11 +242,37 @@ export function createMonitorService(deps: {
     await assertFullAthenaMonitorAccess(organizationId, resolvePlan);
   }
 
+  async function cancelOpenBrowserCompanionJob(
+    organizationId: string,
+  ): Promise<"none" | "requested" | "terminal" | "unconfirmed"> {
+    try {
+      const jobs = await store.listJobs({ organizationId, monitorId: null, limit: 20 });
+      const job = jobs.find(
+        (item) => isBrowserCompanionJob(item) && (item.status === "processing" || item.status === "queued"),
+      );
+      if (!job) return "none";
+      try {
+        const cancelled = await store.requestCancellation({ organizationId, jobId: job.id });
+        return cancelled ? "requested" : "unconfirmed";
+      } catch (error) {
+        return error instanceof MonitorOperationError && error.code === "NOT_CANCELLABLE" ? "terminal" : "unconfirmed";
+      }
+    } catch {
+      return "unconfirmed";
+    }
+  }
+
   return {
     async authorizeOperator() {
       return requireMonitorOperatorContext({
         requireOrganizationContext: deps.requireOrganizationContext,
         resolvePlan,
+      });
+    },
+
+    async authenticateOwner() {
+      return requireAuthenticatedOrganizationContext({
+        requireOrganizationContext: deps.requireOrganizationContext,
       });
     },
 
@@ -537,15 +570,79 @@ export function createMonitorService(deps: {
       userId: string;
       credentialId: string;
     }) {
-      await requireFull(assertUuid(input.organizationId));
       const revoked = await store.revokeCompanionCredential({
-        organizationId: input.organizationId,
+        organizationId: assertUuid(input.organizationId),
         userId: input.userId,
         credentialId: assertUuid(input.credentialId),
         revokedAt: now().toISOString(),
       });
       if (!revoked) throw new MonitorOperationError("NOT_FOUND");
       return { revoked: true };
+    },
+
+    /**
+     * Revoke the credential identified by the bearer, after the session user is confirmed as its owner.
+     * An active companion job is cancelled through the existing cancellation record.
+     * Accepted observations stay. A terminal job is not rewritten as a successful analysis.
+     */
+    async releaseCurrentCompanionConnection(input: { token: string; organizationId: string; userId: string }) {
+      const organizationId = assertUuid(input.organizationId);
+      const userId = input.userId;
+      let binding: { credentialId: string };
+      try {
+        binding = await authorizeCompanionCredentialRelease({
+          store,
+          token: input.token,
+          organizationId,
+          userId,
+          now: now(),
+        });
+      } catch (error) {
+        if (error instanceof MonitorOperationError && error.code === "CREDENTIAL_REVOKED") {
+          return { revoked: true, alreadyRevoked: true, cancellation: "none" as const };
+        }
+        throw error;
+      }
+      let cancellation: "none" | "requested" | "terminal" | "unconfirmed" = "none";
+      try {
+        const assignment = await readCompanionAssignment({
+          store,
+          resolvePlan,
+          token: input.token,
+          now: now(),
+        });
+        try {
+          const job = await store.requestCancellation({ organizationId, jobId: assignment.jobId });
+          cancellation = job ? "requested" : "unconfirmed";
+        } catch (error) {
+          cancellation = error instanceof MonitorOperationError && error.code === "NOT_CANCELLABLE" ? "terminal" : "unconfirmed";
+        }
+      } catch (error) {
+        if (error instanceof MonitorOperationError && error.code === "ENTITLEMENT_REQUIRED") {
+          cancellation = await cancelOpenBrowserCompanionJob(organizationId);
+        } else if (!(error instanceof MonitorOperationError) || error.code !== "NOT_FOUND") {
+          cancellation = "unconfirmed";
+        }
+      }
+      const revoked = await store.revokeCompanionCredential({
+        organizationId,
+        userId,
+        credentialId: binding.credentialId,
+        revokedAt: now().toISOString(),
+      });
+      if (!revoked) throw new MonitorOperationError("NOT_FOUND");
+      return { revoked: true, alreadyRevoked: false, cancellation };
+    },
+
+    async verifyMonitorCompanionBinding(input: { token: string; organizationId: string; userId: string }) {
+      return verifyCompanionWorkspaceBinding({
+        store,
+        resolvePlan,
+        token: input.token,
+        organizationId: input.organizationId,
+        userId: input.userId,
+        now: now(),
+      });
     },
 
     async listMonitorCompanionCredentials(organizationId: string, userId: string) {
@@ -635,7 +732,7 @@ export function createMonitorService(deps: {
       for (const sourceId of [...new Set(sourceIds)]) {
         const suggestions = await store.listCompanionSuggestions(organizationId, sourceId);
         for (const suggestion of suggestions) {
-          const label = suggestion.displayName.trim();
+          const label = selectableCategoryName(suggestion.displayName, suggestion.canonicalUrl);
           if (!label) continue;
           names.set(suggestion.categoryKey, label);
           names.set(suggestion.canonicalUrl, label);
@@ -645,7 +742,7 @@ export function createMonitorService(deps: {
         const categories = await store.listSharedCategories(shared.id);
         for (const category of categories) {
           if (category.discoveryStatus === "removed") continue;
-          const label = category.displayName.trim();
+          const label = selectableCategoryName(category.displayName, category.canonicalUrl);
           if (!label) continue;
           if (!names.has(category.categoryKey)) names.set(category.categoryKey, label);
           if (!names.has(category.canonicalUrl)) names.set(category.canonicalUrl, label);

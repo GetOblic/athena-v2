@@ -13,6 +13,14 @@ import type { MonitorStore } from "@/services/monitor/monitorStore";
 export const COMPANION_CREDENTIAL_SCOPE = "monitor:collect";
 export const COMPANION_CREDENTIAL_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const TOKEN_PREFIX = "amc_";
+const UNTRUSTED_BINDING_FIELDS = ["organizationId", "organization_id", "userId", "user_id", "orgId", "token", "authorization"];
+
+/** Page-supplied identity is rejected. It is never used as the workspace. */
+export function rejectUntrustedBindingRequest(url: URL): void {
+  if ([...url.searchParams.keys()].some((key) => UNTRUSTED_BINDING_FIELDS.includes(key))) {
+    throw new MonitorOperationError("INVALID_REQUEST");
+  }
+}
 
 export type CompanionCredentialRecord = {
   id: string;
@@ -66,6 +74,14 @@ export function rejectUntrustedTenantFields(body: Record<string, unknown>): void
   }
 }
 
+/** Logout identifies the credential from the bearer. A body id is not authority. */
+export function rejectUntrustedReleaseBody(body: Record<string, unknown>): void {
+  if (["credentialId", "token", "authorization", "bearer"].some((key) => key in body)) {
+    throw new MonitorOperationError("INVALID_REQUEST");
+  }
+  rejectUntrustedTenantFields(body);
+}
+
 export async function issueCompanionCredential(input: {
   store: MonitorStore;
   resolvePlan: MonitorPlanResolver;
@@ -94,11 +110,34 @@ export async function issueCompanionCredential(input: {
   return { credential: record, token };
 }
 
-export async function resolveCompanionCredential(input: {
+/**
+ * The session organization and user are supplied by the authenticated Athena session.
+ * The bearer identifies the companion credential. Neither side may be taken from the page body.
+ * The plaintext token is never returned.
+ */
+export async function verifyCompanionWorkspaceBinding(input: {
   store: MonitorStore;
   resolvePlan: MonitorPlanResolver;
   token: string;
+  organizationId: string;
+  userId: string;
   now: Date;
+}): Promise<{ bound: true; credentialId: string; expiresAt: string }> {
+  const record = await resolveCompanionCredential({
+    store: input.store,
+    resolvePlan: input.resolvePlan,
+    token: input.token,
+    now: input.now,
+  });
+  if (record.organizationId !== input.organizationId || record.userId !== input.userId) {
+    throw new MonitorOperationError("ACCOUNT_MISMATCH", "The request could not be accepted.");
+  }
+  return { bound: true, credentialId: record.id, expiresAt: record.expiresAt };
+}
+
+async function readScopedCompanionCredential(input: {
+  store: MonitorStore;
+  token: string;
 }): Promise<CompanionCredentialRecord> {
   const token = assertCompanionTokenShape(input.token);
   const record = await input.store.findCompanionCredentialByHash(companionTokenHash(token));
@@ -108,6 +147,40 @@ export async function resolveCompanionCredential(input: {
   if (!record.scopes.includes(COMPANION_CREDENTIAL_SCOPE)) {
     throw new MonitorOperationError("CREDENTIAL_REQUIRED", "Companion credential is required.");
   }
+  return record;
+}
+
+/**
+ * Release identifies the bearer and the authenticated owner.
+ * A downgraded plan can still revoke that exact credential. It cannot use it.
+ */
+export async function authorizeCompanionCredentialRelease(input: {
+  store: MonitorStore;
+  token: string;
+  organizationId: string;
+  userId: string;
+  now: Date;
+}): Promise<{ credentialId: string }> {
+  const record = await readScopedCompanionCredential(input);
+  if (record.organizationId !== input.organizationId || record.userId !== input.userId) {
+    throw new MonitorOperationError("ACCOUNT_MISMATCH", "The request could not be accepted.");
+  }
+  if (record.revokedAt) {
+    throw new MonitorOperationError("CREDENTIAL_REVOKED", "Companion credential was revoked.");
+  }
+  if (Date.parse(record.expiresAt) <= input.now.getTime()) {
+    throw new MonitorOperationError("CREDENTIAL_EXPIRED", "Companion credential has expired.");
+  }
+  return { credentialId: record.id };
+}
+
+export async function resolveCompanionCredential(input: {
+  store: MonitorStore;
+  resolvePlan: MonitorPlanResolver;
+  token: string;
+  now: Date;
+}): Promise<CompanionCredentialRecord> {
+  const record = await readScopedCompanionCredential(input);
   if (record.revokedAt) {
     throw new MonitorOperationError("CREDENTIAL_REVOKED", "Companion credential was revoked.");
   }

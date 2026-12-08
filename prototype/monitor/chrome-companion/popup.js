@@ -106,10 +106,13 @@
   }
   var copy = {
     en: {
-      name: "Athena Intelligence Companion",
+      name: "Athena Browser Assistant",
       connect: "Open Athena to connect",
       disconnect: "Disconnect",
+      disconnectInAthena: "Disconnect in Athena. This browser stays connected until Athena confirms it.",
       discover: "Discover available categories",
+      discoverEmpty: "No categories found.",
+      discoverFailed: "Categories could not be discovered. Try again.",
       collect: "Collect market intelligence",
       viewResults: "View intelligence results",
       viewAvailable: "View available intelligence",
@@ -117,16 +120,16 @@
       unsupported: "This website is not currently part of your Athena Intelligence Network.",
       disconnected: "Pairing is completed within Athena.",
       idle: "Start an intelligence analysis in Athena.",
-      awaiting: "Open the selected retailer category.",
+      awaiting: "Athena is preparing the selected category.",
       ready: "Collect market intelligence.",
       collecting: "Collecting market intelligence. Keep this tab open.",
       finalizing: "Preparing your intelligence.",
       completed: "Your intelligence is ready. View results in Athena.",
       partial: "Analysis ended with limited coverage.",
-      failed: "Collection stopped before Athena could finish it. Open the retailer category and try again, or view what is already in Athena.",
-      updateRequired: "This companion needs an update before it can collect market intelligence.",
+      failed: "Collection stopped before Athena could finish it. Resume from Athena, or view what is already available.",
+      updateRequired: "Athena Browser Assistant needs an update before it can collect market intelligence.",
       updateHow: "Reload the unpacked companion in chrome://extensions, then connect to Athena again.",
-      nextRetailer: "Open the next retailer, then start collection there.",
+      nextRetailer: "Athena continues with the next retailer.",
       continueNext: "Open next retailer",
       retailer: "Retailer",
       analysis: "Intelligence analysis",
@@ -135,24 +138,27 @@
       position: "Retailer {position} of {total}",
       retailerCollected: "Products collected from {retailer}",
       totalCollected: "Total products collected",
-      retailerComplete: "This retailer collection is complete. Open the next retailer, then start collection there.",
-      retailerLimited: "This retailer collection ended with limited coverage. Open the next retailer, then start collection there.",
-      retailerFailed: "This retailer collection failed. Open the next retailer, then start collection there.",
-      refreshPage: "Refresh this page to reconnect Athena Intelligence Companion.",
+      retailerComplete: "This retailer is complete. Athena continues with the next retailer.",
+      retailerLimited: "This retailer ended with limited coverage. Athena continues with the next retailer.",
+      retailerFailed: "This retailer could not be completed. Athena continues with the next retailer.",
+      refreshPage: "Refresh this page to reconnect Athena Browser Assistant.",
       noRetailer: "No retailer page",
       connected: "Connected",
       notConnected: "Not connected",
       working: "Working\u2026",
-      pairingRefresh: "If Athena was already open, refresh that page after installing or reloading the companion.",
+      pairingRefresh: "If Athena was already open, refresh that page after installing or reloading Athena Browser Assistant.",
       terminalRetailers: "Retailers analyzed",
       terminalProducts: "Accepted products",
       terminalOutcome: "Execution outcome"
     },
     fr: {
-      name: "Compagnon d'intelligence Athena",
+      name: "Assistant navigateur Athena",
       connect: "Ouvrir Athena pour se connecter",
       disconnect: "D\xE9connecter",
+      disconnectInAthena: "D\xE9connectez-vous dans Athena. Ce navigateur reste connect\xE9 tant qu'Athena ne l'a pas confirm\xE9.",
       discover: "D\xE9couvrir les cat\xE9gories disponibles",
+      discoverEmpty: "Aucune cat\xE9gorie trouv\xE9e.",
+      discoverFailed: "Les cat\xE9gories n'ont pas pu \xEAtre d\xE9couvertes. R\xE9essayez.",
       collect: "Collecter l'intelligence de march\xE9",
       viewResults: "Voir les r\xE9sultats d'intelligence",
       viewAvailable: "Voir l'intelligence disponible",
@@ -160,16 +166,16 @@
       unsupported: "Ce site ne fait pas encore partie de votre r\xE9seau d'intelligence Athena.",
       disconnected: "L'appairage se termine dans Athena.",
       idle: "Lancez une analyse d'intelligence dans Athena.",
-      awaiting: "Ouvrez la cat\xE9gorie s\xE9lectionn\xE9e chez l'enseigne.",
+      awaiting: "Athena pr\xE9pare la cat\xE9gorie s\xE9lectionn\xE9e.",
       ready: "Collectez l'intelligence de march\xE9.",
       collecting: "Collecte de l'intelligence de march\xE9. Gardez cet onglet ouvert.",
       finalizing: "Pr\xE9paration de votre intelligence.",
       completed: "Votre intelligence est pr\xEAte. Consultez les r\xE9sultats dans Athena.",
       partial: "L'analyse s'est termin\xE9e avec une couverture limit\xE9e.",
-      failed: "La collecte s'est arr\xEAt\xE9e avant la confirmation d'Athena. Ouvrez la cat\xE9gorie de l'enseigne et r\xE9essayez, ou consultez ce qui est d\xE9j\xE0 dans Athena.",
-      updateRequired: "Ce compagnon doit \xEAtre mis \xE0 jour avant de collecter l'intelligence de march\xE9.",
+      failed: "La collecte s'est arr\xEAt\xE9e avant la confirmation d'Athena. Reprenez depuis Athena, ou consultez ce qui est d\xE9j\xE0 disponible.",
+      updateRequired: "L'assistant navigateur Athena doit \xEAtre mis \xE0 jour avant de collecter l'intelligence de march\xE9.",
       updateHow: "Rechargez le compagnon d\xE9compress\xE9 dans chrome://extensions, puis reconnectez-vous \xE0 Athena.",
-      nextRetailer: "Ouvrez l'enseigne suivante, puis lancez la collecte.",
+      nextRetailer: "Athena continue avec l'enseigne suivante.",
       continueNext: "Ouvrir l'enseigne suivante",
       retailer: "Enseigne",
       analysis: "Analyse d'intelligence",
@@ -178,24 +184,27 @@
       position: "Enseigne {position} sur {total}",
       retailerCollected: "Produits collect\xE9s chez {retailer}",
       totalCollected: "Total des produits collect\xE9s",
-      retailerComplete: "La collecte de cette enseigne est compl\xE8te. Ouvrez l'enseigne suivante, puis lancez la collecte.",
-      retailerLimited: "La collecte de cette enseigne s'est termin\xE9e avec une couverture limit\xE9e. Ouvrez l'enseigne suivante, puis lancez la collecte.",
-      retailerFailed: "La collecte de cette enseigne a \xE9chou\xE9. Ouvrez l'enseigne suivante, puis lancez la collecte.",
-      refreshPage: "Actualisez cette page pour reconnecter le compagnon d'intelligence Athena.",
+      retailerComplete: "Cette enseigne est compl\xE8te. Athena continue avec l'enseigne suivante.",
+      retailerLimited: "Cette enseigne s'est termin\xE9e avec une couverture limit\xE9e. Athena continue avec l'enseigne suivante.",
+      retailerFailed: "Cette enseigne n'a pas pu \xEAtre termin\xE9e. Athena continue avec l'enseigne suivante.",
+      refreshPage: "Actualisez cette page pour reconnecter l'assistant navigateur Athena.",
       noRetailer: "Aucune page d'enseigne",
       connected: "Connect\xE9",
       notConnected: "Non connect\xE9",
       working: "En cours\u2026",
-      pairingRefresh: "Si Athena \xE9tait d\xE9j\xE0 ouverte, actualisez cette page apr\xE8s l'installation ou le rechargement du compagnon.",
+      pairingRefresh: "Si Athena \xE9tait d\xE9j\xE0 ouverte, actualisez cette page apr\xE8s l'installation ou le rechargement de l'assistant navigateur Athena.",
       terminalRetailers: "Enseignes analys\xE9es",
       terminalProducts: "Produits accept\xE9s",
       terminalOutcome: "R\xE9sultat de l'ex\xE9cution"
     },
     es: {
-      name: "Acompa\xF1ante de inteligencia de Athena",
+      name: "Asistente de navegador Athena",
       connect: "Abrir Athena para conectar",
       disconnect: "Desconectar",
+      disconnectInAthena: "Desconecte en Athena. Este navegador sigue conectado hasta que Athena lo confirme.",
       discover: "Descubrir categor\xEDas disponibles",
+      discoverEmpty: "No se encontraron categor\xEDas.",
+      discoverFailed: "No se pudieron descubrir las categor\xEDas. Int\xE9ntelo de nuevo.",
       collect: "Recoger inteligencia de mercado",
       viewResults: "Ver resultados de inteligencia",
       viewAvailable: "Ver la inteligencia disponible",
@@ -203,16 +212,16 @@
       unsupported: "Este sitio no forma parte actualmente de su red de inteligencia de Athena.",
       disconnected: "El emparejamiento se completa dentro de Athena.",
       idle: "Inicie un an\xE1lisis de inteligencia en Athena.",
-      awaiting: "Abra la categor\xEDa seleccionada del minorista.",
+      awaiting: "Athena est\xE1 preparando la categor\xEDa seleccionada.",
       ready: "Recoja inteligencia de mercado.",
       collecting: "Recogiendo inteligencia de mercado. Mantenga esta pesta\xF1a abierta.",
       finalizing: "Preparando su inteligencia.",
       completed: "Su inteligencia est\xE1 lista. Vea los resultados en Athena.",
       partial: "El an\xE1lisis termin\xF3 con cobertura limitada.",
-      failed: "La recolecci\xF3n se detuvo antes de que Athena pudiera finalizarla. Abra la categor\xEDa del minorista e int\xE9ntelo de nuevo, o vea lo que ya est\xE1 en Athena.",
-      updateRequired: "Este acompa\xF1ante necesita una actualizaci\xF3n antes de recoger inteligencia de mercado.",
+      failed: "La recolecci\xF3n se detuvo antes de que Athena pudiera finalizarla. Rean\xFAdela desde Athena, o vea lo que ya est\xE1 disponible.",
+      updateRequired: "El asistente de navegador Athena necesita una actualizaci\xF3n antes de recoger inteligencia de mercado.",
       updateHow: "Vuelva a cargar el acompa\xF1ante sin empaquetar en chrome://extensions y con\xE9ctese de nuevo a Athena.",
-      nextRetailer: "Abra el siguiente minorista y empiece la recolecci\xF3n all\xED.",
+      nextRetailer: "Athena contin\xFAa con el siguiente minorista.",
       continueNext: "Abrir el siguiente minorista",
       retailer: "Minorista",
       analysis: "An\xE1lisis de inteligencia",
@@ -221,24 +230,27 @@
       position: "Minorista {position} de {total}",
       retailerCollected: "Productos recogidos de {retailer}",
       totalCollected: "Total de productos recogidos",
-      retailerComplete: "La recolecci\xF3n de este minorista est\xE1 completa. Abra el siguiente minorista y empiece la recolecci\xF3n all\xED.",
-      retailerLimited: "La recolecci\xF3n de este minorista termin\xF3 con cobertura limitada. Abra el siguiente minorista y empiece la recolecci\xF3n all\xED.",
-      retailerFailed: "La recolecci\xF3n de este minorista fall\xF3. Abra el siguiente minorista y empiece la recolecci\xF3n all\xED.",
-      refreshPage: "Actualice esta p\xE1gina para volver a conectar el acompa\xF1ante de inteligencia de Athena.",
+      retailerComplete: "Este minorista est\xE1 completo. Athena contin\xFAa con el siguiente minorista.",
+      retailerLimited: "Este minorista termin\xF3 con cobertura limitada. Athena contin\xFAa con el siguiente minorista.",
+      retailerFailed: "Este minorista no pudo completarse. Athena contin\xFAa con el siguiente minorista.",
+      refreshPage: "Actualice esta p\xE1gina para volver a conectar el asistente de navegador Athena.",
       noRetailer: "Ninguna p\xE1gina de minorista",
       connected: "Conectado",
       notConnected: "No conectado",
       working: "En curso\u2026",
-      pairingRefresh: "Si Athena ya estaba abierta, actualice esa p\xE1gina despu\xE9s de instalar o recargar el acompa\xF1ante.",
+      pairingRefresh: "Si Athena ya estaba abierta, actualice esa p\xE1gina despu\xE9s de instalar o recargar el asistente de navegador Athena.",
       terminalRetailers: "Minoristas analizados",
       terminalProducts: "Productos aceptados",
       terminalOutcome: "Resultado de la ejecuci\xF3n"
     },
     it: {
-      name: "Compagno di intelligence Athena",
+      name: "Assistente browser Athena",
       connect: "Aprire Athena per connettersi",
       disconnect: "Disconnettere",
+      disconnectInAthena: "Disconnetti in Athena. Questo browser resta connesso finch\xE9 Athena non lo conferma.",
       discover: "Scoprire le categorie disponibili",
+      discoverEmpty: "Nessuna categoria trovata.",
+      discoverFailed: "Non \xE8 stato possibile scoprire le categorie. Riprova.",
       collect: "Raccogliere intelligence di mercato",
       viewResults: "Vedere i risultati di intelligence",
       viewAvailable: "Vedi l'intelligence disponibile",
@@ -246,16 +258,16 @@
       unsupported: "Questo sito non fa attualmente parte della sua rete di intelligence Athena.",
       disconnected: "L'associazione si completa in Athena.",
       idle: "Avvii un'analisi di intelligence in Athena.",
-      awaiting: "Apra la categoria selezionata del rivenditore.",
+      awaiting: "Athena sta preparando la categoria selezionata.",
       ready: "Raccogli intelligence di mercato.",
       collecting: "Raccolta dell'intelligence di mercato. Tenga aperta questa scheda.",
       finalizing: "Preparazione della sua intelligence.",
       completed: "La sua intelligence \xE8 pronta. Veda i risultati in Athena.",
       partial: "L'analisi si \xE8 conclusa con una copertura limitata.",
-      failed: "La raccolta si \xE8 interrotta prima della conferma di Athena. Apra la categoria del rivenditore e riprovi, oppure veda ci\xF2 che \xE8 gi\xE0 in Athena.",
-      updateRequired: "Questo compagno deve essere aggiornato prima di raccogliere intelligence di mercato.",
+      failed: "La raccolta si \xE8 interrotta prima della conferma di Athena. La riprenda da Athena, oppure veda ci\xF2 che \xE8 gi\xE0 disponibile.",
+      updateRequired: "L'assistente browser Athena deve essere aggiornato prima di raccogliere intelligence di mercato.",
       updateHow: "Ricarichi il compagno non compresso in chrome://extensions, poi si riconnetta ad Athena.",
-      nextRetailer: "Apra il rivenditore successivo, poi avvii la raccolta.",
+      nextRetailer: "Athena continua con il rivenditore successivo.",
       continueNext: "Aprire il rivenditore successivo",
       retailer: "Rivenditore",
       analysis: "Analisi di intelligence",
@@ -264,24 +276,27 @@
       position: "Rivenditore {position} di {total}",
       retailerCollected: "Prodotti raccolti da {retailer}",
       totalCollected: "Totale dei prodotti raccolti",
-      retailerComplete: "La raccolta di questo rivenditore \xE8 completa. Apra il rivenditore successivo, poi avvii la raccolta.",
-      retailerLimited: "La raccolta di questo rivenditore \xE8 terminata con copertura limitata. Apra il rivenditore successivo, poi avvii la raccolta.",
-      retailerFailed: "La raccolta di questo rivenditore non \xE8 riuscita. Apra il rivenditore successivo, poi avvii la raccolta.",
-      refreshPage: "Aggiorni questa pagina per riconnettere il compagno di intelligence Athena.",
+      retailerComplete: "Questo rivenditore \xE8 completo. Athena continua con il rivenditore successivo.",
+      retailerLimited: "Questo rivenditore \xE8 terminato con copertura limitata. Athena continua con il rivenditore successivo.",
+      retailerFailed: "Questo rivenditore non ha potuto essere completato. Athena continua con il rivenditore successivo.",
+      refreshPage: "Aggiorni questa pagina per riconnettere l'assistente browser Athena.",
       noRetailer: "Nessuna pagina del rivenditore",
       connected: "Connesso",
       notConnected: "Non connesso",
       working: "In corso\u2026",
-      pairingRefresh: "Se Athena era gi\xE0 aperta, aggiorni quella pagina dopo l'installazione o il ricaricamento del compagno.",
+      pairingRefresh: "Se Athena era gi\xE0 aperta, aggiorni quella pagina dopo l'installazione o il ricaricamento dell'assistente browser Athena.",
       terminalRetailers: "Rivenditori analizzati",
       terminalProducts: "Prodotti accettati",
       terminalOutcome: "Esito dell'esecuzione"
     },
     de: {
-      name: "Athena Intelligence Companion",
+      name: "Athena Browser-Assistent",
       connect: "Athena \xF6ffnen, um sich zu verbinden",
       disconnect: "Trennen",
+      disconnectInAthena: "Trennen Sie die Verbindung in Athena. Dieser Browser bleibt verbunden, bis Athena dies best\xE4tigt.",
       discover: "Verf\xFCgbare Kategorien entdecken",
+      discoverEmpty: "Keine Kategorien gefunden.",
+      discoverFailed: "Kategorien konnten nicht ermittelt werden. Versuchen Sie es erneut.",
       collect: "Marktintelligenz erfassen",
       viewResults: "Intelligenzergebnisse ansehen",
       viewAvailable: "Verf\xFCgbare Intelligence ansehen",
@@ -289,16 +304,16 @@
       unsupported: "Diese Website geh\xF6rt derzeit nicht zu Ihrem Athena Intelligence Netzwerk.",
       disconnected: "Die Kopplung wird in Athena abgeschlossen.",
       idle: "Starten Sie eine Intelligenzanalyse in Athena.",
-      awaiting: "\xD6ffnen Sie die ausgew\xE4hlte H\xE4ndlerkategorie.",
+      awaiting: "Athena bereitet die ausgew\xE4hlte Kategorie vor.",
       ready: "Marktintelligenz erfassen.",
       collecting: "Marktintelligenz wird erfasst. Lassen Sie diesen Tab ge\xF6ffnet.",
       finalizing: "Ihre Intelligenz wird vorbereitet.",
       completed: "Ihre Intelligenz ist bereit. Ergebnisse in Athena ansehen.",
       partial: "Die Analyse endete mit begrenzter Abdeckung.",
-      failed: "Die Erfassung wurde unterbrochen, bevor Athena sie abschlie\xDFen konnte. \xD6ffnen Sie die H\xE4ndlerkategorie und versuchen Sie es erneut, oder sehen Sie sich an, was bereits in Athena liegt.",
-      updateRequired: "Dieser Companion muss aktualisiert werden, bevor Marktintelligenz erfasst werden kann.",
+      failed: "Die Erfassung wurde unterbrochen, bevor Athena sie abschlie\xDFen konnte. Setzen Sie sie in Athena fort, oder sehen Sie sich an, was bereits verf\xFCgbar ist.",
+      updateRequired: "Der Athena Browser-Assistent muss aktualisiert werden, bevor Marktintelligenz erfasst werden kann.",
       updateHow: "Laden Sie den entpackten Companion unter chrome://extensions neu und verbinden Sie sich erneut mit Athena.",
-      nextRetailer: "\xD6ffnen Sie den n\xE4chsten H\xE4ndler und starten Sie die Erfassung dort.",
+      nextRetailer: "Athena f\xE4hrt mit dem n\xE4chsten H\xE4ndler fort.",
       continueNext: "N\xE4chsten H\xE4ndler \xF6ffnen",
       retailer: "H\xE4ndler",
       analysis: "Intelligenzanalyse",
@@ -307,24 +322,27 @@
       position: "H\xE4ndler {position} von {total}",
       retailerCollected: "Produkte erfasst bei {retailer}",
       totalCollected: "Erfasste Produkte insgesamt",
-      retailerComplete: "Die Erfassung dieses H\xE4ndlers ist vollst\xE4ndig. \xD6ffnen Sie den n\xE4chsten H\xE4ndler und starten Sie die Erfassung dort.",
-      retailerLimited: "Die Erfassung dieses H\xE4ndlers endete mit begrenzter Abdeckung. \xD6ffnen Sie den n\xE4chsten H\xE4ndler und starten Sie die Erfassung dort.",
-      retailerFailed: "Die Erfassung dieses H\xE4ndlers ist fehlgeschlagen. \xD6ffnen Sie den n\xE4chsten H\xE4ndler und starten Sie die Erfassung dort.",
-      refreshPage: "Aktualisieren Sie diese Seite, um den Athena Intelligence Companion erneut zu verbinden.",
+      retailerComplete: "Dieser H\xE4ndler ist vollst\xE4ndig. Athena f\xE4hrt mit dem n\xE4chsten H\xE4ndler fort.",
+      retailerLimited: "Dieser H\xE4ndler endete mit begrenzter Abdeckung. Athena f\xE4hrt mit dem n\xE4chsten H\xE4ndler fort.",
+      retailerFailed: "Dieser H\xE4ndler konnte nicht abgeschlossen werden. Athena f\xE4hrt mit dem n\xE4chsten H\xE4ndler fort.",
+      refreshPage: "Aktualisieren Sie diese Seite, um den Athena Browser-Assistenten erneut zu verbinden.",
       noRetailer: "Keine H\xE4ndlerseite",
       connected: "Verbunden",
       notConnected: "Nicht verbunden",
       working: "Wird ausgef\xFChrt\u2026",
-      pairingRefresh: "Wenn Athena bereits ge\xF6ffnet war, aktualisieren Sie diese Seite nach der Installation oder dem Neuladen des Companions.",
+      pairingRefresh: "Wenn Athena bereits ge\xF6ffnet war, aktualisieren Sie diese Seite nach der Installation oder dem Neuladen des Athena Browser-Assistenten.",
       terminalRetailers: "Analysierte H\xE4ndler",
       terminalProducts: "Akzeptierte Produkte",
       terminalOutcome: "Ausf\xFChrungsergebnis"
     },
     pt: {
-      name: "Companheiro de intelig\xEAncia Athena",
+      name: "Assistente de navegador Athena",
       connect: "Abrir a Athena para ligar",
       disconnect: "Desligar",
+      disconnectInAthena: "Desligue na Athena. Este navegador permanece ligado at\xE9 a Athena confirmar.",
       discover: "Descobrir categorias dispon\xEDveis",
+      discoverEmpty: "Nenhuma categoria encontrada.",
+      discoverFailed: "N\xE3o foi poss\xEDvel descobrir as categorias. Tente novamente.",
       collect: "Recolher intelig\xEAncia de mercado",
       viewResults: "Ver resultados de intelig\xEAncia",
       viewAvailable: "Ver a intelig\xEAncia dispon\xEDvel",
@@ -332,16 +350,16 @@
       unsupported: "Este website n\xE3o faz atualmente parte da sua rede de intelig\xEAncia Athena.",
       disconnected: "O emparelhamento \xE9 conclu\xEDdo na Athena.",
       idle: "Inicie uma an\xE1lise de intelig\xEAncia na Athena.",
-      awaiting: "Abra a categoria selecionada do retalhista.",
+      awaiting: "A Athena est\xE1 a preparar a categoria selecionada.",
       ready: "Recolha intelig\xEAncia de mercado.",
       collecting: "A recolher intelig\xEAncia de mercado. Mantenha este separador aberto.",
       finalizing: "A preparar a sua intelig\xEAncia.",
       completed: "A sua intelig\xEAncia est\xE1 pronta. Veja os resultados na Athena.",
       partial: "A an\xE1lise terminou com cobertura limitada.",
-      failed: "A recolha parou antes de a Athena a concluir. Abra a categoria do retalhista e tente de novo, ou veja o que j\xE1 est\xE1 na Athena.",
-      updateRequired: "Este companheiro precisa de uma atualiza\xE7\xE3o antes de recolher intelig\xEAncia de mercado.",
+      failed: "A recolha parou antes de a Athena a concluir. Retome-a na Athena, ou veja o que j\xE1 est\xE1 dispon\xEDvel.",
+      updateRequired: "O assistente de navegador Athena precisa de uma atualiza\xE7\xE3o antes de recolher intelig\xEAncia de mercado.",
       updateHow: "Recarregue o companheiro descompactado em chrome://extensions e ligue-se novamente \xE0 Athena.",
-      nextRetailer: "Abra o retalhista seguinte e inicie a recolha a\xED.",
+      nextRetailer: "A Athena continua com o retalhista seguinte.",
       continueNext: "Abrir o retalhista seguinte",
       retailer: "Retalhista",
       analysis: "An\xE1lise de intelig\xEAncia",
@@ -350,15 +368,15 @@
       position: "Retalhista {position} de {total}",
       retailerCollected: "Produtos recolhidos de {retailer}",
       totalCollected: "Total de produtos recolhidos",
-      retailerComplete: "A recolha deste retalhista est\xE1 completa. Abra o retalhista seguinte e inicie a recolha a\xED.",
-      retailerLimited: "A recolha deste retalhista terminou com cobertura limitada. Abra o retalhista seguinte e inicie a recolha a\xED.",
-      retailerFailed: "A recolha deste retalhista falhou. Abra o retalhista seguinte e inicie a recolha a\xED.",
-      refreshPage: "Atualize esta p\xE1gina para voltar a ligar o companheiro de intelig\xEAncia Athena.",
+      retailerComplete: "Este retalhista est\xE1 completo. A Athena continua com o retalhista seguinte.",
+      retailerLimited: "Este retalhista terminou com cobertura limitada. A Athena continua com o retalhista seguinte.",
+      retailerFailed: "Este retalhista n\xE3o p\xF4de ser conclu\xEDdo. A Athena continua com o retalhista seguinte.",
+      refreshPage: "Atualize esta p\xE1gina para voltar a ligar o assistente de navegador Athena.",
       noRetailer: "Nenhuma p\xE1gina de retalhista",
       connected: "Ligado",
       notConnected: "N\xE3o ligado",
       working: "Em curso\u2026",
-      pairingRefresh: "Se a Athena j\xE1 estava aberta, atualize essa p\xE1gina depois de instalar ou recarregar o companheiro.",
+      pairingRefresh: "Se a Athena j\xE1 estava aberta, atualize essa p\xE1gina depois de instalar ou recarregar o assistente de navegador Athena.",
       terminalRetailers: "Retalhistas analisados",
       terminalProducts: "Produtos aceites",
       terminalOutcome: "Resultado da execu\xE7\xE3o"
@@ -530,6 +548,43 @@
     if (typeof record.jobId !== "string" || !record.jobId) return null;
     if (typeof record.sourceId !== "string" || !record.sourceId) return null;
     return { jobId: record.jobId, monitorId: text2(record.monitorId), sourceId: record.sourceId };
+  }
+
+  // prototype/monitor/chrome-companion/src/commandProtocol.ts
+  var ATHENA_BRIDGE_MATCH_PATTERNS = [
+    "http://localhost/*",
+    "http://127.0.0.1/*",
+    `${PRODUCTION_ATHENA_ORIGIN}/*`
+  ];
+  var IMPLEMENTED_COMMANDS = [
+    "status",
+    "pair",
+    "revoke",
+    "open-registered-retailer",
+    "discover-registered-retailer",
+    "collect-assigned",
+    "continue-assigned",
+    "cancel-assigned",
+    "focus-owned-retailer",
+    "release-connection"
+  ];
+  var RESERVED_COMMANDS = [];
+  var BRIDGE_COMMANDS = [...IMPLEMENTED_COMMANDS, ...RESERVED_COMMANDS];
+  var REGISTERED_RETAILERS = [
+    { sourceId: "bonobo", hosts: ["bonoboplanet.com", "www.bonoboplanet.com"] },
+    { sourceId: "breal", hosts: ["breal.net", "www.breal.net"] },
+    { sourceId: "cache-cache", hosts: ["cache-cache.fr", "www.cache-cache.fr"] }
+  ];
+  var HOST_TO_SOURCE = new Map(
+    REGISTERED_RETAILERS.flatMap((retailer) => retailer.hosts.map((host) => [host, retailer.sourceId]))
+  );
+  var RETAILER_HOST_PERMISSIONS = REGISTERED_RETAILERS.flatMap(
+    (retailer) => retailer.hosts.map((host) => `https://${host}/*`)
+  );
+  function registeredRetailerIdForHost(hostname) {
+    const host = hostname.toLowerCase().replace(/\.$/, "").replace(/^www\./, "");
+    const retailer = REGISTERED_RETAILERS.find((item) => item.hosts.some((candidate) => candidate.replace(/^www\./, "") === host));
+    return retailer?.sourceId ?? null;
   }
 
   // prototype/monitor/chrome-companion/src/retailers.ts
@@ -717,19 +772,19 @@
     } else if (input.view === "disconnected") {
       note.hidden = false;
       note.textContent = input.copy.pairingRefresh;
+    } else if (input.disconnectNotice && input.connected) {
+      note.hidden = false;
+      note.textContent = input.copy.disconnectInAthena;
     } else {
       note.hidden = true;
       note.textContent = "";
     }
   }
-  async function send(tabId, message) {
-    await extensionChrome().scripting.executeScript({ target: { tabId }, files: ["content.js"] });
-    return extensionChrome().tabs.sendMessage(tabId, message);
-  }
   async function main() {
     const link = await connection();
     let connected = link.connected;
     let invalidated = link.invalidated;
+    let disconnectNotice = false;
     const storedLanguage = await extensionChrome().storage.local.get(LANGUAGE_KEY);
     const language = companionLanguage(link.language ?? storedLanguage[LANGUAGE_KEY], browserLanguages());
     const copy2 = companionCopy(language);
@@ -813,10 +868,35 @@
         busy,
         priorOutcome: assignment ? visible.priorOutcome : null,
         invalidated,
+        disconnectNotice,
         terminal: terminalSummary
       });
     };
     render(false);
+    const runPopupCollection = (command) => {
+      void (async () => {
+        render(true);
+        try {
+          const response = await extensionChrome().runtime.sendMessage({
+            type: "popup-collection",
+            command,
+            requestId: `p${crypto.randomUUID().replace(/-/g, "").slice(0, 20)}`,
+            tabId: active?.id ?? null
+          });
+          const record = response && typeof response === "object" ? response : {};
+          live = await liveForAssignment(assignment) ?? live;
+          if (record.ok !== true) {
+            element("error").hidden = false;
+            element("error").textContent = copy2.failed;
+          }
+        } catch (error) {
+          element("error").hidden = false;
+          element("error").textContent = isExtensionContextInvalidated(error) ? copy2.refreshPage : copy2.failed;
+        } finally {
+          render(false);
+        }
+      })();
+    };
     element("primary").addEventListener("click", () => {
       const view = currentView();
       if (resultUrl && (view === "completed" || view === "partial" || view === "failed")) {
@@ -824,8 +904,7 @@
         return;
       }
       if (view === "next-retailer") {
-        const nextUrl = live?.nextUrl || assignment?.categoryUrls?.[0];
-        void extensionChrome().tabs.create({ url: nextUrl || `${origin}/monitor` });
+        void runPopupCollection("continue-assigned");
         return;
       }
       if (view === "disconnected" || view === "update-required" || view === "completed" || view === "partial" || view === "idle" || view === "failed" || view === "unsupported") {
@@ -857,13 +936,18 @@
           });
         }, 800);
         try {
-          const response = await send(active.id, { type: "collect-assigned" });
+          const response = await extensionChrome().runtime.sendMessage({
+            type: "popup-collection",
+            command: "collect-assigned",
+            requestId: `p${crypto.randomUUID().replace(/-/g, "").slice(0, 20)}`,
+            tabId: active.id
+          });
           const record = response && typeof response === "object" ? response : {};
           live = await liveForAssignment(assignment) ?? live;
           if (record.ok !== true) {
             live = { ...live, phase: "settled", serverStatus: live.serverStatus ?? "failed" };
             element("error").hidden = false;
-            element("error").textContent = record.error ?? copy2.failed;
+            element("error").textContent = copy2.failed;
           }
         } catch (error) {
           live = live ? { ...live, phase: "settled", serverStatus: "failed" } : live;
@@ -876,19 +960,24 @@
       })();
     });
     element("discover").addEventListener("click", () => {
-      if (!active) return;
+      const sourceId = active ? registeredRetailerIdForHost(active.retailer.id) : null;
+      if (!sourceId) return;
       void (async () => {
         render(true);
         try {
-          const response = await send(active.id, { type: "discover-categories" });
-          const record = response;
-          if (!record.ok) {
+          const requestId = `p${crypto.randomUUID().replace(/-/g, "").slice(0, 20)}`;
+          const response = await extensionChrome().runtime.sendMessage({ type: "popup-discover", sourceId, requestId });
+          const record = response && typeof response === "object" ? response : {};
+          if (record.ok === true && record.synchronized !== true && record.categoryCount === 0) {
             element("error").hidden = false;
-            element("error").textContent = record.error ?? copy2.failed;
+            element("error").textContent = copy2.discoverEmpty;
+          } else if (record.ok !== true || record.synchronized !== true) {
+            element("error").hidden = false;
+            element("error").textContent = copy2.discoverFailed;
           }
         } catch (error) {
           element("error").hidden = false;
-          element("error").textContent = isExtensionContextInvalidated(error) ? copy2.refreshPage : copy2.failed;
+          element("error").textContent = isExtensionContextInvalidated(error) ? copy2.refreshPage : copy2.discoverFailed;
         } finally {
           render(false);
         }
@@ -898,16 +987,9 @@
       void extensionChrome().tabs.create({ url: `${origin}/monitor` });
     });
     element("disconnect").addEventListener("click", () => {
-      void extensionChrome().runtime.sendMessage({ type: "revoke-local" }).then(() => {
-        connected = false;
-        assignment = null;
-        live = null;
-        render(false);
-      }).catch((error) => {
-        connected = false;
-        invalidated = isExtensionContextInvalidated(error);
-        render(false);
-      });
+      disconnectNotice = true;
+      void extensionChrome().tabs.create({ url: `${origin}/monitor` });
+      render(false);
     });
   }
   void main();

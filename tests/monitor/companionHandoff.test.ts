@@ -177,7 +177,8 @@ describe("assignment-scoped companion handoff", () => {
     assert.match(bridge, /context-invalidated/);
     assert.match(bridge, /catch \(error\)/);
     const workspace = readFileSync(join(ROOT, "components/monitor/MonitorWorkspace.tsx"), "utf8");
-    assert.match(workspace, /data\.connected === true/);
+    assert.doesNotMatch(workspace, /data\.connected === true/);
+    assert.match(workspace, /useBrowserAssistant/);
     assert.match(workspace, /visibilitychange/);
     assert.equal(workspace.match(/setInterval\(/g)?.length, 1);
   });
@@ -200,7 +201,9 @@ describe("floating task presentation", () => {
       completed: 0,
       limited: 1,
       interrupted: 0,
+      cancelled: 0,
       failed: 0,
+      accessUnavailable: 0,
       notReached: 0,
       unknown: 0,
       required: 2,
@@ -269,9 +272,10 @@ describe("floating task presentation", () => {
     assert.match(html, /1 of 2 retailers processed/);
     assert.match(html, /data-retailer-state="limited"/);
     assert.match(html, /data-retailer-state="interaction_required"/);
-    assert.match(html, /Bonobo collection ended with limited coverage\. Continue with Bréal\./);
+    assert.match(html, /Bonobo ended with limited coverage\. Athena is continuing with Bréal\./);
+    assert.match(html, /data-analysis-guidance/);
     assert.equal(html.match(/Open current retailer/g)?.length ?? 0, 0);
-    assert.equal(html.match(/data-primary-retailer-action/g)?.length, 1);
+    assert.equal(html.match(/data-primary-retailer-action/g)?.length ?? 0, 0);
     assert.match(html, /chaussures femme/);
     assert.doesNotMatch(html, /Open current retailer[\s\S]*Open current retailer/);
     const actions = companionRetailerActions(

@@ -39,6 +39,18 @@ export async function defaultMonitorOrganizationContext(): Promise<MonitorOrgani
   return requireCurrentOrganizationContext();
 }
 
+/**
+ * The existing authenticated organization context, without a plan check.
+ * Credential revocation uses this so a downgraded owner can release the browser credential.
+ * Operational Monitor routes keep requireMonitorOperatorContext.
+ */
+export async function requireAuthenticatedOrganizationContext(deps?: {
+  requireOrganizationContext?: MonitorOrganizationContextResolver;
+}): Promise<MonitorOrganizationContext> {
+  const requireOrganizationContext = deps?.requireOrganizationContext ?? defaultMonitorOrganizationContext;
+  return requireOrganizationContext();
+}
+
 export async function requireMonitorOperatorContext(deps?: {
   requireOrganizationContext?: MonitorOrganizationContextResolver;
   resolvePlan?: MonitorPlanResolver;

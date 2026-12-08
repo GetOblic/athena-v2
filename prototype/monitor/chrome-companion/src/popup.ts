@@ -22,6 +22,7 @@ import {
 } from "./interaction";
 import { LANGUAGE_KEY, type CompanionRequest } from "./model";
 import { parseTerminalWatch, TERMINAL_WATCH_KEY, type TerminalWatch } from "./supervision";
+import { registeredRetailerIdForHost } from "./commandProtocol";
 import { detectSfraRetailer, type SfraRetailerConfig } from "./retailers";
 
 type Tab = { id?: number; url?: string };
@@ -213,6 +214,7 @@ function paint(input: {
   busy: boolean;
   priorOutcome: PriorRetailerOutcome;
   invalidated: boolean;
+  disconnectNotice: boolean;
   terminal: { monitorName: string; retailers: string; outcome: string; acceptedTotal: number } | null;
 }): void {
   element("title").textContent = input.copy.name;
@@ -291,6 +293,9 @@ function paint(input: {
   } else if (input.view === "disconnected") {
     note.hidden = false;
     note.textContent = input.copy.pairingRefresh;
+  } else if (input.disconnectNotice && input.connected) {
+    note.hidden = false;
+    note.textContent = input.copy.disconnectInAthena;
   } else {
     note.hidden = true;
     note.textContent = "";
@@ -306,6 +311,7 @@ async function main(): Promise<void> {
   const link = await connection();
   let connected = link.connected;
   let invalidated = link.invalidated;
+  let disconnectNotice = false;
   const storedLanguage = await extensionChrome().storage.local.get(LANGUAGE_KEY);
   const language = companionLanguage(link.language ?? storedLanguage[LANGUAGE_KEY], browserLanguages());
   const copy = companionCopy(language);
@@ -398,10 +404,36 @@ async function main(): Promise<void> {
       busy,
       priorOutcome: assignment ? visible.priorOutcome : null,
       invalidated,
+      disconnectNotice,
       terminal: terminalSummary,
     });
   };
   render(false);
+
+  const runPopupCollection = (command: "collect-assigned" | "continue-assigned") => {
+    void (async () => {
+      render(true);
+      try {
+        const response = await extensionChrome().runtime.sendMessage({
+          type: "popup-collection",
+          command,
+          requestId: `p${crypto.randomUUID().replace(/-/g, "").slice(0, 20)}`,
+          tabId: active?.id ?? null,
+        });
+        const record = response && typeof response === "object" ? (response as { ok?: boolean }) : {};
+        live = (await liveForAssignment(assignment)) ?? live;
+        if (record.ok !== true) {
+          element<HTMLParagraphElement>("error").hidden = false;
+          element<HTMLParagraphElement>("error").textContent = copy.failed;
+        }
+      } catch (error) {
+        element<HTMLParagraphElement>("error").hidden = false;
+        element<HTMLParagraphElement>("error").textContent = isExtensionContextInvalidated(error) ? copy.refreshPage : copy.failed;
+      } finally {
+        render(false);
+      }
+    })();
+  };
 
   element("primary").addEventListener("click", () => {
     const view = currentView();
@@ -410,8 +442,7 @@ async function main(): Promise<void> {
       return;
     }
     if (view === "next-retailer") {
-      const nextUrl = live?.nextUrl || assignment?.categoryUrls?.[0];
-      void extensionChrome().tabs.create({ url: nextUrl || `${origin}/monitor` });
+      void runPopupCollection("continue-assigned");
       return;
     }
     if (view === "disconnected" || view === "update-required" || view === "completed" || view === "partial" || view === "idle" || view === "failed" || view === "unsupported") {
@@ -443,13 +474,18 @@ async function main(): Promise<void> {
         });
       }, 800);
       try {
-        const response = await send(active.id, { type: "collect-assigned" });
-        const record = response && typeof response === "object" ? (response as { ok?: boolean; error?: string }) : {};
+        const response = await extensionChrome().runtime.sendMessage({
+          type: "popup-collection",
+          command: "collect-assigned",
+          requestId: `p${crypto.randomUUID().replace(/-/g, "").slice(0, 20)}`,
+          tabId: active.id,
+        });
+        const record = response && typeof response === "object" ? (response as { ok?: boolean; error?: { code?: string } }) : {};
         live = (await liveForAssignment(assignment)) ?? live;
         if (record.ok !== true) {
           live = { ...live, phase: "settled", serverStatus: live.serverStatus ?? "failed" };
           element<HTMLParagraphElement>("error").hidden = false;
-          element<HTMLParagraphElement>("error").textContent = record.error ?? copy.failed;
+          element<HTMLParagraphElement>("error").textContent = copy.failed;
         }
       } catch (error) {
         live = live ? { ...live, phase: "settled", serverStatus: "failed" } : live;
@@ -463,19 +499,24 @@ async function main(): Promise<void> {
   });
 
   element("discover").addEventListener("click", () => {
-    if (!active) return;
+    const sourceId = active ? registeredRetailerIdForHost(active.retailer.id) : null;
+    if (!sourceId) return;
     void (async () => {
       render(true);
       try {
-        const response = await send(active.id, { type: "discover-categories" });
-        const record = response as { ok?: boolean; error?: string };
-        if (!record.ok) {
+        const requestId = `p${crypto.randomUUID().replace(/-/g, "").slice(0, 20)}`;
+        const response = await extensionChrome().runtime.sendMessage({ type: "popup-discover", sourceId, requestId });
+        const record = response && typeof response === "object" ? (response as { ok?: boolean; error?: { code?: string }; synchronized?: boolean; categoryCount?: number }) : {};
+        if (record.ok === true && record.synchronized !== true && record.categoryCount === 0) {
           element<HTMLParagraphElement>("error").hidden = false;
-          element<HTMLParagraphElement>("error").textContent = record.error ?? copy.failed;
+          element<HTMLParagraphElement>("error").textContent = copy.discoverEmpty;
+        } else if (record.ok !== true || record.synchronized !== true) {
+          element<HTMLParagraphElement>("error").hidden = false;
+          element<HTMLParagraphElement>("error").textContent = copy.discoverFailed;
         }
       } catch (error) {
         element<HTMLParagraphElement>("error").hidden = false;
-        element<HTMLParagraphElement>("error").textContent = isExtensionContextInvalidated(error) ? copy.refreshPage : copy.failed;
+        element<HTMLParagraphElement>("error").textContent = isExtensionContextInvalidated(error) ? copy.refreshPage : copy.discoverFailed;
       } finally {
         render(false);
       }
@@ -486,16 +527,9 @@ async function main(): Promise<void> {
     void extensionChrome().tabs.create({ url: `${origin}/monitor` });
   });
   element("disconnect").addEventListener("click", () => {
-    void extensionChrome().runtime.sendMessage({ type: "revoke-local" }).then(() => {
-      connected = false;
-      assignment = null;
-      live = null;
-      render(false);
-    }).catch((error: unknown) => {
-      connected = false;
-      invalidated = isExtensionContextInvalidated(error);
-      render(false);
-    });
+    disconnectNotice = true;
+    void extensionChrome().tabs.create({ url: `${origin}/monitor` });
+    render(false);
   });
 }
 

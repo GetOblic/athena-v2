@@ -86,8 +86,9 @@ export type ActiveSession = { jobId: string; sourceId: string };
 
 export type SupervisionPlan =
   | { action: "ignore" }
-  | { action: "retain"; reason: "athena-unavailable" | "assignment-ended" | "attempt-limit" | "finish-in-flight" }
-  | { action: "finalize"; jobId: string; sourceId: string; outcome: "interrupted" };
+  | { action: "retain"; reason: "athena-unavailable" | "attempt-limit" | "finish-in-flight" }
+  | { action: "finalize"; jobId: string; sourceId: string; outcome: "interrupted" }
+  | { action: "settle-terminal"; jobId: string; sourceId: string; generation: number };
 
 const DIAGNOSTIC_TEXT = 300;
 const CATEGORY_EVIDENCE_LIMIT = 8;
@@ -327,16 +328,43 @@ export function planCollectionSupervision(input: {
 
   const tabEvent = input.event === "tab-removed" || input.event === "document-changed";
   const sameTab = tabEvent && input.tabId === record.tabId;
-  const wakeLost = input.event === "wake" && input.pingAlive === false;
+  const confirmedTerminal = input.session === "none";
+  const wakeLost = input.event === "wake" && (input.pingAlive === false || confirmedTerminal);
   if (!sameTab && !wakeLost) return { action: "ignore" };
+  if (input.session === "none") {
+    return {
+      action: "settle-terminal",
+      jobId: record.jobId,
+      sourceId: record.sourceId,
+      generation: record.generation,
+    };
+  }
   if (input.pingAlive === true) return { action: "ignore" };
-
+  if (input.session === "unavailable") return { action: "retain", reason: "athena-unavailable" };
   if (record.phase === "finalizing") return { action: "retain", reason: "finish-in-flight" };
   if (record.finishAttempts >= (input.maxFinishAttempts ?? 3)) return { action: "retain", reason: "attempt-limit" };
-  if (input.session === "unavailable") return { action: "retain", reason: "athena-unavailable" };
-  if (input.session === "none") return { action: "retain", reason: "assignment-ended" };
   if (input.session.jobId !== record.jobId || input.session.sourceId !== record.sourceId) return { action: "ignore" };
   return { action: "finalize", jobId: record.jobId, sourceId: record.sourceId, outcome: "interrupted" };
+}
+
+/**
+ * Local settlement after Athena confirms this assignment is gone.
+ * A live collector, a newer generation, or a different job or retailer is left alone.
+ * This does not invent a server finish outcome.
+ */
+export function commitTerminalSettlement(input: {
+  latest: SupervisionRecord | null;
+  expectedJobId: string;
+  expectedSourceId: string;
+  expectedGeneration: number;
+  collectorAlive: boolean;
+}): SupervisionRecord | null {
+  const latest = input.latest;
+  if (input.collectorAlive || !latest) return null;
+  if (latest.jobId !== input.expectedJobId || latest.sourceId !== input.expectedSourceId) return null;
+  if (latest.generation !== input.expectedGeneration) return null;
+  if (latest.phase !== "collecting" && latest.phase !== "finalizing") return null;
+  return { ...latest, phase: "settled" };
 }
 
 export function sessionFromResponse(response: unknown): ActiveSession | "none" | "unavailable" {

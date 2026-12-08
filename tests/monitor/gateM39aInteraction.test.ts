@@ -123,7 +123,7 @@ describe("gate M3.9A interaction guidance", () => {
     const html = renderTask({ link: "disconnected" });
     assert.match(html, /data-workflow-cue="disconnected"/);
     assert.match(html, /data-primary-action="connect"/);
-    assert.match(html, /First, connect Athena Intelligence Companion/);
+    assert.match(html, /Connect Athena Browser Assistant to continue/);
     assert.match(html, /Connect to Athena/);
     assert.equal(html.match(/data-primary-retailer-action/g)?.length ?? 0, 0);
     assert.doesNotMatch(html, /data-secondary-retailer-action/);
@@ -150,8 +150,10 @@ describe("gate M3.9A interaction guidance", () => {
     assert.match(html, /data-workflow-cue="awaiting_open"/);
     assert.match(html, /data-companion-connected/);
     assert.match(html, /Athena is connected/);
-    assert.match(html, /Open Bonobo/);
-    assert.equal(html.match(/data-primary-retailer-action/g)?.length, 1);
+    assert.match(html, /data-analysis-guidance/);
+    assert.match(html, /The assigned category is ready/);
+    assert.doesNotMatch(html, /Open Bonobo/);
+    assert.equal(html.match(/data-primary-retailer-action/g)?.length ?? 0, 0);
     assert.doesNotMatch(html, /data-primary-action="connect"/);
     assert.match(html, /The assigned category is ready/);
   });
@@ -159,7 +161,8 @@ describe("gate M3.9A interaction guidance", () => {
   it("guides collection in Chrome only when the retailer page is actually open", () => {
     const html = renderTask({ link: "connected", connected: true, retailerPageOpen: true });
     assert.match(html, /data-workflow-cue="retailer_open"/);
-    assert.match(html, /Click the Athena Intelligence Companion icon in Chrome/);
+    assert.match(html, /Athena is using the retailer tab/);
+    assert.match(html, /data-analysis-guidance/);
     assert.equal(html.match(/data-primary-retailer-action/g)?.length ?? 0, 0);
     assert.doesNotMatch(html, /data-primary-action="connect"/);
   });
@@ -234,9 +237,9 @@ describe("gate M3.9A interaction guidance", () => {
     assert.match(html, /data-retailer-state="limited"/);
     assert.match(html, /data-retailer-state="interaction_required"/);
     assert.match(html, /data-retailer-marker="limited"/);
-    assert.match(html, /Bonobo collection ended with limited coverage\. Continue with Bréal\./);
-    assert.match(html, /Continue with Bréal/);
-    assert.equal(html.match(/data-primary-retailer-action/g)?.length, 1);
+    assert.match(html, /Bonobo ended with limited coverage\. Athena is continuing with Bréal\./);
+    assert.match(html, /data-analysis-guidance/);
+    assert.equal(html.match(/data-primary-retailer-action/g)?.length ?? 0, 0);
     assert.doesNotMatch(html, /data-retailer-current="true"[\s\S]*data-task-phase="completed"/);
   });
 

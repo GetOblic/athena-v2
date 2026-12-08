@@ -39,12 +39,13 @@ import {
   selectIntelligenceFacts,
   type CurrentOpportunitySet,
 } from "@/services/monitor/intelligenceScore";
+import { selectableCategoryName } from "@/lib/monitor/categoryLabel";
 import { resolveHistoricalCategoryLabel } from "@/lib/monitor/monitorDashboard";
-import { opportunityBaselineJob } from "@/lib/monitor/monitorNavigation";
+import { executionEligibleForComparison, opportunityBaselineJob } from "@/lib/monitor/monitorNavigation";
 import { categoryKeyFromUrl } from "@/services/monitor/monitorWebsiteIdentity";
 import { MonitorOperationError } from "@/services/monitor/monitorErrors";
 import { configurationAcquisitionMode } from "@/services/monitor/monitorAcquisition";
-import { rejectUntrustedTenantFields } from "@/services/monitor/monitorCompanionAuth";
+import { rejectUntrustedBindingRequest, rejectUntrustedReleaseBody, rejectUntrustedTenantFields } from "@/services/monitor/monitorCompanionAuth";
 import { getMonitorSource, type MonitorAcquisitionMode } from "@/services/monitor/monitorSources";
 import type { MonitorService } from "@/services/monitor/monitorService";
 import type { MonitorAdapterCategory } from "@/services/monitor/monitorAdapter";
@@ -129,7 +130,9 @@ function publicError(error: unknown) {
       );
     }
     const status =
-      error.code === "ENTITLEMENT_REQUIRED" || error.code === "CROSS_ORGANIZATION"
+      error.code === "ENTITLEMENT_REQUIRED" ||
+        error.code === "CROSS_ORGANIZATION" ||
+        error.code === "ACCOUNT_MISMATCH"
         ? 403
         : error.code === "RATE_LIMITED"
           ? 429
@@ -316,16 +319,22 @@ async function detectedOpportunitiesFor(service: MonitorService, organizationId:
 function presentCategories(categories: readonly SharedMonitorCategory[]): MonitorCustomerCategory[] {
   return categories
     .filter((category) => category.discoveryStatus !== "removed")
-    .map((category) => ({
-      categoryKey: category.categoryKey,
-      displayName: category.displayName,
-      canonicalUrl: category.canonicalUrl,
-      parentCategoryKey: category.parentCategoryKey,
-      productFamilyCount: presentCategoryCount(
-        category.productFamilyCount,
-        category.productFamilyCountBasis,
-      ),
-    }));
+    .flatMap((category) => {
+      const displayName = selectableCategoryName(category.displayName, category.canonicalUrl);
+      if (!displayName) return [];
+      return [
+        {
+          categoryKey: category.categoryKey,
+          displayName,
+          canonicalUrl: category.canonicalUrl,
+          parentCategoryKey: category.parentCategoryKey,
+          productFamilyCount: presentCategoryCount(
+            category.productFamilyCount,
+            category.productFamilyCountBasis,
+          ),
+        },
+      ];
+    });
 }
 
 function configurationFrom(body: Record<string, unknown>): unknown {
@@ -384,6 +393,7 @@ export async function readMonitors(service: MonitorService) {
           ...consolidateCurrentOpportunities(sets),
         };
   return {
+    organizationId: context.organizationId,
     monitors: monitors.map((monitor) => ({
       ...presentMonitor(monitor),
       detectedOpportunities: perMonitor.get(monitor.id)?.detectedOpportunities ?? null,
@@ -769,6 +779,19 @@ export async function compareJobs(service: MonitorService, body: Record<string, 
   const score = evolutionScore(body.score);
   const context = await service.authorizeOperator();
   const current = await service.getMonitorJob(context.organizationId, body.currentJobId);
+  const baseline = await service.getMonitorJob(context.organizationId, body.baselineJobId);
+  if (
+    !executionEligibleForComparison({
+      status: current.status,
+      familiesAnalyzed: current.progress.familiesAnalyzed,
+    }) ||
+    !executionEligibleForComparison({
+      status: baseline.status,
+      familiesAnalyzed: baseline.progress.familiesAnalyzed,
+    })
+  ) {
+    throw new MonitorOperationError("INVALID_REQUEST", "This analysis cannot be compared.");
+  }
   const evolution = await historicalContext(service, context.organizationId, current, body.baselineJobId);
   if (!evolution) throw new MonitorOperationError("NOT_FOUND");
   const matched = evolution.products.filter((product) => evolutionProductMatches(product, event, score));
@@ -1020,12 +1043,41 @@ export async function issueCredentialForOperator(service: MonitorService) {
 }
 
 export async function revokeCredentialForOperator(service: MonitorService, body: Record<string, unknown>) {
-  const context = await service.authorizeOperator();
+  const context = await service.authenticateOwner();
   if (typeof body.credentialId !== "string") throw new MonitorOperationError("INVALID_REQUEST");
   return service.revokeMonitorCompanionCredential({
     organizationId: context.organizationId,
     userId: context.userId,
     credentialId: body.credentialId,
+  });
+}
+
+/**
+ * The bearer selects the current browser credential. A body credential id is rejected.
+ * The session must still be the credential owner. This does not sign the operator out.
+ */
+export async function releaseCurrentCompanionForOperator(service: MonitorService, request: Request) {
+  const body = await readJson(request);
+  rejectUntrustedReleaseBody(body);
+  const context = await service.authenticateOwner();
+  return service.releaseCurrentCompanionConnection({
+    token: companionBearer(request),
+    organizationId: context.organizationId,
+    userId: context.userId,
+  });
+}
+
+/**
+ * Session cookies identify the workspace. The bearer identifies the companion credential.
+ * Organization and user query values are rejected and are never read as identity.
+ */
+export async function readCompanionBinding(service: MonitorService, request: Request) {
+  rejectUntrustedBindingRequest(new URL(request.url));
+  const context = await service.authorizeOperator();
+  return service.verifyMonitorCompanionBinding({
+    token: companionBearer(request),
+    organizationId: context.organizationId,
+    userId: context.userId,
   });
 }
 
@@ -1042,13 +1094,19 @@ export async function listCompanionCategoriesForOperator(service: MonitorService
   const context = await service.authorizeOperator();
   const categories = await service.listMonitorCompanionCategories(context.organizationId, sourceId);
   return {
-    categories: categories.map((category) => ({
-      categoryKey: category.categoryKey,
-      displayName: category.displayName,
-      canonicalUrl: category.canonicalUrl,
-      parentCategoryKey: null,
-      productFamilyCount: null,
-    })),
+    categories: categories.flatMap((category) => {
+      const displayName = selectableCategoryName(category.displayName, category.canonicalUrl);
+      if (!displayName) return [];
+      return [
+        {
+          categoryKey: category.categoryKey,
+          displayName,
+          canonicalUrl: category.canonicalUrl,
+          parentCategoryKey: null,
+          productFamilyCount: null,
+        },
+      ];
+    }),
   };
 }
 

@@ -8,6 +8,7 @@ import {
   monitorSecondaryClass,
   monitorTertiaryClass,
 } from "@/components/monitor/monitorInteraction";
+import { cancellationPendingVisible } from "@/lib/monitor/monitorPendingUx";
 import {
   classifyFloatingTask,
   collectedProductCount,
@@ -18,6 +19,7 @@ import {
   previousRetailerOutcome,
   retailerChecklist,
   retailerProgressSummary,
+  terminalTaskDismissal,
   type FloatingTaskPhase,
   type RetailerChecklistState,
 } from "@/lib/monitor/monitorNavigation";
@@ -33,6 +35,7 @@ import {
   type WorkflowCue,
   type WorkflowPrimary,
 } from "@/lib/monitor/monitorWorkflowGuide";
+import type { AssistedAnalysisState } from "@/lib/monitor/companionCollection";
 import { interpolateTenantMessage } from "@/lib/tenantI18n/interpolate";
 import type { TenantMessages } from "@/lib/tenantI18n/types";
 
@@ -52,6 +55,7 @@ export type FloatingIntelligenceTask = {
   cancellationRequested: boolean;
   progress: MonitorProgressView;
   sources: readonly TaskSource[];
+  analysisState?: AssistedAnalysisState | null;
 };
 
 function phaseCopy(copy: TenantMessages["monitor"], phase: FloatingTaskPhase): string {
@@ -72,6 +76,7 @@ function retailerStateCopy(
   copy: TenantMessages["monitor"],
   state: RetailerChecklistState,
   familiesAnalyzed: number,
+  active: boolean,
 ): string {
   const tasks = copy.tasks;
   if (state === "awaiting") return tasks.retailerAwaiting;
@@ -80,6 +85,8 @@ function retailerStateCopy(
   if (state === "completed") return tasks.retailerCompleteCoverage;
   if (state === "limited") return tasks.retailerLimited;
   if (state === "interrupted") return familiesAnalyzed > 0 ? tasks.retailerInterruptedLimited : tasks.retailerInterrupted;
+  if (state === "cancelled") return tasks.retailerCancelled;
+  if (state === "access_unavailable") return active ? tasks.retailerAttention : tasks.retailerAccessUnavailable;
   if (state === "not_reached") return tasks.retailerNotReached;
   if (state === "unknown") return tasks.retailerUnknown;
   return tasks.retailerFailed;
@@ -87,7 +94,7 @@ function retailerStateCopy(
 
 function retailerMarker(state: RetailerChecklistState): string {
   if (state === "completed") return "✓";
-  if (state === "limited" || state === "interrupted" || state === "failed") return "!";
+  if (state === "limited" || state === "interrupted" || state === "cancelled" || state === "failed" || state === "access_unavailable") return "!";
   if (state === "collecting") return "…";
   if (state === "not_reached") return "–";
   if (state === "interaction_required") return "→";
@@ -96,7 +103,9 @@ function retailerMarker(state: RetailerChecklistState): string {
 
 function retailerRowClass(state: RetailerChecklistState, current: boolean): string {
   if (state === "completed") return "border border-emerald-400/40 bg-emerald-400/10 text-white";
-  if (state === "limited" || state === "interrupted") return "border border-amber-300/40 bg-amber-300/10 text-white";
+  if (state === "limited" || state === "interrupted" || state === "cancelled" || state === "access_unavailable") {
+    return "border border-amber-300/40 bg-amber-300/10 text-white";
+  }
   if (state === "failed") return "border border-rose-400/30 bg-rose-400/10 text-white";
   if (state === "collecting" || (current && state === "interaction_required")) {
     return "border border-[#ff6600] bg-[#ff6600]/15 text-white";
@@ -167,6 +176,21 @@ function journeyStatusText(copy: TenantMessages["monitor"], status: JourneyStatu
   return tasks.journeyStatusUpcoming;
 }
 
+function analysisCopy(copy: TenantMessages["monitor"], state: AssistedAnalysisState, retailer: string): string {
+  const tasks = copy.tasks;
+  if (state === "preparing") return tasks.preparingAnalysis;
+  if (state === "opening") return interpolateTenantMessage(tasks.openingRetailer, { retailer });
+  if (state === "analyzing") return interpolateTenantMessage(tasks.analyzingRetailer, { retailer });
+  if (state === "preparing_next") return tasks.preparingNextRetailer;
+  if (state === "complete") return tasks.analysisComplete;
+  if (state === "partial") return tasks.analysisPartial;
+  if (state === "interrupted") return tasks.analysisInterrupted;
+  if (state === "attention") return tasks.retailerNeedsAttention;
+  if (state === "reconnect") return tasks.reconnectRequired;
+  if (state === "resume") return tasks.resumeAnalysis;
+  return tasks.cancellationRequested;
+}
+
 function openLabel(copy: TenantMessages["monitor"], retailer: string, handoff: boolean): string {
   const template = handoff ? copy.tasks.continueNamedRetailer : copy.tasks.openNamedRetailer;
   return interpolateTenantMessage(template, { retailer });
@@ -183,6 +207,9 @@ export function FloatingIntelligenceTasks({
   onConnect,
   onView,
   onDismiss,
+  onResume,
+  onFocusRetailer,
+  cancellationPendingIds = [],
 }: {
   copy: TenantMessages["monitor"];
   tasks: readonly FloatingIntelligenceTask[];
@@ -191,10 +218,14 @@ export function FloatingIntelligenceTasks({
   retailerPageOpen?: boolean;
   /** Preview and tests can show a requested opening without a click. Production leaves this false. */
   retailerOpeningRequested?: boolean;
+  /** Local click feedback. It does not change execution or retailer outcomes. */
+  cancellationPendingIds?: readonly string[];
   onCancel: (jobId: string) => void;
   onConnect: () => void;
-  onView: (monitorId: string, jobId: string | null) => void;
+  onView: (monitorId: string, jobId: string | null) => boolean | void;
   onDismiss: (jobId: string) => void;
+  onResume?: (jobId: string) => void;
+  onFocusRetailer?: (jobId: string) => void;
 }) {
   const link = resolveCompanionLink({ companionConnected, companionLink });
   const [openingRequested, setOpeningRequested] = useState<Record<string, boolean>>({});
@@ -260,6 +291,10 @@ export function FloatingIntelligenceTasks({
           const collected = collectedProductCount(progressInput);
           const elapsed = presentElapsed(task.progress.elapsedSeconds);
           const taskTerminal = phase === "completed" || phase === "partial" || phase === "failed" || phase === "cancelled";
+          const cancelPending = cancellationPendingVisible({
+            pending: cancellationPendingIds.includes(task.id),
+            phase,
+          });
           const actions = companionRetailerActions(
             task.sources,
             taskTerminal ? null : task.progress.currentSourceId,
@@ -312,8 +347,27 @@ export function FloatingIntelligenceTasks({
             companion: link,
             retailers: journeyRetailers,
           });
+          const assisted = task.analysisState ?? null;
+          const assistedRetailer = retailerName || copy.tasks.retailer;
+          const browserActive =
+            task.progress.acquisitionMode === "BROWSER_COMPANION" && !taskTerminal && phase !== "automatic";
+          const hideManualRetailer =
+            assisted === "preparing" ||
+            assisted === "opening" ||
+            assisted === "analyzing" ||
+            assisted === "preparing_next" ||
+            assisted === "resume" ||
+            assisted === "attention" ||
+            assisted === "reconnect" ||
+            assisted === "cancellation_requested";
           const handoff = workflow.cue === "handoff_complete" || workflow.cue === "handoff_limited" || workflow.cue === "handoff_failed";
-          const connectionFirst = workflow.primary === "connect";
+          const presentationPrimary =
+            assisted === "reconnect"
+              ? "connect"
+              : (browserActive || hideManualRetailer) && workflow.primary === "open_retailer"
+                ? "none"
+                : workflow.primary;
+          const connectionFirst = presentationPrimary === "connect";
           const tone =
             phase === "completed"
               ? "border-emerald-400/50"
@@ -325,20 +379,28 @@ export function FloatingIntelligenceTasks({
                     ? "border-white/20"
                     : "border-[#ff6600]/40";
           const bodyId = `task-body-${task.id}`;
-          const showRetailerLinks = phase === "companion_required" && workflow.cue !== "retailer_open";
+          const showRetailerLinks = phase === "companion_required" && workflow.cue !== "retailer_open" && !hideManualRetailer;
           return (
             <article
               key={task.id}
               data-floating-task={task.id}
               data-task-phase={phase}
+              data-cancellation-pending={cancelPending ? "true" : "false"}
               data-task-expanded={expanded ? "true" : "false"}
               data-workflow-cue={workflow.cue}
-              data-workflow-primary={workflow.primary}
+              data-workflow-primary={presentationPrimary}
               data-companion-link-state={link}
               className={`flex max-h-[min(70dvh,34rem)] flex-col overflow-hidden rounded-[20px] border bg-[#10131a]/95 shadow-2xl shadow-black/40 backdrop-blur ${tone}`}
             >
               <header data-task-header className="flex shrink-0 items-start gap-3 p-4 pb-3">
-                {determinate ? (
+                {cancelPending ? (
+                  <span
+                    className="mt-1 inline-block h-3.5 w-3.5 shrink-0 animate-spin rounded-full border-2 border-[#ff6600]/30 border-t-[#ff6600] motion-reduce:animate-none"
+                    data-task-progress="indeterminate"
+                    data-cancellation-indicator
+                    aria-hidden="true"
+                  />
+                ) : determinate ? (
                   <span className="mt-1 h-2.5 w-2.5 shrink-0 rounded-full bg-[#ff6600]" data-task-progress="determinate" />
                 ) : phase === "completed" ? (
                   <span className="mt-0.5 text-sm font-semibold text-emerald-300" data-task-progress="terminal" aria-hidden="true">
@@ -367,9 +429,33 @@ export function FloatingIntelligenceTasks({
                   <p className="truncate text-sm font-semibold text-white" data-task-monitor>
                     {task.monitorName}
                   </p>
-                  <p className="mt-0.5 text-sm text-white/70" data-task-state>
-                    {phaseCopy(copy, phase)}
+                  <p
+                    className={`mt-0.5 text-sm ${cancelPending ? "font-semibold text-white" : "text-white/70"}`}
+                    data-task-state
+                    data-analysis-state={assisted ?? "server"}
+                  >
+                    {cancelPending
+                      ? copy.tasks.cancellingAnalysis
+                      : assisted
+                        ? analysisCopy(copy, assisted, assistedRetailer)
+                        : phaseCopy(copy, phase)}
                   </p>
+                  {cancelPending ? (
+                    <p
+                      data-cancellation-guidance
+                      className="mt-2 rounded-2xl border border-[#ff6600]/50 bg-[#ff6600]/10 px-3 py-2 text-sm leading-6 text-white"
+                      role="status"
+                      aria-live="polite"
+                    >
+                      {copy.tasks.cancellingAnalysisSupport}
+                    </p>
+                  ) : null}
+                  {browserActive ? (
+                    <div data-analysis-guidance className="mt-2 space-y-1 text-sm leading-6 text-white/80">
+                      <p>{copy.tasks.keepChromeOpen}</p>
+                      <p>{copy.tasks.analysisManaged}</p>
+                    </div>
+                  ) : null}
                   {!expanded && (workflow.cue === "disconnected" || workflow.cue === "connecting" || workflow.cue === "unavailable") ? (
                     <p className="mt-1 text-sm leading-6 text-white/75" data-task-next>
                       {guidance({ copy, phase, cue: workflow.cue, retailer: retailerName || copy.tasks.retailer, previous })}
@@ -444,7 +530,9 @@ export function FloatingIntelligenceTasks({
                   >
                     <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#ff6600]">{copy.tasks.nextActionLabel}</p>
                     <p className="mt-1 text-sm leading-6 text-white" data-task-next data-companion-guidance>
-                      {guidance({ copy, phase, cue: workflow.cue, retailer: retailerName || copy.tasks.retailer, previous })}
+                      {assisted
+                        ? analysisCopy(copy, assisted, assistedRetailer)
+                        : guidance({ copy, phase, cue: workflow.cue, retailer: retailerName || copy.tasks.retailer, previous })}
                     </p>
                     {link === "connected" && phase === "companion_required" ? (
                       <p className="mt-1 text-sm text-emerald-200" data-companion-connected>
@@ -505,7 +593,7 @@ export function FloatingIntelligenceTasks({
                             <span className="shrink-0 text-white/70">
                               {connectionFirst && item.current
                                 ? copy.tasks.journeyStatusUpcoming
-                                : retailerStateCopy(copy, item.state, item.familiesAnalyzed)}
+                                : retailerStateCopy(copy, item.state, item.familiesAnalyzed, !taskTerminal)}
                             </span>
                           </li>
                         ))}
@@ -534,10 +622,25 @@ export function FloatingIntelligenceTasks({
               ) : null}
               {expanded ? (
                 <footer data-task-footer className="shrink-0 space-y-2 border-t border-white/10 p-4 pt-3">
+                  {assisted === "resume" && onResume ? (
+                    <button type="button" className={`${monitorPrimaryClass} w-full`} data-analysis-action="resume" onClick={() => onResume(task.id)}>
+                      {copy.tasks.resumeAnalysis}
+                    </button>
+                  ) : null}
+                  {assisted === "attention" && onFocusRetailer ? (
+                    <>
+                      <button type="button" className={`${monitorPrimaryClass} w-full`} data-analysis-action="focus" onClick={() => onFocusRetailer(task.id)}>
+                        {copy.tasks.showRetailer}
+                      </button>
+                      <p className="text-sm text-white/70" data-analysis-follow-up="resume">
+                        {copy.tasks.attentionResume}
+                      </p>
+                    </>
+                  ) : null}
                   <WorkflowActions
                     copy={copy}
                     taskId={task.id}
-                    primary={workflow.primary}
+                    primary={presentationPrimary}
                     connecting={workflow.cue === "connecting"}
                     openingRequested={workflow.cue === "opening_requested"}
                     handoff={handoff}
@@ -546,7 +649,11 @@ export function FloatingIntelligenceTasks({
                     showRetailerLinks={showRetailerLinks}
                     onConnect={onConnect}
                     onOpenRetailer={() => setOpeningRequested((current) => ({ ...current, [task.id]: true }))}
-                    onView={() => onView(task.monitorId, floatingTaskResultJobId({ phase, jobId: task.id }))}
+                    onView={() => {
+                      const started = onView(task.monitorId, floatingTaskResultJobId({ phase, jobId: task.id })) === true;
+                      const dismissId = terminalTaskDismissal({ phase, taskId: task.id, navigationStarted: started });
+                      if (dismissId) onDismiss(dismissId);
+                    }}
                   />
                   <div className="flex flex-wrap gap-2">
                     {taskTerminal ? (
@@ -557,10 +664,25 @@ export function FloatingIntelligenceTasks({
                       <button
                         type="button"
                         className={monitorDestructiveClass}
-                        disabled={phase === "cancellation_requested"}
-                        onClick={() => onCancel(task.id)}
+                        data-cancel-state={cancelPending ? "pending" : phase === "cancellation_requested" ? "requested" : "ready"}
+                        disabled={phase === "cancellation_requested" || cancelPending}
+                        aria-busy={cancelPending}
+                        onClick={() => {
+                          if (phase === "cancellation_requested" || cancelPending) return;
+                          onCancel(task.id);
+                        }}
                       >
-                        {copy.actions.cancel}
+                        {cancelPending ? (
+                          <span className="inline-flex items-center gap-2">
+                            <span
+                              className="inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-[#ff6600]/30 border-t-[#ff6600] motion-reduce:animate-none"
+                              aria-hidden="true"
+                            />
+                            {copy.tasks.cancellingAnalysis}
+                          </span>
+                        ) : (
+                          copy.actions.cancel
+                        )}
                       </button>
                     )}
                   </div>

@@ -194,10 +194,17 @@ function eligiblePartial(job: LatestIntelligenceJob): boolean {
   return job.status === "partial" && (job.familiesAnalyzed ?? 0) > 0;
 }
 
+function newestIntelligenceJob<T extends { id: string; createdAt: string }>(jobs: readonly T[]): T | null {
+  return [...jobs].sort(
+    (left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt) || right.id.localeCompare(left.id),
+  )[0] ?? null;
+}
+
 /**
  * Completed baseline stays authoritative.
  * A newer partial is reported beside it and does not replace it.
- * Without a baseline, the latest terminal partial with accepted products is shown as limited coverage.
+ * Without a completed analysis, the latest partial with accepted products is the snapshot.
+ * Running, failed, and cancelled executions are never the intelligence snapshot.
  */
 export function selectLatestIntelligence(input: {
   lastSuccessfulJobId: string | null;
@@ -206,18 +213,54 @@ export function selectLatestIntelligence(input: {
   const recorded = input.lastSuccessfulJobId
     ? input.jobs.find((job) => job.id === input.lastSuccessfulJobId)
     : undefined;
-  const baselineId = input.lastSuccessfulJobId && (!recorded || recorded.status === "completed") ? input.lastSuccessfulJobId : null;
+  const completed = newestIntelligenceJob(input.jobs.filter((job) => job.status === "completed"));
+  const baselineId =
+    completed?.id ??
+    (input.lastSuccessfulJobId && (!recorded || recorded.status === "completed") ? input.lastSuccessfulJobId : null);
   const partials = input.jobs
     .filter(eligiblePartial)
     .sort((left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt) || right.id.localeCompare(left.id));
   const newestPartial = partials[0] ?? null;
+  const baselineRecord = completed ?? recorded;
   if (baselineId) {
-    const baselineAt = recorded ? Date.parse(recorded.createdAt) : Number.POSITIVE_INFINITY;
-    const newer = recorded && newestPartial && Date.parse(newestPartial.createdAt) > baselineAt ? newestPartial.id : null;
+    const baselineAt =
+      baselineRecord && baselineRecord.id === baselineId ? Date.parse(baselineRecord.createdAt) : Number.POSITIVE_INFINITY;
+    const newer =
+      baselineRecord && newestPartial && Date.parse(newestPartial.createdAt) > baselineAt ? newestPartial.id : null;
     return { jobId: baselineId, authority: "baseline", newerPartialJobId: newer };
   }
   if (newestPartial) return { jobId: newestPartial.id, authority: "partial", newerPartialJobId: null };
   return { jobId: null, authority: "none", newerPartialJobId: null };
+}
+
+/**
+ * Completed and partial analyses stay comparable.
+ * Overlap limits stay inside the comparison itself.
+ * Running, failed, blocked, and cancelled executions are not comparison choices.
+ */
+export function executionEligibleForComparison(job: { status: string; familiesAnalyzed?: number }): boolean {
+  return job.status === "completed" || job.status === "partial";
+}
+
+/**
+ * View intelligence dismisses only that terminal task, and only after navigation starts.
+ * A different execution is left untouched.
+ */
+export function terminalTaskDismissal(input: {
+  phase: FloatingTaskPhase;
+  taskId: string;
+  navigationStarted: boolean;
+}): string | null {
+  if (!input.navigationStarted) return null;
+  if (
+    input.phase === "completed" ||
+    input.phase === "partial" ||
+    input.phase === "failed" ||
+    input.phase === "cancelled"
+  ) {
+    return input.taskId;
+  }
+  return null;
 }
 
 export function latestIntelligencePresentation(input: {
@@ -305,7 +348,7 @@ export function collectedProductCount(input: FloatingTaskInput): number | null {
   return input.familiesAnalyzed;
 }
 
-/** Completed and partial results open that execution. A failed or cancelled run keeps the last completed baseline. */
+/** Completed and partial results open that execution. A failed or cancelled run keeps the eligible intelligence snapshot. */
 export function floatingTaskResultJobId(input: { phase: FloatingTaskPhase; jobId: string }): string | null {
   if (input.phase === "completed" || input.phase === "partial") return input.jobId;
   return null;
@@ -320,24 +363,44 @@ export function monitorHasActiveExecution(
   );
 }
 
+function analyzedFamilies(job: {
+  familiesAnalyzed?: number;
+  progress?: { familiesAnalyzed?: number };
+}): number {
+  const value = job.familiesAnalyzed ?? job.progress?.familiesAnalyzed ?? 0;
+  return typeof value === "number" && Number.isFinite(value) ? value : 0;
+}
+
 /**
- * Dashboard opportunity figures follow the last completed execution.
- * A newer partial, failed, or cancelled execution must not replace that baseline.
- * A monitor with no completed execution still reports its latest job.
+ * Intelligence figures follow the latest eligible snapshot.
+ * That is the latest completed analysis, or the latest partial analysis with accepted products.
+ * Running, failed, and cancelled executions do not replace it.
  */
-export function opportunityBaselineJob<T extends { id: string; monitorId: string; status: string; createdAt: string }>(
+export function opportunityBaselineJob<
+  T extends {
+    id: string;
+    monitorId: string;
+    status: string;
+    createdAt: string;
+    familiesAnalyzed?: number;
+    progress?: { familiesAnalyzed?: number };
+  },
+>(
   jobs: readonly T[],
   monitor: { id: string; lastSuccessfulJobId: string | null },
 ): T | null {
   const owned = jobs.filter((job) => job.monitorId === monitor.id);
-  const baseline = monitor.lastSuccessfulJobId
-    ? owned.find((job) => job.id === monitor.lastSuccessfulJobId && job.status === "completed")
-    : undefined;
-  if (baseline) return baseline;
-  return owned.reduce<T | null>((latest, job) => {
-    if (!latest || Date.parse(job.createdAt) >= Date.parse(latest.createdAt)) return job;
-    return latest;
-  }, null);
+  const selection = selectLatestIntelligence({
+    lastSuccessfulJobId: monitor.lastSuccessfulJobId,
+    jobs: owned.map((job) => ({
+      id: job.id,
+      status: job.status,
+      createdAt: job.createdAt,
+      familiesAnalyzed: analyzedFamilies(job),
+    })),
+  });
+  if (!selection.jobId) return null;
+  return owned.find((job) => job.id === selection.jobId) ?? null;
 }
 
 /** A ratio is shown only when discovered families are a real denominator for analyzed families. */
@@ -373,7 +436,9 @@ export type RetailerChecklistState =
   | "completed"
   | "limited"
   | "interrupted"
+  | "cancelled"
   | "failed"
+  | "access_unavailable"
   | "not_reached"
   | "unknown";
 
@@ -428,16 +493,23 @@ export function classifyTerminalRetailer(input: {
   index: number;
   sources: readonly RetailerEvidence[];
   currentSourceId: string | null;
+  executionStatus?: string;
 }): RetailerChecklistState {
   const source = input.source;
   if (source.status === "completed") return "completed";
-  if (source.status === "failed" || source.status === "blocked" || source.status === "cancelled") return "failed";
+  if (source.status === "blocked" || source.errorCode === "ACCESS_DENIED") return "access_unavailable";
+  if (source.status === "failed") return "failed";
+  if (source.status === "cancelled") {
+    const firstCancelled = input.sources.findIndex((item) => item.status === "cancelled");
+    if (retailerFamilies(source) > 0 || input.index === firstCancelled) return "cancelled";
+    return "not_reached";
+  }
   if (!retailerWasAttempted(source)) {
     const currentIndex = input.currentSourceId
       ? input.sources.findIndex((item) => item.sourceId === input.currentSourceId)
       : -1;
     const boundary = currentIndex >= 0 ? currentIndex : lastAttemptedIndex(input.sources);
-    if (boundary < 0) return "unknown";
+    if (boundary < 0) return input.executionStatus === "cancelled" ? "not_reached" : "unknown";
     if (input.index > boundary) return "not_reached";
     if (
       input.index === boundary &&
@@ -476,16 +548,24 @@ export function retailerChecklist(input: {
       return {
         sourceId: source.sourceId,
         retailer: source.retailer,
-        state: classifyTerminalRetailer({ source, index, sources: input.sources, currentSourceId: input.currentSourceId }),
+        state: classifyTerminalRetailer({
+          source,
+          index,
+          sources: input.sources,
+          currentSourceId: input.currentSourceId,
+          executionStatus: input.status,
+        }),
         current: false,
         familiesAnalyzed,
       };
     }
     let state: RetailerChecklistState = "awaiting";
     if (source.status === "completed") state = "completed";
+    else if (source.status === "blocked" || source.errorCode === "ACCESS_DENIED") state = "access_unavailable";
     else if (source.status === "partial" && source.errorCode === "COLLECTION_INTERRUPTED") state = "interrupted";
     else if (source.status === "partial") state = "limited";
-    else if (source.status === "failed" || source.status === "blocked" || source.status === "cancelled") state = "failed";
+    else if (source.status === "cancelled") state = "cancelled";
+    else if (source.status === "failed") state = "failed";
     else if (current && input.companionPhase === "collecting") state = "collecting";
     else if (current && running) state = "interaction_required";
     return { sourceId: source.sourceId, retailer: source.retailer, state, current, familiesAnalyzed };
@@ -508,7 +588,9 @@ export function retailerProgressSummary(items: readonly { state: RetailerCheckli
   completed: number;
   limited: number;
   interrupted: number;
+  cancelled: number;
   failed: number;
+  accessUnavailable: number;
   notReached: number;
   unknown: number;
   required: number;
@@ -516,23 +598,29 @@ export function retailerProgressSummary(items: readonly { state: RetailerCheckli
   let completed = 0;
   let limited = 0;
   let interrupted = 0;
+  let cancelled = 0;
   let failed = 0;
+  let accessUnavailable = 0;
   let notReached = 0;
   let unknown = 0;
   for (const item of items) {
     if (item.state === "completed") completed += 1;
     else if (item.state === "limited") limited += 1;
     else if (item.state === "interrupted") interrupted += 1;
+    else if (item.state === "cancelled") cancelled += 1;
     else if (item.state === "failed") failed += 1;
+    else if (item.state === "access_unavailable") accessUnavailable += 1;
     else if (item.state === "not_reached") notReached += 1;
     else if (item.state === "unknown") unknown += 1;
   }
   return {
-    processed: completed + limited + interrupted + failed,
+    processed: completed + limited + interrupted + cancelled + failed + accessUnavailable,
     completed,
     limited,
     interrupted,
+    cancelled,
     failed,
+    accessUnavailable,
     notReached,
     unknown,
     required: items.length,

@@ -73,11 +73,11 @@ describe("companion bridge invalidated context", () => {
       const posted = await runBundle();
       await new Promise((resolve) => setTimeout(resolve, 20));
       assert.deepEqual(rejections, []);
-      assert.equal(posted.length, 1);
-      assert.equal(posted[0]?.origin, "http://localhost:3000");
-      assert.equal(posted[0]?.message.type, "status");
-      assert.equal(posted[0]?.message.connected, false);
-      assert.equal(posted[0]?.message.reason, "context-invalidated");
+      const status = posted.find((item) => item.message.type === "status");
+      assert.ok(status);
+      assert.equal(status?.origin, "http://localhost:3000");
+      assert.equal(status?.message.connected, false);
+      assert.equal(status?.message.reason, "context-invalidated");
     } finally {
       process.off("unhandledRejection", onRejection);
     }

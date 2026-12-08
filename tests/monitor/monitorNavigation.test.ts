@@ -288,7 +288,7 @@ describe("contextual monitor navigation", () => {
       { id: "other", monitorId: "n", status: "completed", createdAt: "2026-12-07T00:00:00.000Z" },
     ];
     assert.equal(opportunityBaselineJob(baselineJobs, { id: "m", lastSuccessfulJobId: "done" })?.id, "done");
-    assert.equal(opportunityBaselineJob(baselineJobs, { id: "m", lastSuccessfulJobId: null })?.id, "later-failed");
+    assert.equal(opportunityBaselineJob(baselineJobs, { id: "m", lastSuccessfulJobId: null })?.id, "done");
     assert.equal(opportunityBaselineJob(baselineJobs, { id: "missing", lastSuccessfulJobId: null }), null);
     assert.deepEqual(
       determinateFamilyProgress(taskInput({ phase: "extract", familiesDiscovered: 8, familiesAnalyzed: 3 })),

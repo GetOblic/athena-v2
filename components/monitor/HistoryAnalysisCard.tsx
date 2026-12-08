@@ -37,6 +37,7 @@ export function HistoryAnalysisCard({
   latest,
   selected,
   designation,
+  comparable = true,
   onOpen,
   onSelect,
 }: {
@@ -46,6 +47,7 @@ export function HistoryAnalysisCard({
   latest: boolean;
   selected: boolean;
   designation: string | null;
+  comparable?: boolean;
   onOpen: () => void;
   onSelect: () => void;
 }) {
@@ -64,6 +66,7 @@ export function HistoryAnalysisCard({
     if (state === "completed") return tasks.retailerCompleteCoverage;
     if (state === "limited") return tasks.retailerLimited;
     if (state === "interrupted") return familiesAnalyzed > 0 ? tasks.retailerInterruptedLimited : tasks.retailerInterrupted;
+    if (state === "cancelled") return tasks.retailerCancelled;
     if (state === "failed") return tasks.retailerFailed;
     if (state === "not_reached") return tasks.retailerNotReached;
     if (state === "collecting") return tasks.retailerCurrentlyCollecting;
@@ -154,7 +157,14 @@ export function HistoryAnalysisCard({
         <button type="button" className={secondaryClass} onClick={onOpen}>
           {copy.actions.openHistory}
         </button>
-        <button type="button" className={selected ? monitorNavActiveClass : secondaryClass} aria-pressed={selected} onClick={onSelect}>
+        <button
+          type="button"
+          className={selected ? monitorNavActiveClass : secondaryClass}
+          aria-pressed={selected}
+          disabled={!comparable}
+          data-comparison-eligible={comparable ? "true" : "false"}
+          onClick={onSelect}
+        >
           {selected ? copy.history.selectedComparison : copy.history.selectComparison}
         </button>
       </div>

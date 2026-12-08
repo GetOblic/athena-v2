@@ -1,7 +1,7 @@
 import { parseSfraProduct } from "../../adapters/sfra";
 import { assignmentStorageKey, commitAssignmentProgress, type AssignmentProgress, type PriorRetailerOutcome } from "./assignmentState";
 import { runAssignedCollection } from "./assignedCollection";
-import { COMPANION_COLLECTION_BOUNDS, discoverSupportedCategoryLinks } from "./collectionPlan";
+import { COMPANION_COLLECTION_BOUNDS, assessCategoryDiscovery } from "./collectionPlan";
 import { MONITOR_LIMITS } from "../../limits";
 import { canonicalPublicUrl, classifySfraEntryUrl, isHardDeniedUrl } from "../../publicPathPolicy";
 import { accessBlockReason, collectCategoryGridLinks } from "./access";
@@ -30,6 +30,7 @@ import { COMPANION_SEQUENTIAL_CONTRACT } from "./interaction";
 import { detectSfraRetailer, supportedRetailerLabelList } from "./retailers";
 import {
   ACQUISITION_TIMEOUTS_MS,
+  AcquisitionRequestError,
   isAcquisitionRequestError,
   readRetailerDocument,
   timeoutWithinDeadline,
@@ -47,6 +48,14 @@ import {
 const MARKER = "__ATHENA_MONITOR_COMPANION__";
 
 let activeCollection: { jobId: string; sourceId: string; generation: number } | null = null;
+let sessionHalted = false;
+let activePageAbort: AbortController | null = null;
+
+function haltLocalSession(): void {
+  sessionHalted = true;
+  activePageAbort?.abort();
+  activeCollection = null;
+}
 
 type CompanionChrome = {
   runtime: {
@@ -451,18 +460,28 @@ async function extensionRequest(
   return last;
 }
 
-async function discoverCategories(): Promise<{ ok: true; categories: ReturnType<typeof discoverSupportedCategoryLinks> } | { ok: false; error: string }> {
+async function discoverCategories(requestId = ""): Promise<Record<string, unknown>> {
+  if (sessionHalted) return { ok: false, error: "EXECUTION_STOPPED", requestId, synchronized: false };
+  if (activeCollection) return { ok: false, error: "COLLECTION_ACTIVE", requestId, synchronized: false };
   const page = inspectPage();
-  if (!page.retailerId) return { ok: false, error: page.unavailableReason ?? "Extraction is unavailable on this page." };
-  const blocked = accessBlockReason(200, renderedHtml());
-  if (blocked) return { ok: false, error: blocked };
-  const categories = discoverSupportedCategoryLinks(renderedHtml(), location.href);
-  const websiteUrl = `${location.origin}/`;
-  await extensionRequest("/api/monitor/companion/categories", "POST", {
-    websiteUrl,
+  if (!page.retailerId) return { ok: false, error: "NAVIGATION_REJECTED", requestId, synchronized: false };
+  const assessment = assessCategoryDiscovery(renderedHtml(), location.href);
+  if (assessment.outcome === "access_denied") {
+    return { ok: false, error: "ACCESS_DENIED", requestId, synchronized: false, categoryCount: 0 };
+  }
+  if (assessment.outcome === "unconfirmed") {
+    return { ok: false, error: "SYNC_UNCONFIRMED", requestId, synchronized: false, categoryCount: 0 };
+  }
+  if (assessment.outcome === "confirmed_empty") {
+    return { ok: false, error: "NONE_FOUND", requestId, synchronized: false, categoryCount: 0, emptyConfirmed: true };
+  }
+  const categories = assessment.categories;
+  const saved = await extensionRequest("/api/monitor/companion/categories", "POST", {
+    websiteUrl: `${location.origin}/`,
     categories: categories.map((category) => ({ url: category.url, label: category.label })),
   });
-  return { ok: true, categories };
+  if (saved.ok !== true) return { ok: false, error: "SYNC_UNCONFIRMED", requestId, synchronized: false };
+  return { ok: true, requestId, synchronized: true, categoryCount: categories.length };
 }
 
 async function finishAssigned(
@@ -625,15 +644,25 @@ async function collectAssigned(): Promise<CompanionResult> {
       });
     },
     fetchPage: async (url, control) => {
+      if (sessionHalted) throw new AcquisitionRequestError("timeout");
       const timeoutMs = control?.timeoutMs && control.timeoutMs > 0
         ? control.timeoutMs
         : timeoutWithinDeadline(ACQUISITION_TIMEOUTS_MS.product, deadlineAt, Date.now());
-      const document = await readRetailerDocument({
-        url,
-        timeoutMs,
-        init: { credentials: "include", redirect: "follow", signal: control?.signal },
-      });
-      return { status: document.status, html: document.html.slice(0, MONITOR_LIMITS.maxHtmlBytes), url: document.url };
+      const linked = new AbortController();
+      activePageAbort = linked;
+      const onParent = () => linked.abort();
+      control?.signal?.addEventListener("abort", onParent);
+      try {
+        const document = await readRetailerDocument({
+          url,
+          timeoutMs,
+          init: { credentials: "include", redirect: "follow", signal: linked.signal },
+        });
+        return { status: document.status, html: document.html.slice(0, MONITOR_LIMITS.maxHtmlBytes), url: document.url };
+      } finally {
+        control?.signal?.removeEventListener("abort", onParent);
+        if (activePageAbort === linked) activePageAbort = null;
+      }
     },
     readProduct: (html, url) => {
       const read = readFamily(html, url);
@@ -692,6 +721,7 @@ async function collectAssigned(): Promise<CompanionResult> {
       await publish({ phase: "collecting", collected, serverStatus: null });
     },
     shouldStop: async () => {
+      if (sessionHalted) return "cancel";
       const next = await extensionRequest("/api/monitor/companion/session", "GET");
       const current = next.assignment as { cancellationRequested?: boolean } | undefined;
       return current?.cancellationRequested ? "cancel" : "continue";
@@ -711,6 +741,7 @@ async function collectAssigned(): Promise<CompanionResult> {
       retailerTransition: finished.nextRetailer,
     });
     await markSupervisionPhase(jobId, sourceId, generation, "settled");
+    await supervise({ type: "collection-settled", jobId, sourceId, generation });
     await publish({
       phase: "settled",
       collected,
@@ -779,6 +810,7 @@ async function collectAssigned(): Promise<CompanionResult> {
     })),
   });
   await markSupervisionPhase(jobId, sourceId, generation, "settled");
+  await supervise({ type: "collection-settled", jobId, sourceId, generation });
   if (finished.error) {
     if (activeCollection?.generation === generation) activeCollection = null;
     await publish({
@@ -840,6 +872,11 @@ function install(): void {
   let busy = false;
   extensionChrome().runtime.onMessage.addListener((message, _sender, sendResponse) => {
     const request = message as CompanionRequest | { type?: string; jobId?: string; sourceId?: string; generation?: number };
+    if (request?.type === "halt-collection") {
+      haltLocalSession();
+      sendResponse({ ok: true, halted: true });
+      return false;
+    }
     if (request?.type === "collection-ping") {
       const alive = Boolean(
         activeCollection &&
@@ -861,7 +898,8 @@ function install(): void {
         return;
       }
       if (request?.type === "discover-categories") {
-        sendResponse(await discoverCategories());
+        const requestId = "requestId" in request && typeof request.requestId === "string" ? request.requestId : "";
+        sendResponse(await discoverCategories(requestId));
         return;
       }
       if (busy) {

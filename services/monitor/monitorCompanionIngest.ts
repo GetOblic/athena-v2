@@ -6,6 +6,7 @@
 
 import { randomUUID } from "node:crypto";
 
+import { selectableCategoryName } from "@/lib/monitor/categoryLabel";
 import {
   BROWSER_COMPANION_ACTOR,
   browserCompanionAbsoluteCap,
@@ -1046,7 +1047,7 @@ export async function saveCompanionCategories(input: {
   const seen = new Set<string>();
   for (const category of input.categories) {
     const url = typeof category.url === "string" ? category.url : "";
-    const label = typeof category.label === "string" ? category.label.trim() : "";
+    const label = typeof category.label === "string" ? selectableCategoryName(category.label, url) : null;
     if (!isMonitorCategoryUrl(source.id, url) || !label || label.length > 200) continue;
     const key = categoryKeyFromUrl(url);
     if (seen.has(key)) continue;

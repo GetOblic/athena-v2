@@ -451,17 +451,6 @@ export function defaultResultsTarget(input: {
       })),
     });
     if (selection.jobId) return { monitorId: input.selectedMonitorId, jobId: selection.jobId, state: "ready" };
-    const latestTerminal = owned
-      .filter(
-        (job) =>
-          job.monitorId === input.selectedMonitorId &&
-          job.status !== "queued" &&
-          job.status !== "processing",
-      )
-      .sort((left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt))[0];
-    if (latestTerminal) {
-      return { monitorId: input.selectedMonitorId, jobId: latestTerminal.id, state: "ready" };
-    }
     return { monitorId: input.selectedMonitorId, jobId: null, state: "unanalyzed" };
   }
   let best: { monitorId: string; jobId: string; at: string } | null = null;

@@ -2,10 +2,12 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { BrowserAssistant } from "@/components/monitor/BrowserAssistant";
 import { FloatingIntelligenceTasks, type FloatingIntelligenceTask } from "@/components/monitor/FloatingIntelligenceTasks";
 import { HistoryAnalysisCard } from "@/components/monitor/HistoryAnalysisCard";
 import { IntelligenceNetworkPanel } from "@/components/monitor/IntelligenceNetworkPanel";
 import { IntelligenceResults } from "@/components/monitor/IntelligenceResults";
+import { IntelligenceLoadingPanel } from "@/components/monitor/MonitorPendingNotice";
 import { MarketEvolution, type CustomerMarketEvolution } from "@/components/monitor/MarketEvolution";
 import { MonitorContextHeader } from "@/components/monitor/MonitorContextHeader";
 import { MonitorCreation, type CreationDraft, type CreationScope } from "@/components/monitor/MonitorCreation";
@@ -16,8 +18,23 @@ import {
   monitorPrimaryClass as primaryClass,
   monitorSecondaryClass as secondaryClass,
 } from "@/components/monitor/monitorInteraction";
+import { useBrowserAssistant } from "@/components/monitor/useBrowserAssistant";
+import { applyCategoryDiscoveryResult } from "@/lib/monitor/categoryDiscoveryUx";
+import {
+  mergeCreatedMonitor,
+  reconcileMonitorInventory,
+  terminalWorkspaceRefresh,
+  workspaceMonitorResolution,
+} from "@/lib/monitor/monitorInventory";
+import {
+  assistedAnalysisState,
+  assistantCollectionMode,
+  browserJobStartPlan,
+  collectionCommandFailure,
+  companionCollectionReadiness,
+  type CollectionReadinessReason,
+} from "@/lib/monitor/companionCollection";
 import { assessMonitorName } from "@/lib/monitor/monitorNameGuidance";
-import type { CompanionLinkState } from "@/lib/monitor/monitorWorkflowGuide";
 import type { CustomerEvolutionSummary } from "@/lib/monitor/historicalIntelligence";
 import {
   EMPTY_SCORE_DISTRIBUTION,
@@ -54,10 +71,12 @@ import {
   type CustomerIntelligenceCatalog,
   type GuidedCreationSelection,
 } from "@/lib/monitor/monitorDashboard";
+import { selectableCategoryName } from "@/lib/monitor/categoryLabel";
 import {
   createLocation,
   creationReturnLocation,
   defaultEvolutionSelection,
+  executionEligibleForComparison,
   jobsForMonitor,
   latestIntelligencePresentation,
   selectLatestIntelligence,
@@ -73,6 +92,12 @@ import {
   type MonitorWorkspaceSection,
 } from "@/lib/monitor/monitorNavigation";
 import { DEFAULT_MONITOR_COLLECTION } from "@/lib/monitor/monitorCollection";
+import {
+  analysisStartingVisible,
+  claimExclusiveAction,
+  intelligenceFrame,
+  releaseExclusiveAction,
+} from "@/lib/monitor/monitorPendingUx";
 import {
   monitorAcquisitionKind,
   monitorResultsSearchParams,
@@ -112,7 +137,15 @@ type JobSummary = {
 };
 
 function emptyScope(mode: CreationScope["mode"] = "categories"): CreationScope {
-  return { mode, categories: [], selectedKeys: [], status: "idle" };
+  return { mode, categories: [], selectedKeys: [], status: "idle", catalogLoad: "pending" };
+}
+
+function presentSelectableCategories(categories: readonly MonitorCustomerCategory[]): MonitorCustomerCategory[] {
+  return categories.flatMap((category) => {
+    const displayName = selectableCategoryName(category.displayName, category.canonicalUrl);
+    if (!displayName) return [];
+    return [{ ...category, displayName }];
+  });
 }
 
 function emptyDraft(): CreationDraft {
@@ -277,6 +310,10 @@ export function MonitorWorkspace({
   const [monitors, setMonitors] = useState<MonitorSummary[]>([]);
   const [jobs, setJobs] = useState<JobSummary[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [inventoryFailed, setInventoryFailed] = useState(false);
+  const inventoryReadyRef = useRef(false);
+  const accountRef = useRef<string | null>(null);
+  const [jobsLoaded, setJobsLoaded] = useState(false);
   const [dataReady, setDataReady] = useState(false);
   const [catalog, setCatalog] = useState<CustomerIntelligenceCatalog | null>(null);
   const [catalogLoaded, setCatalogLoaded] = useState(false);
@@ -286,6 +323,8 @@ export function MonitorWorkspace({
   const [comparisonSelection, setComparisonSelection] = useState<string[]>([]);
   const [results, setResults] = useState<CustomerIntelligenceResult[]>([]);
   const [resultsLoading, setResultsLoading] = useState(false);
+  const [boundResultsJobId, setBoundResultsJobId] = useState<string | null>(null);
+  const [resultsFailureKey, setResultsFailureKey] = useState<string | null>(null);
   const [evolutionSummary, setEvolutionSummary] = useState<CustomerEvolutionSummary | null>(null);
   const [marketEvolution, setMarketEvolution] = useState<CustomerMarketEvolution | null>(null);
   const [evolutionEvent, setEvolutionEvent] = useState("");
@@ -310,11 +349,15 @@ export function MonitorWorkspace({
   const [intelligenceAuthority, setIntelligenceAuthority] = useState<"baseline" | "partial" | "none">("none");
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [companionConnected, setCompanionConnected] = useState(false);
-  const [companionLink, setCompanionLink] = useState<CompanionLinkState>("unknown");
+  const [collectionDelivery, setCollectionDelivery] = useState<Record<string, "pending" | "failed" | "started">>({});
+  const [attentionJobs, setAttentionJobs] = useState<Record<string, boolean>>({});
+  const assistant = useBrowserAssistant(locale);
+  const companionConnected = assistant.connected;
+  const refreshAssistantRef = useRef(assistant.refresh);
+  refreshAssistantRef.current = assistant.refresh;
+  const companionLink = assistant.link;
   const [launchingMonitorId, setLaunchingMonitorId] = useState<string | null>(null);
-  const [companionNotice, setCompanionNotice] = useState<string | null>(null);
-  const [pairingCredentialId, setPairingCredentialId] = useState<string | null>(null);
+  const [cancellingJobIds, setCancellingJobIds] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [dismissedTaskIds, setDismissedTaskIds] = useState<string[]>([]);
   const resultsRequest = useRef(0);
@@ -322,10 +365,10 @@ export function MonitorWorkspace({
   const jobsRef = useRef(jobs);
   const seenActiveTasks = useRef(new Set<string>());
   const retainedTerminalTasks = useRef(new Set<string>());
+  const storedCategoryLoads = useRef(new Set<string>());
   const launchInFlight = useRef(new Set<string>());
+  const cancelInFlight = useRef(new Set<string>());
   const saveInFlight = useRef(false);
-  const connectGeneration = useRef(0);
-  const workspaceMounted = useRef(true);
   const previousJobStatus = useRef(new Map<string, string>());
   const locationRef = useRef(location);
   const showLatestRef = useRef<(monitorId: string, jobId: string | null) => Promise<void>>(async () => undefined);
@@ -371,16 +414,47 @@ export function MonitorWorkspace({
       const response = await fetch("/api/monitor", { cache: "no-store" });
       const payload = await readPayload(response);
       if (!response.ok || payload.ok !== true) {
-        setError(errorLabel(copy, String((payload.error as { code?: string } | undefined)?.code ?? "")));
+        const code = String((payload.error as { code?: string } | undefined)?.code ?? "");
+        const unauthorized = response.status === 401 || response.status === 403;
+        const next = reconcileMonitorInventory<MonitorSummary>({
+          previous: monitorsRef.current,
+          incoming: [],
+          previousAccount: accountRef.current,
+          account: null,
+          failed: true,
+          unauthorized,
+        });
+        monitorsRef.current = next;
+        setMonitors(next);
+        if (unauthorized) {
+          inventoryReadyRef.current = false;
+          accountRef.current = null;
+          setLoaded(false);
+        }
+        setInventoryFailed(!inventoryReadyRef.current);
+        setError(errorLabel(copy, code));
         return;
       }
-      const next = (payload.monitors as MonitorSummary[]) ?? [];
+      const account = typeof payload.organizationId === "string" ? payload.organizationId : null;
+      const next = reconcileMonitorInventory({
+        previous: monitorsRef.current,
+        incoming: (payload.monitors as MonitorSummary[]) ?? [],
+        previousAccount: accountRef.current,
+        account,
+        failed: false,
+        unauthorized: false,
+      });
+      accountRef.current = account;
+      inventoryReadyRef.current = true;
       monitorsRef.current = next;
       setMonitors(next);
       setOverview(readOverview(payload.overview));
-      return next;
-    } finally {
+      setInventoryFailed(false);
       setLoaded(true);
+      return next;
+    } catch {
+      if (!inventoryReadyRef.current) setInventoryFailed(true);
+      setError(copy.errors.generic);
     }
   }
 
@@ -392,6 +466,7 @@ export function MonitorWorkspace({
     const next = (payload.jobs as JobSummary[]) ?? [];
     jobsRef.current = next;
     setJobs(next);
+    setJobsLoaded(true);
     return next;
   }
 
@@ -428,47 +503,6 @@ export function MonitorWorkspace({
   }, []);
 
   useEffect(() => {
-    workspaceMounted.current = true;
-    function onCompanion(event: MessageEvent) {
-      if (event.origin !== window.location.origin) return;
-      const data = event.data as { source?: string; type?: string; connected?: boolean; reason?: string } | null;
-      if (!data || data.source !== "athena-monitor-companion") return;
-      if (data.type === "status" || data.type === "paired") {
-        if (data.reason === "context-invalidated") {
-          connectGeneration.current += 1;
-          setCompanionConnected(false);
-          setCompanionLink("unavailable");
-          setCompanionNotice(copy.intelligence.companionRefresh);
-          return;
-        }
-        if (data.connected === true) {
-          connectGeneration.current += 1;
-          setCompanionConnected(true);
-          setCompanionLink("connected");
-          setCompanionNotice(null);
-          return;
-        }
-        setCompanionConnected(false);
-        setCompanionLink((current) => (current === "connecting" ? current : "disconnected"));
-        setCompanionNotice(null);
-      }
-    }
-    function requestStatus() {
-      window.postMessage({ source: "athena-monitor-companion", type: "status", language: locale }, window.location.origin);
-    }
-    window.addEventListener("message", onCompanion);
-    document.addEventListener("visibilitychange", requestStatus);
-    window.addEventListener("focus", requestStatus);
-    requestStatus();
-    return () => {
-      workspaceMounted.current = false;
-      window.removeEventListener("message", onCompanion);
-      document.removeEventListener("visibilitychange", requestStatus);
-      window.removeEventListener("focus", requestStatus);
-    };
-  }, [copy.intelligence.companionRefresh, locale]);
-
-  useEffect(() => {
     if (activeJobs.length === 0) return;
     let stopped = false;
     const known = previousJobStatus.current;
@@ -490,17 +524,14 @@ export function MonitorWorkspace({
       setJobs(next);
       if (finished.length > 0) {
         await loadMonitors();
-        const completed = finished.find(
-          (job) =>
-            job.status === "completed" &&
-            job.progress.catalogComplete &&
-            job.progress.coverageClass !== "partial_sample" &&
-            job.progress.coverageClass !== "interrupted",
-        );
-        if (completed) {
-          go(workspaceLocation(completed.monitorId, "latest", completed.id));
-          await showLatestRef.current(completed.monitorId, completed.id);
+        const here = locationRef.current;
+        const refreshed = new Set<string>();
+        for (const job of finished) {
+          if (terminalWorkspaceRefresh({ location: here, job }) !== "refresh-latest" || refreshed.has(job.monitorId)) continue;
+          refreshed.add(job.monitorId);
+          await showLatestRef.current(job.monitorId, null);
         }
+        void refreshAssistantRef.current();
       }
       if (next.every((job) => job.status !== "queued" && job.status !== "processing")) {
         stopped = true;
@@ -526,6 +557,19 @@ export function MonitorWorkspace({
     setAppliedCreationKey(key);
   }, [catalog, location, appliedCreationKey]);
 
+  useEffect(() => {
+    if (!catalog || location.surface !== "create") return;
+    for (const sourceId of draft.sourceIds) {
+      const scope = draft.scopes[sourceId];
+      if (!scope || scope.mode === "whole_catalog" || scope.catalogLoad !== "pending") continue;
+      if (storedCategoryLoads.current.has(sourceId)) continue;
+      storedCategoryLoads.current.add(sourceId);
+      void loadStoredCategories(sourceId);
+    }
+    // Stored catalogs are read once per retailer selection. Discovery stays explicit.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [catalog, location.surface, draft.sourceIds, draft.scopes]);
+
   function clearScopedState() {
     setComparisonSelection([]);
     setMarketEvolution(null);
@@ -540,6 +584,8 @@ export function MonitorWorkspace({
     setExactScore(null);
     setResults([]);
     setResultTotal(0);
+    setBoundResultsJobId(null);
+    setResultsFailureKey(null);
     setDistribution(EMPTY_SCORE_DISTRIBUTION);
     setEvolutionSummary(null);
     setSelectedJobId(null);
@@ -563,30 +609,121 @@ export function MonitorWorkspace({
     }));
   }
 
+  async function reloadSyncedCategories(sourceId: string) {
+    const response = await fetch(`/api/monitor/companion/categories?sourceId=${encodeURIComponent(sourceId)}`, {
+      cache: "no-store",
+    });
+    const payload = await readPayload(response);
+    if (!response.ok || payload.ok !== true || !Array.isArray(payload.categories)) return;
+    const categories = presentSelectableCategories(payload.categories as MonitorCustomerCategory[]);
+    setDraft((current) => {
+      const previous = current.scopes[sourceId] ?? emptyScope("categories");
+      if (categories.length === 0 && previous.categories.length > 0) return current;
+      const merged = mergeDiscoveredCategories(previous.categories, previous.selectedKeys, categories);
+      const valid = new Set(merged.categories.map((category) => category.categoryKey));
+      const catalogLoad = merged.categories.length > 0 ? "ready" : "empty";
+      return {
+        ...current,
+        scopes: {
+          ...current.scopes,
+          [sourceId]: {
+            ...previous,
+            categories: merged.categories,
+            selectedKeys: merged.selectedKeys.filter((key) => valid.has(key)),
+            status: merged.categories.length > 0 ? "ready" : previous.status,
+            catalogLoad,
+          },
+        },
+      };
+    });
+  }
+
+  async function loadStoredCategories(sourceId: string) {
+    const source = catalog?.sources.find((item) => item.id === sourceId);
+    if (!source) return;
+    updateScope(sourceId, { catalogLoad: "loading" });
+    const browser = source.requiredCustomerAcquisitionInteraction.id === "browser_companion";
+    try {
+      let categories: MonitorCustomerCategory[] | null = null;
+      if (browser) {
+        const response = await fetch(`/api/monitor/companion/categories?sourceId=${encodeURIComponent(sourceId)}`, {
+          cache: "no-store",
+        });
+        const payload = await readPayload(response);
+        if (!response.ok || payload.ok !== true || !Array.isArray(payload.categories)) {
+          updateScope(sourceId, { catalogLoad: "failed" });
+          return;
+        }
+        categories = presentSelectableCategories(payload.categories as MonitorCustomerCategory[]);
+      } else {
+        const response = await fetch("/api/monitor/websites", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ websiteUrl: source.canonicalWebsite }),
+        });
+        const payload = await readPayload(response);
+        const website = payload.website as { state?: string; categories?: MonitorCustomerCategory[] } | undefined;
+        if (!response.ok || payload.ok !== true || !website || website.state === "temporary_error" || website.state === "unsupported" || website.state === "access_unavailable") {
+          updateScope(sourceId, { catalogLoad: "failed" });
+          return;
+        }
+        categories = presentSelectableCategories(website.categories ?? []);
+      }
+      setDraft((current) => {
+        const previous = current.scopes[sourceId] ?? emptyScope("categories");
+        if (
+          previous.notice === "synchronized" ||
+          previous.notice === "discovering" ||
+          previous.notice === "refreshing"
+        ) {
+          return current;
+        }
+        const merged = mergeDiscoveredCategories(previous.categories, previous.selectedKeys, categories ?? []);
+        const valid = new Set(merged.categories.map((category) => category.categoryKey));
+        return {
+          ...current,
+          scopes: {
+            ...current.scopes,
+            [sourceId]: {
+              ...previous,
+              categories: merged.categories,
+              selectedKeys: merged.selectedKeys.filter((key) => valid.has(key)),
+              catalogLoad: merged.categories.length > 0 ? "ready" : "empty",
+              status: previous.status === "loading" ? previous.status : merged.categories.length > 0 ? "ready" : previous.status,
+            },
+          },
+        };
+      });
+    } catch {
+      updateScope(sourceId, { catalogLoad: "failed" });
+    }
+  }
+
+  function requestStoredCategories(sourceId: string) {
+    storedCategoryLoads.current.delete(sourceId);
+    updateScope(sourceId, { catalogLoad: "pending" });
+  }
+
   async function discoverCategories(sourceId: string) {
     const source = catalog?.sources.find((item) => item.id === sourceId);
     if (!source) return;
-    updateScope(sourceId, { status: "loading" });
     const browser = source.requiredCustomerAcquisitionInteraction.id === "browser_companion";
-    const response = browser
-      ? await fetch(`/api/monitor/companion/categories?sourceId=${encodeURIComponent(sourceId)}`, {
-          cache: "no-store",
-        })
-      : await fetch("/api/monitor/websites", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ websiteUrl: source.canonicalWebsite, refresh: true }),
-        });
-    const payload = await readPayload(response);
-    if (!response.ok || payload.ok !== true) {
-      updateScope(sourceId, { status: "unavailable" });
-      setError(errorLabel(copy, String((payload.error as { code?: string } | undefined)?.code ?? "")));
-      return;
-    }
     if (!browser) {
+      updateScope(sourceId, { status: "loading", notice: null });
+      const response = await fetch("/api/monitor/websites", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ websiteUrl: source.canonicalWebsite, refresh: true }),
+      });
+      const payload = await readPayload(response);
+        if (!response.ok || payload.ok !== true) {
+        updateScope(sourceId, { status: "unavailable", notice: "retry", retailerTabOpened: false });
+        setError(errorLabel(copy, String((payload.error as { code?: string } | undefined)?.code ?? "")));
+        return;
+      }
       const website = payload.website as { state?: string; categories?: MonitorCustomerCategory[] };
       if (website.state === "temporary_error" || website.state === "unsupported") {
-        updateScope(sourceId, { status: "unavailable", categories: website.categories ?? [] });
+        updateScope(sourceId, { status: "unavailable", notice: "retry", retailerTabOpened: false });
         setError(copy.intelligence.errors.discoveryFailed);
         return;
       }
@@ -603,26 +740,44 @@ export function MonitorWorkspace({
               categories,
               selectedKeys: previous.selectedKeys.filter((key) => keys.has(key)),
               status: "ready",
+              notice: "synchronized",
+              retailerTabOpened: false,
             },
           },
         };
       });
       return;
     }
-    const categories = (payload.categories as MonitorCustomerCategory[]) ?? [];
+    const current = draft.scopes[sourceId];
+    const refreshing = (current?.categories.length ?? 0) > 0;
+    updateScope(sourceId, { status: "loading", notice: refreshing ? "refreshing" : "discovering", retailerTabOpened: false });
+    const command = await assistant.discover(sourceId);
+    if (command.opened) updateScope(sourceId, { retailerTabOpened: true });
+    let fetched: MonitorCustomerCategory[] | null = null;
+    if (command.ok && command.synchronized && command.categoryCount > 0) {
+      const response = await fetch(`/api/monitor/companion/categories?sourceId=${encodeURIComponent(sourceId)}`, {
+        cache: "no-store",
+      });
+      const payload = await readPayload(response);
+      fetched = response.ok && payload.ok === true && Array.isArray(payload.categories) ? (payload.categories as MonitorCustomerCategory[]) : null;
+    }
     setDraft((current) => {
       const previous = current.scopes[sourceId] ?? emptyScope("categories");
-      const merged = mergeDiscoveredCategories(previous.categories, previous.selectedKeys, categories);
+      const applied = applyCategoryDiscoveryResult({
+        previous,
+        command,
+        fetched,
+      });
       return {
         ...current,
+        name: current.name,
         scopes: {
           ...current.scopes,
           [sourceId]: {
             ...previous,
-            mode: "categories",
-            categories: merged.categories,
-            selectedKeys: merged.selectedKeys,
-            status: "ready",
+            ...applied,
+            catalogLoad: applied.categories.length > 0 ? "ready" : applied.notice === "empty" ? "empty" : previous.catalogLoad,
+            retailerTabOpened: false,
           },
         },
       };
@@ -636,7 +791,7 @@ export function MonitorWorkspace({
       for (const sourceId of draft.sourceIds) {
         const source = catalog.sources.find((item) => item.id === sourceId);
         if (source?.requiredCustomerAcquisitionInteraction.id !== "browser_companion") continue;
-        void discoverCategories(sourceId);
+        void reloadSyncedCategories(sourceId);
       }
     };
     document.addEventListener("visibilitychange", refresh);
@@ -644,57 +799,6 @@ export function MonitorWorkspace({
     // Refresh when the customer returns to Market scope. Selections are preserved by mergeDiscoveredCategories.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location.surface, step, catalog, draft.sourceIds]);
-
-  async function connectCompanion() {
-    if (companionLink === "connecting") return;
-    const generation = ++connectGeneration.current;
-    setCompanionLink("connecting");
-    setError(null);
-    try {
-      const response = await fetch("/api/monitor/companion/credentials", { method: "POST" });
-      const payload = await readPayload(response);
-      if (generation !== connectGeneration.current) return;
-      if (!response.ok || payload.ok !== true || typeof payload.token !== "string") {
-        setCompanionLink("disconnected");
-        setError(errorLabel(copy, String((payload.error as { code?: string } | undefined)?.code ?? "")));
-        return;
-      }
-      setPairingCredentialId(typeof payload.credentialId === "string" ? payload.credentialId : null);
-      window.postMessage(
-        {
-          source: "athena-monitor-companion",
-          type: "pair",
-          token: payload.token,
-          athenaOrigin: window.location.origin,
-          language: locale,
-        },
-        window.location.origin,
-      );
-      window.setTimeout(() => {
-        if (!workspaceMounted.current || generation !== connectGeneration.current) return;
-        setCompanionLink((current) => (current === "connecting" ? "unavailable" : current));
-      }, 4000);
-    } catch {
-      if (generation !== connectGeneration.current) return;
-      setCompanionLink("disconnected");
-      setError(copy.errors.generic);
-    }
-  }
-
-  function disconnectCompanion() {
-    if (pairingCredentialId) {
-      void fetch("/api/monitor/companion/credentials/revoke", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ credentialId: pairingCredentialId }),
-      });
-    }
-    setPairingCredentialId(null);
-    setCompanionConnected(false);
-    setCompanionLink("disconnected");
-    connectGeneration.current += 1;
-    window.postMessage({ source: "athena-monitor-companion", type: "revoke" }, window.location.origin);
-  }
 
   function scopeReady(sourceId: string): boolean {
     const source = catalog?.sources.find((item) => item.id === sourceId);
@@ -773,6 +877,18 @@ export function MonitorWorkspace({
         return;
       }
       const monitor = payload.monitor as MonitorSummary;
+      if (monitor?.id && monitor.configuration) {
+        const next = mergeCreatedMonitor(monitorsRef.current, {
+          ...monitor,
+          detectedOpportunities: monitor.detectedOpportunities ?? null,
+          scoreDistribution: monitor.scoreDistribution ?? null,
+        });
+        monitorsRef.current = next;
+        inventoryReadyRef.current = true;
+        setLoaded(true);
+        setInventoryFailed(false);
+        setMonitors(next);
+      }
       setDraft(emptyDraft());
       go(workspaceLocation(monitor.id));
       await loadMonitors();
@@ -782,20 +898,89 @@ export function MonitorWorkspace({
     }
   }
 
-  async function runMonitor(monitorId: string) {
-    if (monitorHasActiveExecution(jobsRef.current, monitorId) || launchInFlight.current.has(monitorId)) {
-      setError(null);
-      setNotice(copy.errors.activeJob);
-      return;
+  function readinessNotice(reason: CollectionReadinessReason): string {
+    if (reason === "update") return copy.assistant.updateTitle;
+    if (reason === "account") return copy.assistant.mismatchTitle;
+    if (reason === "renewal") return copy.assistant.renewalBody;
+    if (reason === "permission") return copy.assistant.retailerTitle;
+    if (reason === "collection" || reason === "discovery") return copy.tasks.alreadyRunning;
+    if (reason === "reconnect" || reason === "binding") return copy.assistant.expiredTitle;
+    return copy.assistant.unavailableTitle;
+  }
+
+  async function deliverCollection(jobId: string, mode: "start" | "resume"): Promise<boolean> {
+    setCollectionDelivery((current) => ({ ...current, [jobId]: "pending" }));
+    const result = mode === "resume" ? await assistant.resumeCollection() : await assistant.startCollection();
+    const failure = collectionCommandFailure(result.errorCode);
+    if (result.ok || failure === "active") {
+      setCollectionDelivery((current) => ({ ...current, [jobId]: "started" }));
+      setAttentionJobs((current) => ({ ...current, [jobId]: false }));
+      setNotice(null);
+      return true;
     }
+    setCollectionDelivery((current) => ({ ...current, [jobId]: "failed" }));
+    if (failure === "attention") {
+      setAttentionJobs((current) => ({ ...current, [jobId]: true }));
+      setNotice(copy.tasks.retailerNeedsAttention);
+    } else if (failure === "reconnect" || failure === "account") {
+      setNotice(copy.tasks.reconnectRequired);
+    } else {
+      setNotice(copy.tasks.resumeAnalysis);
+    }
+    return false;
+  }
+
+  async function runMonitor(monitorId: string) {
+    if (!claimExclusiveAction(launchInFlight.current, monitorId)) return;
     const monitor = monitors.find((item) => item.id === monitorId);
     const browser = monitor?.configuration.sources.some((source) => {
       const listed = catalog?.sources.find((item) => item.id === source.sourceId);
       return listed?.requiredCustomerAcquisitionInteraction.id === "browser_companion";
     });
-    launchInFlight.current.add(monitorId);
+    const active = jobsRef.current.find(
+      (job) => job.monitorId === monitorId && (job.status === "queued" || job.status === "processing"),
+    );
+    if (!browser && (active || monitorHasActiveExecution(jobsRef.current, monitorId))) {
+      setError(null);
+      setNotice(copy.errors.activeJob);
+      releaseExclusiveAction(launchInFlight.current, monitorId);
+      return;
+    }
     setLaunchingMonitorId(monitorId);
     try {
+      if (browser) {
+        const report = await assistant.prepareCollection();
+        const readiness = report
+          ? companionCollectionReadiness({
+              version: report.version,
+              protocolVersion: report.protocolVersion,
+              workspaceBinding: report.workspaceBinding,
+              connectionState: report.connectionState,
+              retailerPermissions: report.retailerPermissions,
+              requiredSourceIds: monitor?.configuration.sources.map((source) => source.sourceId) ?? [],
+              activeCollection: report.activeCollection,
+              activeDiscovery: report.activeDiscovery,
+              connectionRecovery: report.connectionRecovery,
+            })
+          : { ok: false as const, reason: "unavailable" as const };
+        const plan = browserJobStartPlan({
+          readinessOk: readiness.ok,
+          activeJob: active
+            ? { id: active.id, status: active.status, cancellationRequested: Boolean(active.cancellationRequestedAt) }
+            : null,
+        });
+        if (plan.action === "blocked") {
+          setError(null);
+          setNotice(readiness.ok ? copy.tasks.alreadyRunning : readinessNotice(readiness.reason));
+          return;
+        }
+        if (plan.action === "resume") {
+          setError(null);
+          await deliverCollection(plan.jobId, "resume");
+          await loadJobs(null);
+          return;
+        }
+      }
       const response = await fetch(`/api/monitor/${monitorId}/jobs`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -806,18 +991,28 @@ export function MonitorWorkspace({
         const code = String((payload.error as { code?: string } | undefined)?.code ?? "");
         if (code === "ACTIVE_JOB_EXISTS") {
           setError(null);
-          setNotice(copy.errors.activeJob);
+          await loadJobs(null);
+          const existing = jobsRef.current.find(
+            (job) => job.monitorId === monitorId && (job.status === "queued" || job.status === "processing"),
+          );
+          if (browser && existing) await deliverCollection(existing.id, "resume");
+          else setNotice(copy.errors.activeJob);
           return;
         }
         setError(errorLabel(copy, code));
         return;
       }
       setError(null);
-      setNotice(browser && !companionConnected ? copy.intelligence.errors.companionRequired : null);
+      const created = payload.job as JobSummary | undefined;
+      if (browser && created?.id) {
+        await deliverCollection(created.id, "start");
+      } else {
+        setNotice(null);
+      }
       await loadJobs(null);
       await loadMonitors();
     } finally {
-      launchInFlight.current.delete(monitorId);
+      releaseExclusiveAction(launchInFlight.current, monitorId);
       setLaunchingMonitorId((current) => (current === monitorId ? null : current));
     }
   }
@@ -861,6 +1056,7 @@ export function MonitorWorkspace({
 
   function toggleComparison(jobId: string) {
     const job = jobs.find((item) => item.id === jobId);
+    if (!job || !executionEligibleForComparison({ status: job.status, familiesAnalyzed: job.progress.familiesAnalyzed })) return;
     setComparisonSelection((current) => {
       if (current.includes(jobId)) return current.filter((id) => id !== jobId);
       const sameMonitor = current.filter((id) => jobs.find((item) => item.id === id)?.monitorId === job?.monitorId);
@@ -916,6 +1112,7 @@ export function MonitorWorkspace({
     },
   ) {
     setResultsLoading(true);
+    setResultsFailureKey((current) => (current === jobId ? null : current));
     const applied = {
       sort,
       level,
@@ -945,10 +1142,12 @@ export function MonitorWorkspace({
       if (requestId !== resultsRequest.current) return;
       if (!response.ok || payload.ok !== true) {
         setError(errorLabel(copy, String((payload.error as { code?: string } | undefined)?.code ?? "")));
+        setResultsFailureKey(jobId);
         return;
       }
       if (typeof payload.networkRequests === "number" && payload.networkRequests !== 0) {
         setError(copy.errors.generic);
+        setResultsFailureKey(jobId);
         return;
       }
       const job = payload.job as JobSummary | undefined;
@@ -960,6 +1159,8 @@ export function MonitorWorkspace({
       setPage(Number(payload.page ?? 1));
       setPageCount(Number(payload.pageCount ?? 1));
       setResultTotal(Number(payload.total ?? 0));
+      setBoundResultsJobId(jobId);
+      setResultsFailureKey((current) => (current === jobId ? null : current));
       setDistribution(readDistribution(payload.distribution));
       const facets = readFacets(payload.facets);
       setFilterSources(facets.sources);
@@ -983,7 +1184,6 @@ export function MonitorWorkspace({
   async function showLatest(monitorId: string, jobId: string | null) {
     const monitor = monitorsRef.current.find((item) => item.id === monitorId) ?? null;
     const owned = jobsForMonitor(jobsRef.current, monitorId);
-    const running = owned.some((job) => job.status === "queued" || job.status === "processing");
     const latest = selectLatestIntelligence({
       lastSuccessfulJobId: monitor?.lastSuccessfulJobId ?? null,
       jobs: owned.map((job) => ({
@@ -1000,9 +1200,7 @@ export function MonitorWorkspace({
           historicalJobId: jobId,
           lastSuccessfulJobId: monitor?.lastSuccessfulJobId ?? null,
         })
-      : latest.authority === "partial" && running
-        ? null
-        : latest.jobId;
+      : latest.jobId;
     setIntelligenceAuthority(jobId ? "none" : latest.authority);
     setNewerPartialJobId(jobId || latest.authority !== "baseline" ? null : latest.newerPartialJobId);
     if (!executionId) {
@@ -1010,6 +1208,7 @@ export function MonitorWorkspace({
       setSelectedJobId(null);
       setResults([]);
       setResultTotal(0);
+      setBoundResultsJobId(null);
       setDistribution(EMPTY_SCORE_DISTRIBUTION);
       setResultsLoading(false);
       return;
@@ -1121,13 +1320,21 @@ export function MonitorWorkspace({
   }
 
   async function cancelActive(jobId: string) {
-    const response = await fetch(`/api/monitor/jobs/${jobId}/cancel`, { method: "POST" });
-    const payload = await readPayload(response);
-    if (!response.ok || payload.ok !== true) {
-      setError(errorLabel(copy, String((payload.error as { code?: string } | undefined)?.code ?? "")));
-      return;
+    if (!claimExclusiveAction(cancelInFlight.current, jobId)) return;
+    setCancellingJobIds((current) => (current.includes(jobId) ? current : [...current, jobId]));
+    try {
+      const response = await fetch(`/api/monitor/jobs/${jobId}/cancel`, { method: "POST" });
+      const payload = await readPayload(response);
+      if (!response.ok || payload.ok !== true) {
+        setError(errorLabel(copy, String((payload.error as { code?: string } | undefined)?.code ?? "")));
+        return;
+      }
+      await assistant.cancelCollection();
+      await loadJobs(null);
+    } finally {
+      releaseExclusiveAction(cancelInFlight.current, jobId);
+      setCancellingJobIds((current) => current.filter((id) => id !== jobId));
     }
-    await loadJobs(null);
   }
 
   function openCreation(next: Extract<MonitorLocation, { surface: "create" }>) {
@@ -1438,6 +1645,31 @@ export function MonitorWorkspace({
   const workspaceCard = selectedMonitorId ? cards.find((card) => card.id === selectedMonitorId) ?? null : null;
   const monitorJobs = selectedMonitorId ? jobsForMonitor(jobs, selectedMonitorId) : [];
   const activeForMonitor = monitorJobs.some((job) => job.status === "queued" || job.status === "processing");
+  const requestedIntelligenceJobId =
+    location.surface === "workspace" && location.section === "latest"
+      ? location.jobId
+        ? selectResultsExecution({
+            intent: "historical",
+            selectedJobId: null,
+            historicalJobId: location.jobId,
+            lastSuccessfulJobId: workspaceMonitor?.lastSuccessfulJobId ?? null,
+          })
+        : selectLatestIntelligence({
+            lastSuccessfulJobId: workspaceMonitor?.lastSuccessfulJobId ?? null,
+            jobs: monitorJobs.map((job) => ({
+              id: job.id,
+              status: job.status,
+              createdAt: job.createdAt,
+              familiesAnalyzed: job.progress.familiesAnalyzed,
+            })),
+          }).jobId
+      : null;
+  const intelligenceView = intelligenceFrame({
+    requestedJobId: requestedIntelligenceJobId,
+    boundJobId: boundResultsJobId,
+    loading: resultsLoading,
+    failed: resultsFailureKey === requestedIntelligenceJobId,
+  });
   const presentation = latestIntelligencePresentation({
     selectedJob: selectedJob
       ? {
@@ -1494,10 +1726,35 @@ export function MonitorWorkspace({
         cancellationRequested: Boolean(job.cancellationRequestedAt),
         progress: job.progress,
         sources: job.configurationSnapshot.sources,
+        analysisState:
+          job.progress.acquisitionMode === "BROWSER_COMPANION"
+            ? assistedAnalysisState({
+                acquisitionMode: "BROWSER_COMPANION",
+                status: job.progress.status,
+                terminal: job.progress.terminal,
+                companionPhase: job.progress.companionPhase,
+                cancellationRequested: Boolean(job.cancellationRequestedAt),
+                coverageClass: job.progress.coverageClass,
+                sources: job.progress.sources,
+                delivery: collectionDelivery[job.id] ?? "none",
+                assistant: assistantCollectionMode(assistant.state),
+                attention: attentionJobs[job.id] === true,
+              })
+            : null,
       },
     ];
   });
-  const evolutionChoices = monitorJobs.filter((job) => job.status !== "queued" && job.status !== "processing");
+  const startingMonitorId = analysisStartingVisible({
+    launching: launchingMonitorId != null,
+    activeTaskVisible:
+      launchingMonitorId != null &&
+      floatingTasks.some((task) => task.monitorId === launchingMonitorId && task.active),
+  })
+    ? launchingMonitorId
+    : null;
+  const evolutionChoices = monitorJobs.filter((job) =>
+    executionEligibleForComparison({ status: job.status, familiesAnalyzed: job.progress.familiesAnalyzed }),
+  );
   const defaultPair = selectedMonitorId
     ? defaultEvolutionSelection(
         evolutionChoices.map((job) => ({
@@ -1551,16 +1808,21 @@ export function MonitorWorkspace({
           {notice}
         </p>
       ) : null}
-      {companionNotice ? (
-        <p data-companion-refresh className="mb-4 rounded-2xl border border-amber-200/30 bg-amber-400/10 px-4 py-3 text-sm text-amber-50">
-          {companionNotice}
-        </p>
-      ) : null}
+      <BrowserAssistant
+        copy={copy.assistant}
+        state={assistant.state}
+        collectionProtected={assistant.collectionProtected}
+        onActivate={() => void assistant.activate()}
+        onDisconnect={() => void assistant.disconnect()}
+        onReload={assistant.reload}
+      />
 
       {location.surface === "overview" ? (
         <MonitorDashboard
           copy={copy}
           loaded={loaded}
+          retrievalFailed={inventoryFailed && !loaded}
+          modelsReady={jobsLoaded}
           metrics={metrics}
           detectedOpportunities={overview?.complete ? overview.detectedOpportunities : null}
           distribution={overview?.complete ? overview.distribution : null}
@@ -1573,6 +1835,7 @@ export function MonitorWorkspace({
           onRun={(monitorId) => void runMonitor(monitorId)}
           onEdit={editMonitor}
           launchingMonitorId={launchingMonitorId}
+          startingMonitorId={startingMonitorId}
           locale={locale}
           collection={collection}
           onCollectionChange={setCollection}
@@ -1620,9 +1883,11 @@ export function MonitorWorkspace({
             setAppliedCreationKey(null);
             go(creationReturnLocation(location));
           }}
-          onConnectCompanion={() => void connectCompanion()}
-          onDisconnectCompanion={disconnectCompanion}
+          onConnectCompanion={() => void assistant.activate()}
+          onDisconnectCompanion={() => void assistant.disconnect()}
           onDiscoverCategories={(sourceId) => void discoverCategories(sourceId)}
+          onReloadStoredCategories={(sourceId) => requestStoredCategories(sourceId)}
+          onFocusRetailer={() => void assistant.focusRetailer()}
         />
       ) : null}
       {location.surface === "create" && (!catalog || (location.editId == null && appliedCreationKey !== creationContextKey(location))) ? (
@@ -1669,6 +1934,7 @@ export function MonitorWorkspace({
             onSection={openWorkspaceSection}
             analysisActive={activeForMonitor}
             launching={launchingMonitorId === workspaceCard.id}
+            starting={startingMonitorId === workspaceCard.id}
             onRun={() => void runMonitor(workspaceCard.id)}
             onEdit={() => editMonitor(workspaceCard.id)}
           />
@@ -1679,13 +1945,14 @@ export function MonitorWorkspace({
                   {copy.navigation.returnToLatest}
                 </button>
               ) : null}
-              {presentation === "in_progress" ? (
+              {intelligenceView === "loading" ? <IntelligenceLoadingPanel copy={copy} /> : null}
+              {intelligenceView !== "loading" && intelligenceView !== "failed" && presentation === "in_progress" ? (
                 <section data-intelligence-pending className="rounded-[24px] border border-white/10 bg-[var(--athena-card)] p-6">
                   <h3 className="text-lg font-semibold text-white">{copy.navigation.inProgress}</h3>
                   <p className="mt-2 max-w-xl text-sm leading-6 text-white/60">{copy.navigation.inProgressBody}</p>
                 </section>
               ) : null}
-              {presentation === "not_analyzed" ? (
+              {intelligenceView !== "loading" && intelligenceView !== "failed" && presentation === "not_analyzed" ? (
                 <IntelligenceResults
                   copy={copy}
                   locale={locale}
@@ -1718,7 +1985,7 @@ export function MonitorWorkspace({
                   selection="unanalyzed"
                 />
               ) : null}
-              {showLatestResults ? (
+              {intelligenceView !== "loading" && intelligenceView !== "failed" && showLatestResults ? (
                 <>
                   {newerPartialJobId && intelligenceAuthority === "baseline" ? (
                     <p className="mb-4 text-sm text-white/70" data-newer-partial-intelligence>
@@ -1733,7 +2000,14 @@ export function MonitorWorkspace({
                     <p className="mb-4 text-sm text-amber-100">{copy.states.partialBanner} {copy.states.notCompleteCatalog}</p>
                   ) : null}
                   {selectedJob?.progress.sources.some((source) => source.status === "blocked" || source.status === "failed") ? (
-                    <p className="mb-4 text-sm text-white/70">{copy.states.blockedBanner}</p>
+                    <div className="mb-4">
+                      <p className="text-sm text-white/70">{copy.states.blockedBanner}</p>
+                      {selectedJob.status !== "queued" && selectedJob.status !== "processing" ? (
+                        <p className="mt-2 text-sm text-white/70" data-retailer-attention="finished">
+                          {copy.tasks.runNewAnalysis}
+                        </p>
+                      ) : null}
+                    </div>
                   ) : null}
                   {evolutionSummary && !evolutionSummary.comprehensive ? (
                     <p className="mb-4 text-sm text-amber-100" data-results-evolution-limit>
@@ -1893,6 +2167,7 @@ export function MonitorWorkspace({
                           latest={workspaceMonitor?.lastSuccessfulJobId === job.id}
                           selected={comparisonSelection.includes(job.id)}
                           designation={designation}
+                          comparable={executionEligibleForComparison({ status: job.status, familiesAnalyzed: job.progress.familiesAnalyzed })}
                           onOpen={() => openHistoricalIntelligence(job.id)}
                           onSelect={() => toggleComparison(job.id)}
                         />
@@ -1905,18 +2180,42 @@ export function MonitorWorkspace({
           ) : null}
         </div>
       ) : null}
-      {location.surface === "workspace" && loaded && !workspaceCard ? (
-        <p className="text-sm text-white/70">{copy.errors.notFound}</p>
+      {workspaceMonitorResolution({
+        requested: location.surface === "workspace",
+        present: Boolean(workspaceCard),
+        inventoryReady: loaded,
+        inventoryFailed,
+      }) === "preparing" ? (
+        <p className="text-sm text-white/70" data-monitor-preparing>
+          {copy.errors.preparingMonitor}
+        </p>
+      ) : null}
+      {workspaceMonitorResolution({
+        requested: location.surface === "workspace",
+        present: Boolean(workspaceCard),
+        inventoryReady: loaded,
+        inventoryFailed,
+      }) === "missing" ? (
+        <p className="text-sm text-white/70" data-monitor-missing>
+          {copy.errors.notFound}
+        </p>
       ) : null}
       <FloatingIntelligenceTasks
         copy={copy}
         tasks={floatingTasks}
         companionConnected={companionConnected}
         companionLink={companionLink}
+        cancellationPendingIds={cancellingJobIds}
         onCancel={(jobId) => void cancelActive(jobId)}
-        onConnect={() => void connectCompanion()}
-        onView={(monitorId, jobId) => go(workspaceLocation(monitorId, "latest", jobId))}
+        onConnect={() => void assistant.activate()}
+        onView={(monitorId, jobId) => {
+          if (!monitorId) return false;
+          go(workspaceLocation(monitorId, "latest", jobId));
+          return true;
+        }}
         onDismiss={(jobId) => setDismissedTaskIds((current) => (current.includes(jobId) ? current : [...current, jobId]))}
+        onResume={(jobId) => void deliverCollection(jobId, "resume")}
+        onFocusRetailer={() => void assistant.focusRetailer()}
       />
     </div>
   );

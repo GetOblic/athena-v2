@@ -1,0 +1,923 @@
+{
+  "release": "monitor-4",
+  "freezeTimestampUtc": "2026-12-08T19:26:26Z",
+  "sessionBranch": "session/20261208-monitor-4",
+  "sessionWorktree": "/Users/laurentcohen/Athena/athena-v3-monitor-4",
+  "releaseParentSha": "1d0ea67a726336a49ee5ac06923f779d9c76a893",
+  "targetRemoteBranch": "origin/v3-development",
+  "pushed": false,
+  "productionChanged": false,
+  "databaseChanged": false,
+  "ctoLocalQa": "ACCEPTED",
+  "deploymentAuthorization": "GRANTED_FOR_FREEZE_ONLY",
+  "scopeReconciliation": {
+    "baseline": "Accepted Monitor-3 production baseline 1d0ea67a726336a49ee5ac06923f779d9c76a893",
+    "method": "Git delta of the session worktree against that parent, reconciled with accepted Monitor-4 gate reports through the final asynchronous UX polish.",
+    "included": [
+      "UX-01 through UX-17 cumulative Monitor experience corrections present in the session worktree",
+      "UX-18 starting analysis, UX-19 cancellation pending, and UX-20 intelligence loading",
+      "Category label sanitation and discovery failure classification",
+      "Collection supervision, terminal reconciliation, cancellation, and retailer outcome integrity",
+      "Previous intelligence preservation and overview/workspace consistency",
+      "Comparison eligibility corrections",
+      "Floating task lifecycle corrections",
+      "Browser Assistant 0.4.0, including automated browser-assisted orchestration",
+      "Chrome status feedback-loop correction",
+      "MAIN-world presence detection",
+      "Secure origin-bound connection recovery",
+      "Explicit reconnection and quarantine recovery",
+      "Legacy protocol compatibility protections",
+      "Six-language Monitor copy in lib/tenantI18n/monitorCopy.ts for en, fr, es, it, de, and pt",
+      "Associated Monitor regression tests"
+    ],
+    "languageCatalogNote": "messages/en.ts, fr.ts, es.ts, it.ts, de.ts, and pt.ts already compose monitorCopy and did not themselves change.",
+    "excluded": [
+      "No credentials, environment files, temporary QA artifacts, or generated .next output",
+      "No database migrations",
+      "No worker entrypoint changes",
+      "No files from the original Athena development worktree"
+    ],
+    "unrelatedFilesIncluded": false
+  },
+  "changedFiles": {
+    "added": [
+      "app/api/monitor/companion/binding/route.ts",
+      "app/api/monitor/companion/connection/release/route.ts",
+      "components/monitor/BrowserAssistant.tsx",
+      "components/monitor/MonitorPendingNotice.tsx",
+      "components/monitor/useBrowserAssistant.ts",
+      "lib/monitor/browserAssistant.ts",
+      "lib/monitor/browserAssistantDistribution.ts",
+      "lib/monitor/browserAssistantPresence.ts",
+      "lib/monitor/categoryDiscoveryUx.ts",
+      "lib/monitor/categoryLabel.ts",
+      "lib/monitor/companionBridgeClient.ts",
+      "lib/monitor/companionCollection.ts",
+      "lib/monitor/companionLogout.ts",
+      "lib/monitor/monitorInventory.ts",
+      "lib/monitor/monitorPendingUx.ts",
+      "prototype/monitor/chrome-companion/presence.js",
+      "prototype/monitor/chrome-companion/src/bridgeInjection.ts",
+      "prototype/monitor/chrome-companion/src/collectionAdmission.ts",
+      "prototype/monitor/chrome-companion/src/collectionRuntime.ts",
+      "prototype/monitor/chrome-companion/src/commandDispatch.ts",
+      "prototype/monitor/chrome-companion/src/commandProtocol.ts",
+      "prototype/monitor/chrome-companion/src/discoveryControl.ts",
+      "prototype/monitor/chrome-companion/src/discoveryRuntime.ts",
+      "prototype/monitor/chrome-companion/src/presence.ts",
+      "tests/monitor/browserAssistantGate.test.ts",
+      "tests/monitor/companionCollectionGate.test.ts",
+      "tests/monitor/companionCommandFoundation.test.ts",
+      "tests/monitor/companionDiscoveryGate.test.ts",
+      "tests/monitor/companionLogoutGate.test.ts",
+      "tests/monitor/gateM463Experience.test.ts",
+      "tests/monitor/gateM465ChromeStability.test.ts",
+      "tests/monitor/gateM467ConnectionRecovery.test.ts",
+      "tests/monitor/gateM468Corrections.test.ts",
+      "tests/monitor/monitorPendingUx.test.ts",
+      "docs/releases/monitor-4-release-manifest.json"
+    ],
+    "modified": [
+      "components/auth/LogoutCta.tsx",
+      "components/monitor/FloatingIntelligenceTasks.tsx",
+      "components/monitor/HistoryAnalysisCard.tsx",
+      "components/monitor/IntelligenceResults.tsx",
+      "components/monitor/MonitorContextHeader.tsx",
+      "components/monitor/MonitorCreation.tsx",
+      "components/monitor/MonitorDashboard.tsx",
+      "components/monitor/MonitorWorkspace.tsx",
+      "lib/monitor/monitorDashboard.ts",
+      "lib/monitor/monitorNavigation.ts",
+      "lib/monitor/monitorWorkspaceModel.ts",
+      "lib/tenantI18n/monitorCopy.ts",
+      "prototype/monitor/chrome-companion/background.js",
+      "prototype/monitor/chrome-companion/bridge.js",
+      "prototype/monitor/chrome-companion/build.mjs",
+      "prototype/monitor/chrome-companion/content.js",
+      "prototype/monitor/chrome-companion/manifest.json",
+      "prototype/monitor/chrome-companion/popup.js",
+      "prototype/monitor/chrome-companion/src/background.ts",
+      "prototype/monitor/chrome-companion/src/bridge.ts",
+      "prototype/monitor/chrome-companion/src/collectionPlan.ts",
+      "prototype/monitor/chrome-companion/src/content.ts",
+      "prototype/monitor/chrome-companion/src/copy.ts",
+      "prototype/monitor/chrome-companion/src/model.ts",
+      "prototype/monitor/chrome-companion/src/popup.ts",
+      "prototype/monitor/chrome-companion/src/supervision.ts",
+      "services/monitor/monitorAuthorization.ts",
+      "services/monitor/monitorCompanionAuth.ts",
+      "services/monitor/monitorCompanionIngest.ts",
+      "services/monitor/monitorCustomerApi.ts",
+      "services/monitor/monitorService.ts",
+      "tests/monitor/acquisitionReliability.test.ts",
+      "tests/monitor/chromeCompanionOrigin.test.ts",
+      "tests/monitor/companionBridgeContext.test.ts",
+      "tests/monitor/companionHandoff.test.ts",
+      "tests/monitor/gateM39aInteraction.test.ts",
+      "tests/monitor/gateM39bActivationGuidance.test.ts",
+      "tests/monitor/guidedCreationUx.test.ts",
+      "tests/monitor/marketIntelligenceExperience.test.ts",
+      "tests/monitor/monitorNavigation.test.ts",
+      "tests/monitor/monitorRuntimeDictionary.test.ts",
+      "tests/monitor/sequentialCompanion.test.ts"
+    ],
+    "deleted": [],
+    "productFileCount": 76,
+    "releaseFileCountIncludingManifest": 77,
+    "inventory": [
+      {
+        "path": "app/api/monitor/companion/binding/route.ts",
+        "status": "added",
+        "classification": "web",
+        "bytes": 368,
+        "sha256": "519785d3c4aaf9d36b74458d689240a664011de6828925971228b30768d17951"
+      },
+      {
+        "path": "app/api/monitor/companion/connection/release/route.ts",
+        "status": "added",
+        "classification": "web",
+        "bytes": 404,
+        "sha256": "3ccb5e9f78ff3b5e124b2419099e1ab5d582c3ad039e532a7db586a5bff52c1f"
+      },
+      {
+        "path": "components/auth/LogoutCta.tsx",
+        "status": "modified",
+        "classification": "web",
+        "bytes": 2265,
+        "sha256": "0c9839ae5f091737a7e19a78953cfaef333d95216cc71d662864b7077449fb81"
+      },
+      {
+        "path": "components/monitor/BrowserAssistant.tsx",
+        "status": "added",
+        "classification": "web",
+        "bytes": 6011,
+        "sha256": "177421d95c41c4389595a7e56a5b448872abdaf43e8999810642493ebf3fd5a1"
+      },
+      {
+        "path": "components/monitor/FloatingIntelligenceTasks.tsx",
+        "status": "modified",
+        "classification": "web",
+        "bytes": 37914,
+        "sha256": "f1c14e0308365765ea4384f40c8acc5b344e7dd9c69a74fa29c8ee0defc46df1"
+      },
+      {
+        "path": "components/monitor/HistoryAnalysisCard.tsx",
+        "status": "modified",
+        "classification": "web",
+        "bytes": 7351,
+        "sha256": "283f91a27573afada700eb9e4619fb1eb8ca37a2cf828aea807c6c435d0f975f"
+      },
+      {
+        "path": "components/monitor/IntelligenceResults.tsx",
+        "status": "modified",
+        "classification": "web",
+        "bytes": 14236,
+        "sha256": "1f5510ece261844120b29f091aa8d4ebe8adc1714c213c44aa25d4d46c6e8f82"
+      },
+      {
+        "path": "components/monitor/MonitorContextHeader.tsx",
+        "status": "modified",
+        "classification": "web",
+        "bytes": 4628,
+        "sha256": "ab4f659e765eba652d3339adb43b9fecd1f8a8f59f9a009930e1d01e31884372"
+      },
+      {
+        "path": "components/monitor/MonitorCreation.tsx",
+        "status": "modified",
+        "classification": "web",
+        "bytes": 43560,
+        "sha256": "58c3dcf5416e6fb582675ab13a384eb3c5ba631b661d02e07833f8eeb668f24e"
+      },
+      {
+        "path": "components/monitor/MonitorDashboard.tsx",
+        "status": "modified",
+        "classification": "web",
+        "bytes": 24727,
+        "sha256": "eb61e28819bf1d82c87e1b2fae467cbc8cec77ceea61e72f59be779459af5cab"
+      },
+      {
+        "path": "components/monitor/MonitorPendingNotice.tsx",
+        "status": "added",
+        "classification": "web",
+        "bytes": 2334,
+        "sha256": "dcd9bffcf8ebc49c8289a8c4837d11dc2bf762f269a7ff03182a09a3f53f2f18"
+      },
+      {
+        "path": "components/monitor/MonitorWorkspace.tsx",
+        "status": "modified",
+        "classification": "web",
+        "bytes": 90928,
+        "sha256": "24b9bf54c5b09a376a019f935cd89fb7ee73f15d8710c352b20d6a94e35f9294"
+      },
+      {
+        "path": "components/monitor/useBrowserAssistant.ts",
+        "status": "added",
+        "classification": "web",
+        "bytes": 11917,
+        "sha256": "2a217f133873ba9d959da21aaec4476ad1bd897153e1a017af7db8ded63452e6"
+      },
+      {
+        "path": "lib/monitor/browserAssistant.ts",
+        "status": "added",
+        "classification": "web",
+        "bytes": 5945,
+        "sha256": "9b78b0d04924e5edeea92664a01a31c109544678a2a47377b1e170ffe7af8b7e"
+      },
+      {
+        "path": "lib/monitor/browserAssistantDistribution.ts",
+        "status": "added",
+        "classification": "web",
+        "bytes": 539,
+        "sha256": "55d9926e83cc65e76a4a572134ce5e9ae19dc01d57ad34ef9bf8d8646c55481a"
+      },
+      {
+        "path": "lib/monitor/browserAssistantPresence.ts",
+        "status": "added",
+        "classification": "web",
+        "bytes": 681,
+        "sha256": "f46ea659240ff9ac84e5e4adedc34884300c44f9fa06a4b2355e8658127cc164"
+      },
+      {
+        "path": "lib/monitor/categoryDiscoveryUx.ts",
+        "status": "added",
+        "classification": "web",
+        "bytes": 2911,
+        "sha256": "84b8896f78672fb06ece5e07be52b93eca4684013467759904f53849b6e5911f"
+      },
+      {
+        "path": "lib/monitor/categoryLabel.ts",
+        "status": "added",
+        "classification": "web",
+        "bytes": 2666,
+        "sha256": "cacc275085fa3ecb049848f78bb7f7b290e1db716101846823f0b259a13dea33"
+      },
+      {
+        "path": "lib/monitor/companionBridgeClient.ts",
+        "status": "added",
+        "classification": "web",
+        "bytes": 15616,
+        "sha256": "5237f89d2bf5fee6022ad5ca1a8013b1e27923e04592f69a5a9f7bfaccc558e9"
+      },
+      {
+        "path": "lib/monitor/companionCollection.ts",
+        "status": "added",
+        "classification": "web",
+        "bytes": 5839,
+        "sha256": "e3070bd1757329711006bf1ae0844bbc33ed1d56896c8624617c6c383e854fd4"
+      },
+      {
+        "path": "lib/monitor/companionLogout.ts",
+        "status": "added",
+        "classification": "web",
+        "bytes": 7058,
+        "sha256": "e5ff3666a2cc903ec0a6fde7af0a84368dcab5f49660f6132a2113f6860cf8b0"
+      },
+      {
+        "path": "lib/monitor/monitorDashboard.ts",
+        "status": "modified",
+        "classification": "web",
+        "bytes": 23920,
+        "sha256": "4f3e15446a31951ce788091eb93d9393ccc093e6bbaefd89adcda1f6496e4b7b"
+      },
+      {
+        "path": "lib/monitor/monitorInventory.ts",
+        "status": "added",
+        "classification": "web",
+        "bytes": 2353,
+        "sha256": "71ef8c7ed0986ed1609684ea988a98cb9b2860bdb327d90c776256f56fd9139e"
+      },
+      {
+        "path": "lib/monitor/monitorNavigation.ts",
+        "status": "modified",
+        "classification": "web",
+        "bytes": 25739,
+        "sha256": "3dd44887fc15c2394021a850575b068c44ec99f43f92b8bfe24095eafd7c5a01"
+      },
+      {
+        "path": "lib/monitor/monitorPendingUx.ts",
+        "status": "added",
+        "classification": "web",
+        "bytes": 1961,
+        "sha256": "4cc98b58cb03cb490193d9db003278afe140222ccef8b37afcfaafb010ef2b8a"
+      },
+      {
+        "path": "lib/monitor/monitorWorkspaceModel.ts",
+        "status": "modified",
+        "classification": "web",
+        "bytes": 20501,
+        "sha256": "50c484160d3ad8c7929d3a9e5e6dc5e955d7a0e70c4499d1694c326657c33564"
+      },
+      {
+        "path": "lib/tenantI18n/monitorCopy.ts",
+        "status": "modified",
+        "classification": "web",
+        "bytes": 228925,
+        "sha256": "f77d770bf73aec268576518d769cbe7b0cc4296451dd92f13178d9b7bb6e078c"
+      },
+      {
+        "path": "prototype/monitor/chrome-companion/background.js",
+        "status": "modified",
+        "classification": "browser_assistant",
+        "bytes": 121277,
+        "sha256": "255913f6132cd3d1379d3c56abc56f023380eef655258cf46770e256c20598dc"
+      },
+      {
+        "path": "prototype/monitor/chrome-companion/bridge.js",
+        "status": "modified",
+        "classification": "browser_assistant",
+        "bytes": 8113,
+        "sha256": "c3fa46fa5a69472b2a35516c622fd8687815e7f4a2061ef7f1beaf52646165c4"
+      },
+      {
+        "path": "prototype/monitor/chrome-companion/build.mjs",
+        "status": "modified",
+        "classification": "browser_assistant",
+        "bytes": 945,
+        "sha256": "840f38f455d024e15754ac0fcdcaba4aae261ecf276ed589ec345aa4e6b843f8"
+      },
+      {
+        "path": "prototype/monitor/chrome-companion/content.js",
+        "status": "modified",
+        "classification": "browser_assistant",
+        "bytes": 758220,
+        "sha256": "57341c11e858407e8f5015d1e734f6b5ed491110bb019a7a38f675e19f57293e"
+      },
+      {
+        "path": "prototype/monitor/chrome-companion/manifest.json",
+        "status": "modified",
+        "classification": "browser_assistant",
+        "bytes": 1228,
+        "sha256": "1c090673add35164545296484c30b468727666f2f7e9e6d55f76c91800dd8b22"
+      },
+      {
+        "path": "prototype/monitor/chrome-companion/popup.js",
+        "status": "modified",
+        "classification": "browser_assistant",
+        "bytes": 49813,
+        "sha256": "32559c757b1c723366c7327720c2059b707071badab0f1e1f91847df08e488d2"
+      },
+      {
+        "path": "prototype/monitor/chrome-companion/presence.js",
+        "status": "added",
+        "classification": "browser_assistant",
+        "bytes": 349,
+        "sha256": "b86c14c5d3e608a54b35f80b11cb27ce5c6c376dd28924ed7ef17da3b99b7a62"
+      },
+      {
+        "path": "prototype/monitor/chrome-companion/src/background.ts",
+        "status": "modified",
+        "classification": "browser_assistant",
+        "bytes": 28782,
+        "sha256": "1aeed0384b85a19c7d3e03b6d1a940fc08d403ffd6aace6b3440766de16e8908"
+      },
+      {
+        "path": "prototype/monitor/chrome-companion/src/bridge.ts",
+        "status": "modified",
+        "classification": "browser_assistant",
+        "bytes": 5715,
+        "sha256": "2d24323a35892814bf07ac726a99c448ae94f3bb12b753d01c49b48c79de397b"
+      },
+      {
+        "path": "prototype/monitor/chrome-companion/src/bridgeInjection.ts",
+        "status": "added",
+        "classification": "browser_assistant",
+        "bytes": 1666,
+        "sha256": "17056c37dd7427ee6c048e48edfa7cd9209d3ad7bd09d4454926054e4060134d"
+      },
+      {
+        "path": "prototype/monitor/chrome-companion/src/collectionAdmission.ts",
+        "status": "added",
+        "classification": "browser_assistant",
+        "bytes": 15026,
+        "sha256": "9dc52a50c2b7c3a492f8e039896262bcd5bdb5a9eaf8316b2c58d35c83e64b52"
+      },
+      {
+        "path": "prototype/monitor/chrome-companion/src/collectionPlan.ts",
+        "status": "modified",
+        "classification": "browser_assistant",
+        "bytes": 15207,
+        "sha256": "0d74f8d82bdf392f9d2d4b5582078d7e6eb818736f5e6e9cceb220698012a1cf"
+      },
+      {
+        "path": "prototype/monitor/chrome-companion/src/collectionRuntime.ts",
+        "status": "added",
+        "classification": "browser_assistant",
+        "bytes": 22414,
+        "sha256": "16f096c7cf2957e2c5a48e73be160570b00d11cce839fdcb1c79c52ffd1ac708"
+      },
+      {
+        "path": "prototype/monitor/chrome-companion/src/commandDispatch.ts",
+        "status": "added",
+        "classification": "browser_assistant",
+        "bytes": 25356,
+        "sha256": "7c7e02613f4e94f501fb248b53106579a92a82237792155efca8ad2538f7decf"
+      },
+      {
+        "path": "prototype/monitor/chrome-companion/src/commandProtocol.ts",
+        "status": "added",
+        "classification": "browser_assistant",
+        "bytes": 19661,
+        "sha256": "1346fe47003f94f39f3256ee86e47dcb9a8ada9424fc5e7f410219111e2387a6"
+      },
+      {
+        "path": "prototype/monitor/chrome-companion/src/content.ts",
+        "status": "modified",
+        "classification": "browser_assistant",
+        "bytes": 34623,
+        "sha256": "f5a909455a33ac7740caea27ae7b3ce2c6eb2dd653b9142f5636275aed51874d"
+      },
+      {
+        "path": "prototype/monitor/chrome-companion/src/copy.ts",
+        "status": "modified",
+        "classification": "browser_assistant",
+        "bytes": 19270,
+        "sha256": "a23a2fda0468ec638b5f369b7feddc5bb19cb89fb0a542081fcac1c912ae53bb"
+      },
+      {
+        "path": "prototype/monitor/chrome-companion/src/discoveryControl.ts",
+        "status": "added",
+        "classification": "browser_assistant",
+        "bytes": 9784,
+        "sha256": "3ea5e5d33258cba212c0f1e7e09fa8e87a77160ebb5e08357f675444c1ff61df"
+      },
+      {
+        "path": "prototype/monitor/chrome-companion/src/discoveryRuntime.ts",
+        "status": "added",
+        "classification": "browser_assistant",
+        "bytes": 8770,
+        "sha256": "8f5f80484a5953ecad415f36b6a69d1da9c9007fb65aa3c22cf2e5d070fb0eb8"
+      },
+      {
+        "path": "prototype/monitor/chrome-companion/src/model.ts",
+        "status": "modified",
+        "classification": "browser_assistant",
+        "bytes": 13976,
+        "sha256": "9b654eee2b2bc1c4f44c70e33b805e94c0381dc4fa4c41bd586397b8b3936e65"
+      },
+      {
+        "path": "prototype/monitor/chrome-companion/src/popup.ts",
+        "status": "modified",
+        "classification": "browser_assistant",
+        "bytes": 22861,
+        "sha256": "555190d0d7253e5e9976600f86b9f3c49afa00590ab6e28e894c5dc5f7801021"
+      },
+      {
+        "path": "prototype/monitor/chrome-companion/src/presence.ts",
+        "status": "added",
+        "classification": "browser_assistant",
+        "bytes": 412,
+        "sha256": "d19e0683aedca9b9636a658c06e2cadcf5f5c7c4cc887a110825e3ef579a2c0f"
+      },
+      {
+        "path": "prototype/monitor/chrome-companion/src/supervision.ts",
+        "status": "modified",
+        "classification": "browser_assistant",
+        "bytes": 15055,
+        "sha256": "5779c58f260c2fa653af4ebbb32a7cd18d1bceda3a2cd8cf673f421295269258"
+      },
+      {
+        "path": "services/monitor/monitorAuthorization.ts",
+        "status": "modified",
+        "classification": "web",
+        "bytes": 2672,
+        "sha256": "3f4ab63f6d649fb6bd4d81b5d72453b7260ec5188cd11c6253a402f24cb01dcf"
+      },
+      {
+        "path": "services/monitor/monitorCompanionAuth.ts",
+        "status": "modified",
+        "classification": "web",
+        "bytes": 7170,
+        "sha256": "c9d30673817f3234769f3eee0c78b35f5abcb94e55252d1e1490b58386247bd8"
+      },
+      {
+        "path": "services/monitor/monitorCompanionIngest.ts",
+        "status": "modified",
+        "classification": "web",
+        "bytes": 39726,
+        "sha256": "c0741a6f9351f18f427f11f5d05efe2a898bab847584bb177e234a5f97f016eb"
+      },
+      {
+        "path": "services/monitor/monitorCustomerApi.ts",
+        "status": "modified",
+        "classification": "web",
+        "bytes": 43688,
+        "sha256": "d995b76050ba836f366596b1e9979a69fca3f64e221803c48a306365495ba25b"
+      },
+      {
+        "path": "services/monitor/monitorService.ts",
+        "status": "modified",
+        "classification": "web",
+        "bytes": 48036,
+        "sha256": "30c209b804a4593bf853fcb3ad7c3b2b882f237693ae14e6684580604d66ae46"
+      },
+      {
+        "path": "tests/monitor/acquisitionReliability.test.ts",
+        "status": "modified",
+        "classification": "tests",
+        "bytes": 25805,
+        "sha256": "02e16dfa99422fd8aa93d2fc0c481341e1429a4ff7507fa907fd1bc25859e003"
+      },
+      {
+        "path": "tests/monitor/browserAssistantGate.test.ts",
+        "status": "added",
+        "classification": "tests",
+        "bytes": 30281,
+        "sha256": "50266607e2932c20d82f97e85e7054e30980e56fd8b44cde13033f14308d6018"
+      },
+      {
+        "path": "tests/monitor/chromeCompanionOrigin.test.ts",
+        "status": "modified",
+        "classification": "tests",
+        "bytes": 8509,
+        "sha256": "6ec5f46709d55a0f91e22e9d3c2b74562aed583f07690a4a9777831d14c882dc"
+      },
+      {
+        "path": "tests/monitor/companionBridgeContext.test.ts",
+        "status": "modified",
+        "classification": "tests",
+        "bytes": 3431,
+        "sha256": "f8b2b033c7c8f330f8827ef2463ceb9ca178d45dfff874343eba8552ed97f5b0"
+      },
+      {
+        "path": "tests/monitor/companionCollectionGate.test.ts",
+        "status": "added",
+        "classification": "tests",
+        "bytes": 26412,
+        "sha256": "e4523d0e399125148213ef8e311817c636238fc0b31a6e9627a86203fb6af325"
+      },
+      {
+        "path": "tests/monitor/companionCommandFoundation.test.ts",
+        "status": "added",
+        "classification": "tests",
+        "bytes": 24376,
+        "sha256": "a0548fd99ac9c061744269afe7a84d31b93e2ead4c580d6192c648a0b0135d99"
+      },
+      {
+        "path": "tests/monitor/companionDiscoveryGate.test.ts",
+        "status": "added",
+        "classification": "tests",
+        "bytes": 19009,
+        "sha256": "ad4c09c0aa286c980386250d37dec7cbca167afc3151d25895b4f3d1594f6fa1"
+      },
+      {
+        "path": "tests/monitor/companionHandoff.test.ts",
+        "status": "modified",
+        "classification": "tests",
+        "bytes": 16460,
+        "sha256": "11ba4dfccbb99645569de356cac49773ce8e38845a06875cd6479f7a8ffee8f4"
+      },
+      {
+        "path": "tests/monitor/companionLogoutGate.test.ts",
+        "status": "added",
+        "classification": "tests",
+        "bytes": 35333,
+        "sha256": "59412bebaadfbfe54c15eebca179e8ae1e9a83d6fdd3efc41d5c4793a31cc856"
+      },
+      {
+        "path": "tests/monitor/gateM39aInteraction.test.ts",
+        "status": "modified",
+        "classification": "tests",
+        "bytes": 17948,
+        "sha256": "e3d6cc1668953c174767fd11d9a9f55cb62341791bb3a4be9934399e91231f74"
+      },
+      {
+        "path": "tests/monitor/gateM39bActivationGuidance.test.ts",
+        "status": "modified",
+        "classification": "tests",
+        "bytes": 18337,
+        "sha256": "804666cb13b6fcc8c7bf18f6cf844b6ced55a790dbb30053927f9a650c8411b0"
+      },
+      {
+        "path": "tests/monitor/gateM463Experience.test.ts",
+        "status": "added",
+        "classification": "tests",
+        "bytes": 25431,
+        "sha256": "d25a1cb15e85d17a55853da681a24353dd27bf93241dee9638c9b5905998059c"
+      },
+      {
+        "path": "tests/monitor/gateM465ChromeStability.test.ts",
+        "status": "added",
+        "classification": "tests",
+        "bytes": 18865,
+        "sha256": "59cedd6bc6244c585e47cb7ac8ae4be32a829b7fb0758a9928565c515aa650e3"
+      },
+      {
+        "path": "tests/monitor/gateM467ConnectionRecovery.test.ts",
+        "status": "added",
+        "classification": "tests",
+        "bytes": 37644,
+        "sha256": "2bc3129d07763da6410495c149c2ad10efb79c4afcb87c2020cc11c7e8c517ab"
+      },
+      {
+        "path": "tests/monitor/gateM468Corrections.test.ts",
+        "status": "added",
+        "classification": "tests",
+        "bytes": 22036,
+        "sha256": "ad7c2a0b19bc29bea9b241caf9f8deb06421c3217cdc013fc4757e827fcf585b"
+      },
+      {
+        "path": "tests/monitor/guidedCreationUx.test.ts",
+        "status": "modified",
+        "classification": "tests",
+        "bytes": 23888,
+        "sha256": "e6cffb085934f9a650fdfe13c11dabfef09fbaa6cf06bd12cbbf10b86e344726"
+      },
+      {
+        "path": "tests/monitor/marketIntelligenceExperience.test.ts",
+        "status": "modified",
+        "classification": "tests",
+        "bytes": 34302,
+        "sha256": "21360afc07797075d8ddb638a388ceb6eeecc88042be50d29748408233f8a3e8"
+      },
+      {
+        "path": "tests/monitor/monitorNavigation.test.ts",
+        "status": "modified",
+        "classification": "tests",
+        "bytes": 24268,
+        "sha256": "59669619d724815f5a9fc4ba2d52cc42e75fffae7328707947c735403283e823"
+      },
+      {
+        "path": "tests/monitor/monitorPendingUx.test.ts",
+        "status": "added",
+        "classification": "tests",
+        "bytes": 20087,
+        "sha256": "1669772594938d9065902bbe5f0dbd005a6ad5f0774dca85d71f2ade10a67415"
+      },
+      {
+        "path": "tests/monitor/monitorRuntimeDictionary.test.ts",
+        "status": "modified",
+        "classification": "tests",
+        "bytes": 13719,
+        "sha256": "85a7a4a0f8a7daac035b13093244fe5031a62004b9318770c4c65b8b6cc763fa"
+      },
+      {
+        "path": "tests/monitor/sequentialCompanion.test.ts",
+        "status": "modified",
+        "classification": "tests",
+        "bytes": 47175,
+        "sha256": "7a72421aee56584ff72e82577a869e51b5ab40c90becc8557443af2ea57ee47b"
+      }
+    ]
+  },
+  "productionImpact": {
+    "webApplicationRuntime": {
+      "affected": true,
+      "buildRequired": true,
+      "runtimeTransferFiles": [
+        "app/api/monitor/companion/binding/route.ts",
+        "app/api/monitor/companion/connection/release/route.ts",
+        "components/auth/LogoutCta.tsx",
+        "components/monitor/BrowserAssistant.tsx",
+        "components/monitor/FloatingIntelligenceTasks.tsx",
+        "components/monitor/HistoryAnalysisCard.tsx",
+        "components/monitor/IntelligenceResults.tsx",
+        "components/monitor/MonitorContextHeader.tsx",
+        "components/monitor/MonitorCreation.tsx",
+        "components/monitor/MonitorDashboard.tsx",
+        "components/monitor/MonitorPendingNotice.tsx",
+        "components/monitor/MonitorWorkspace.tsx",
+        "components/monitor/useBrowserAssistant.ts",
+        "lib/monitor/browserAssistant.ts",
+        "lib/monitor/browserAssistantDistribution.ts",
+        "lib/monitor/browserAssistantPresence.ts",
+        "lib/monitor/categoryDiscoveryUx.ts",
+        "lib/monitor/categoryLabel.ts",
+        "lib/monitor/companionBridgeClient.ts",
+        "lib/monitor/companionCollection.ts",
+        "lib/monitor/companionLogout.ts",
+        "lib/monitor/monitorDashboard.ts",
+        "lib/monitor/monitorInventory.ts",
+        "lib/monitor/monitorNavigation.ts",
+        "lib/monitor/monitorPendingUx.ts",
+        "lib/monitor/monitorWorkspaceModel.ts",
+        "lib/tenantI18n/monitorCopy.ts",
+        "services/monitor/monitorAuthorization.ts",
+        "services/monitor/monitorCompanionAuth.ts",
+        "services/monitor/monitorCompanionIngest.ts",
+        "services/monitor/monitorCustomerApi.ts",
+        "services/monitor/monitorService.ts"
+      ],
+      "checksumsSha256": {
+        "app/api/monitor/companion/binding/route.ts": "519785d3c4aaf9d36b74458d689240a664011de6828925971228b30768d17951",
+        "app/api/monitor/companion/connection/release/route.ts": "3ccb5e9f78ff3b5e124b2419099e1ab5d582c3ad039e532a7db586a5bff52c1f",
+        "components/auth/LogoutCta.tsx": "0c9839ae5f091737a7e19a78953cfaef333d95216cc71d662864b7077449fb81",
+        "components/monitor/BrowserAssistant.tsx": "177421d95c41c4389595a7e56a5b448872abdaf43e8999810642493ebf3fd5a1",
+        "components/monitor/FloatingIntelligenceTasks.tsx": "f1c14e0308365765ea4384f40c8acc5b344e7dd9c69a74fa29c8ee0defc46df1",
+        "components/monitor/HistoryAnalysisCard.tsx": "283f91a27573afada700eb9e4619fb1eb8ca37a2cf828aea807c6c435d0f975f",
+        "components/monitor/IntelligenceResults.tsx": "1f5510ece261844120b29f091aa8d4ebe8adc1714c213c44aa25d4d46c6e8f82",
+        "components/monitor/MonitorContextHeader.tsx": "ab4f659e765eba652d3339adb43b9fecd1f8a8f59f9a009930e1d01e31884372",
+        "components/monitor/MonitorCreation.tsx": "58c3dcf5416e6fb582675ab13a384eb3c5ba631b661d02e07833f8eeb668f24e",
+        "components/monitor/MonitorDashboard.tsx": "eb61e28819bf1d82c87e1b2fae467cbc8cec77ceea61e72f59be779459af5cab",
+        "components/monitor/MonitorPendingNotice.tsx": "dcd9bffcf8ebc49c8289a8c4837d11dc2bf762f269a7ff03182a09a3f53f2f18",
+        "components/monitor/MonitorWorkspace.tsx": "24b9bf54c5b09a376a019f935cd89fb7ee73f15d8710c352b20d6a94e35f9294",
+        "components/monitor/useBrowserAssistant.ts": "2a217f133873ba9d959da21aaec4476ad1bd897153e1a017af7db8ded63452e6",
+        "lib/monitor/browserAssistant.ts": "9b78b0d04924e5edeea92664a01a31c109544678a2a47377b1e170ffe7af8b7e",
+        "lib/monitor/browserAssistantDistribution.ts": "55d9926e83cc65e76a4a572134ce5e9ae19dc01d57ad34ef9bf8d8646c55481a",
+        "lib/monitor/browserAssistantPresence.ts": "f46ea659240ff9ac84e5e4adedc34884300c44f9fa06a4b2355e8658127cc164",
+        "lib/monitor/categoryDiscoveryUx.ts": "84b8896f78672fb06ece5e07be52b93eca4684013467759904f53849b6e5911f",
+        "lib/monitor/categoryLabel.ts": "cacc275085fa3ecb049848f78bb7f7b290e1db716101846823f0b259a13dea33",
+        "lib/monitor/companionBridgeClient.ts": "5237f89d2bf5fee6022ad5ca1a8013b1e27923e04592f69a5a9f7bfaccc558e9",
+        "lib/monitor/companionCollection.ts": "e3070bd1757329711006bf1ae0844bbc33ed1d56896c8624617c6c383e854fd4",
+        "lib/monitor/companionLogout.ts": "e5ff3666a2cc903ec0a6fde7af0a84368dcab5f49660f6132a2113f6860cf8b0",
+        "lib/monitor/monitorDashboard.ts": "4f3e15446a31951ce788091eb93d9393ccc093e6bbaefd89adcda1f6496e4b7b",
+        "lib/monitor/monitorInventory.ts": "71ef8c7ed0986ed1609684ea988a98cb9b2860bdb327d90c776256f56fd9139e",
+        "lib/monitor/monitorNavigation.ts": "3dd44887fc15c2394021a850575b068c44ec99f43f92b8bfe24095eafd7c5a01",
+        "lib/monitor/monitorPendingUx.ts": "4cc98b58cb03cb490193d9db003278afe140222ccef8b37afcfaafb010ef2b8a",
+        "lib/monitor/monitorWorkspaceModel.ts": "50c484160d3ad8c7929d3a9e5e6dc5e955d7a0e70c4499d1694c326657c33564",
+        "lib/tenantI18n/monitorCopy.ts": "f77d770bf73aec268576518d769cbe7b0cc4296451dd92f13178d9b7bb6e078c",
+        "services/monitor/monitorAuthorization.ts": "3f4ab63f6d649fb6bd4d81b5d72453b7260ec5188cd11c6253a402f24cb01dcf",
+        "services/monitor/monitorCompanionAuth.ts": "c9d30673817f3234769f3eee0c78b35f5abcb94e55252d1e1490b58386247bd8",
+        "services/monitor/monitorCompanionIngest.ts": "c0741a6f9351f18f427f11f5d05efe2a898bab847584bb177e234a5f97f016eb",
+        "services/monitor/monitorCustomerApi.ts": "d995b76050ba836f366596b1e9979a69fca3f64e221803c48a306365495ba25b",
+        "services/monitor/monitorService.ts": "30c209b804a4593bf853fcb3ad7c3b2b882f237693ae14e6684580604d66ae46"
+      }
+    },
+    "monitorWorkerRuntime": {
+      "affected": false,
+      "buildRequired": false,
+      "restartRequired": false,
+      "runtimeTransferFiles": [],
+      "graphReachableChangedFiles": [
+        "lib/monitor/categoryLabel.ts",
+        "services/monitor/monitorAuthorization.ts",
+        "services/monitor/monitorCompanionAuth.ts",
+        "services/monitor/monitorCompanionIngest.ts",
+        "services/monitor/monitorService.ts"
+      ],
+      "determination": "workers/athenaMonitorWorker.ts dynamically loads createMonitorService and defaultResolveMonitorPlan. The worker invokes claimNextMonitorJob, heartbeatMonitorJob, prepareMonitorExtractionBatch, yieldMonitorJob, persistMonitorObservations, finalizeMonitorJob, listDiscoveredCategories, recordSharedCategoryDiscovery, recordSharedDiscoveryCoverage, and reuseSharedObservations. Those function bodies are unchanged. The Monitor-4 edits add browser-assistant binding, release, and category-label behavior on other methods of the same modules. Those methods are executed by the Next.js web process. The running monitor worker does not need a new bundle or a restart."
+    },
+    "intelligenceWorkerRuntime": {
+      "affected": false,
+      "buildRequired": false,
+      "restartRequired": false,
+      "runtimeTransferFiles": [],
+      "graphReachableChangedFiles": [
+        "lib/tenantI18n/monitorCopy.ts"
+      ],
+      "determination": "workers/athenaWorker.ts reaches monitorCopy.ts only because getTenantMessages loads the six language catalogs, and those catalogs attach monitorCopy. The intelligence worker does not read messages.monitor. SEO and other job readers use their own catalog keys. Monitor copy is served by the web application. The intelligence worker does not need a new bundle or a restart."
+    },
+    "browserAssistantDistribution": {
+      "affected": true,
+      "version": "0.4.0",
+      "name": "Athena Browser Assistant",
+      "protocolVersion": 1,
+      "distributionPath": "prototype/monitor/chrome-companion",
+      "distributionMechanism": "Separately installed unpacked Chrome extension. Cloudways web deployment is not the distribution mechanism. Chrome Web Store URL is empty.",
+      "permissions": [
+        "activeTab",
+        "alarms",
+        "storage",
+        "scripting"
+      ],
+      "loadableFiles": [
+        "prototype/monitor/chrome-companion/manifest.json",
+        "prototype/monitor/chrome-companion/popup.html",
+        "prototype/monitor/chrome-companion/popup.css",
+        "prototype/monitor/chrome-companion/popup.js",
+        "prototype/monitor/chrome-companion/background.js",
+        "prototype/monitor/chrome-companion/bridge.js",
+        "prototype/monitor/chrome-companion/content.js",
+        "prototype/monitor/chrome-companion/presence.js"
+      ],
+      "loadableFileCount": 8,
+      "loadableBytes": 943270,
+      "bundleChecksumValidation": "PASS",
+      "bundleChecksumValidationMethod": "Rebuilt content.js, popup.js, background.js, bridge.js, and presence.js with the repository build.mjs esbuild settings into a temporary directory. SHA-256 matched the worktree bundles byte for byte.",
+      "checksumsSha256": {
+        "manifest.json": {
+          "path": "prototype/monitor/chrome-companion/manifest.json",
+          "bytes": 1228,
+          "sha256": "1c090673add35164545296484c30b468727666f2f7e9e6d55f76c91800dd8b22"
+        },
+        "popup.html": {
+          "path": "prototype/monitor/chrome-companion/popup.html",
+          "bytes": 1747,
+          "sha256": "02629a2da899dfc677278c8ee78df162bca0d0ea62cdf784ef930bf416a9ad4e"
+        },
+        "popup.css": {
+          "path": "prototype/monitor/chrome-companion/popup.css",
+          "bytes": 2523,
+          "sha256": "d58334e3a0045b2c3a7999592f6efdd50d359af7e18aec7499e0ac918f4eff1b"
+        },
+        "popup.js": {
+          "path": "prototype/monitor/chrome-companion/popup.js",
+          "bytes": 49813,
+          "sha256": "32559c757b1c723366c7327720c2059b707071badab0f1e1f91847df08e488d2"
+        },
+        "background.js": {
+          "path": "prototype/monitor/chrome-companion/background.js",
+          "bytes": 121277,
+          "sha256": "255913f6132cd3d1379d3c56abc56f023380eef655258cf46770e256c20598dc"
+        },
+        "bridge.js": {
+          "path": "prototype/monitor/chrome-companion/bridge.js",
+          "bytes": 8113,
+          "sha256": "c3fa46fa5a69472b2a35516c622fd8687815e7f4a2061ef7f1beaf52646165c4"
+        },
+        "content.js": {
+          "path": "prototype/monitor/chrome-companion/content.js",
+          "bytes": 758220,
+          "sha256": "57341c11e858407e8f5015d1e734f6b5ed491110bb019a7a38f675e19f57293e"
+        },
+        "presence.js": {
+          "path": "prototype/monitor/chrome-companion/presence.js",
+          "bytes": 349,
+          "sha256": "b86c14c5d3e608a54b35f80b11cb27ce5c6c376dd28924ed7ef17da3b99b7a62"
+        }
+      },
+      "changedDistributionFiles": [
+        "prototype/monitor/chrome-companion/background.js",
+        "prototype/monitor/chrome-companion/bridge.js",
+        "prototype/monitor/chrome-companion/build.mjs",
+        "prototype/monitor/chrome-companion/content.js",
+        "prototype/monitor/chrome-companion/manifest.json",
+        "prototype/monitor/chrome-companion/popup.js",
+        "prototype/monitor/chrome-companion/presence.js",
+        "prototype/monitor/chrome-companion/src/background.ts",
+        "prototype/monitor/chrome-companion/src/bridge.ts",
+        "prototype/monitor/chrome-companion/src/bridgeInjection.ts",
+        "prototype/monitor/chrome-companion/src/collectionAdmission.ts",
+        "prototype/monitor/chrome-companion/src/collectionPlan.ts",
+        "prototype/monitor/chrome-companion/src/collectionRuntime.ts",
+        "prototype/monitor/chrome-companion/src/commandDispatch.ts",
+        "prototype/monitor/chrome-companion/src/commandProtocol.ts",
+        "prototype/monitor/chrome-companion/src/content.ts",
+        "prototype/monitor/chrome-companion/src/copy.ts",
+        "prototype/monitor/chrome-companion/src/discoveryControl.ts",
+        "prototype/monitor/chrome-companion/src/discoveryRuntime.ts",
+        "prototype/monitor/chrome-companion/src/model.ts",
+        "prototype/monitor/chrome-companion/src/popup.ts",
+        "prototype/monitor/chrome-companion/src/presence.ts",
+        "prototype/monitor/chrome-companion/src/supervision.ts"
+      ]
+    },
+    "databaseMigrations": {
+      "required": false,
+      "newMigrations": [],
+      "pendingMigrations": [],
+      "sqlExecuted": false,
+      "note": "No migration file differs from the Monitor-3 parent. Existing baseline migrations, including supabase/migrations/20261207033000_preserve_companion_retailer_coverage.sql from commit 3f5d087, are outside this release delta."
+    },
+    "testsAndDocumentationOnly": [
+      "tests/monitor/acquisitionReliability.test.ts",
+      "tests/monitor/browserAssistantGate.test.ts",
+      "tests/monitor/chromeCompanionOrigin.test.ts",
+      "tests/monitor/companionBridgeContext.test.ts",
+      "tests/monitor/companionCollectionGate.test.ts",
+      "tests/monitor/companionCommandFoundation.test.ts",
+      "tests/monitor/companionDiscoveryGate.test.ts",
+      "tests/monitor/companionHandoff.test.ts",
+      "tests/monitor/companionLogoutGate.test.ts",
+      "tests/monitor/gateM39aInteraction.test.ts",
+      "tests/monitor/gateM39bActivationGuidance.test.ts",
+      "tests/monitor/gateM463Experience.test.ts",
+      "tests/monitor/gateM465ChromeStability.test.ts",
+      "tests/monitor/gateM467ConnectionRecovery.test.ts",
+      "tests/monitor/gateM468Corrections.test.ts",
+      "tests/monitor/guidedCreationUx.test.ts",
+      "tests/monitor/marketIntelligenceExperience.test.ts",
+      "tests/monitor/monitorNavigation.test.ts",
+      "tests/monitor/monitorPendingUx.test.ts",
+      "tests/monitor/monitorRuntimeDictionary.test.ts",
+      "tests/monitor/sequentialCompanion.test.ts",
+      "docs/releases/monitor-4-release-manifest.json"
+    ]
+  },
+  "validation": {
+    "reused": true,
+    "reason": "Application and companion source last changed at 2026-12-08T18:41:22Z, before the final UX polish validation completed at 2026-12-08T18:46:00Z. The freeze removes one extra end-of-file blank line from lib/monitor/companionBridgeClient.ts so git diff --check passes. That whitespace has no runtime effect. The release manifest is the only other addition.",
+    "evidence": "Monitor-4 final asynchronous UX polish",
+    "monitorTests": 460,
+    "testSuites": 116,
+    "testFailures": 0,
+    "typecheck": "PASS",
+    "typecheckProjects": [
+      "tsconfig.json",
+      "tsconfig.monitor.json"
+    ],
+    "nextBuild": "PASS",
+    "sixLanguageValidation": "PASS",
+    "gitDiffCheck": "PASS",
+    "companionBundleChecksumValidation": "PASS"
+  },
+  "knownNonBlockingLimitations": [
+    "A denial page that copies a normal storefront shell and is missed by the existing access-block evidence can still be classified as an empty catalog. A zero category count is not itself treated as denial.",
+    "When cancellation stamps every remaining retailer as cancelled, with the same timestamp and no families, the first cancelled retailer in persisted order is shown as cancelled and the later ones as not reached. Historical rows are not rewritten.",
+    "Partial analyses remain comparable, including a partial whose stored progress counter is still zero after products were saved. Overlap limits stay inside the comparison."
+  ],
+  "productionDeploymentPrerequisites": [
+    "Gate M4.7A must be accepted by the orchestrator before any production transfer or activation.",
+    "Transfer only the web runtime files listed in productionImpact.webApplicationRuntime.runtimeTransferFiles to /home/master/applications/esusfxktea/public_html. Do not transfer .next, tests, the companion directory, worker bundles, or environment files.",
+    "Run a production Next.js build for that web application and restart only the web process. The local production build for this source already passed.",
+    "Install or reload unpacked Browser Assistant 0.4.0 from prototype/monitor/chrome-companion in Chrome. This is separate from the Cloudways deployment. The previous accepted companion version on the parent is 0.3.5.",
+    "Do not execute SQL. This release has no new or pending migration.",
+    "Do not rebuild or restart the monitor worker or the intelligence worker.",
+    "Do not change environment variables, extension storage, or credentials as part of the file deployment."
+  ],
+  "rollback": {
+    "web": "Restore web source to release parent 1d0ea67a726336a49ee5ac06923f779d9c76a893, remove the added web runtime files, rebuild Next.js, and restart only the web process.",
+    "browserAssistant": "If Browser Assistant 0.4.0 was loaded, replace it with the 0.3.5 unpacked companion from that parent and reload the extension in Chrome.",
+    "database": "No down migration. This release adds no SQL.",
+    "workers": "Leave both worker bundles and processes on the Monitor-3 artifacts. Do not restart them for this rollback."
+  }
+}

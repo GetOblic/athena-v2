@@ -279,7 +279,8 @@ describe("guided creation ux", () => {
     assert.match(retailerHtml, /data-creation-step="scope"/);
     assert.match(retailerHtml, /data-creation-step-state="completed" data-creation-step-id="sources"/);
     assert.match(retailerHtml, /data-scope-source="bonobo"/);
-    assert.match(retailerHtml, /data-companion-scope-guide/);
+    assert.doesNotMatch(retailerHtml, /data-companion-scope-guide/);
+    assert.match(retailerHtml, /data-discover-categories|data-scope-source="bonobo"/);
     assert.equal(creationStepState("scope", "industry"), "completed");
     assert.equal(creationStepState("scope", "scope"), "current");
     assert.equal(creationStepState("scope", "review"), "upcoming");
@@ -421,11 +422,11 @@ describe("guided creation ux", () => {
     assert.match(html, /data-review-name[\s\S]*Spring intelligence/);
     assert.match(html, /data-review-industry[\s\S]*Fashion &amp; Apparel|data-review-industry[\s\S]*Fashion & Apparel/);
     assert.match(html, /data-review-capability[\s\S]*Bestseller Intelligence/);
-    assert.match(html, /data-review-method[\s\S]*Companion-assisted intelligence/);
+    assert.match(html, /data-review-method[\s\S]*Browser-assisted intelligence/);
     assert.match(html, /data-review-source="breal"[\s\S]*Robes/);
     assert.match(html, /data-review-source="cache-cache"[\s\S]*Robes femme/);
     assert.match(html, /data-companion-run-note/);
-    assert.match(html, /requires interaction in your browser/);
+    assert.match(html, /Athena manages this analysis with Athena Browser Assistant/);
     assert.doesNotMatch(html, /variation threshold|weight|minimum|scoring rule/i);
   });
 
@@ -546,7 +547,7 @@ describe("guided creation ux", () => {
     assert.equal(en.monitor.intelligence.methods.automatic.description, "Athena performs the analysis automatically.");
     assert.equal(
       en.monitor.intelligence.methods.companion.description,
-      "Analyze retailers using Athena Intelligence Companion in your browser.",
+      "Analyze retailers using Athena Browser Assistant in your browser.",
     );
     assert.equal(en.monitor.intelligence.coveragePromptTitle, "Looking for another brand or market?");
     assert.equal(en.monitor.intelligence.coveragePromptBody, "Tell us what you would like Athena to cover.");

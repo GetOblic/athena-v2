@@ -1,7 +1,7 @@
 /**
  * Customer metrics and labels for the Market Intelligence dashboard.
- * A completed baseline stays the comprehensive count. A monitor without one uses its latest execution.
- * Historical runs are not added together.
+ * A completed baseline stays the comprehensive count. Without one, the latest eligible partial is used.
+ * Running, failed, and cancelled executions are not added and do not replace that snapshot.
  */
 
 import { opportunityBaselineJob, retailerChecklist } from "@/lib/monitor/monitorNavigation";
@@ -226,7 +226,7 @@ export function monitorCardFigures(input: {
       sources,
     });
     for (const item of items) {
-      if (item.state === "completed" || item.state === "limited" || item.state === "interrupted" || item.state === "failed") {
+      if (item.state === "completed" || item.state === "limited" || (item.state === "interrupted" && item.familiesAnalyzed > 0)) {
         collectedRetailers.push(item.retailer);
       } else if (item.state === "not_reached") {
         notReachedRetailers.push(item.retailer);

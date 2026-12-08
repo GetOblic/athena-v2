@@ -9,7 +9,8 @@ import * as cheerio from "cheerio";
 
 import { MONITOR_LIMITS } from "../../limits";
 import { canonicalPublicUrl, classifySfraEntryUrl, isHardDeniedUrl, SFRA_CATEGORY_PATH } from "../../publicPathPolicy";
-import { collectCategoryGridLinks, isGiftCardLink } from "./access";
+import { selectableCategoryName } from "@/lib/monitor/categoryLabel";
+import { accessBlockReason, collectCategoryGridLinks, isGiftCardLink } from "./access";
 import { detectSfraRetailer } from "./retailers";
 
 export const COMPANION_COLLECTION_BOUNDS = {
@@ -88,12 +89,50 @@ export function discoverSupportedCategoryLinks(html: string, pageUrl: string): D
     if (kind !== "category" || !SFRA_CATEGORY_PATH.test(decodeURIComponent(absolute.pathname))) return;
     const canonical = canonicalPublicUrl(raw);
     if (!canonical || seen.has(canonical)) return;
-    const label = $(element).text().replace(/\s+/g, " ").trim().slice(0, 200);
+    const clone = $(element).clone();
+    clone.find("script, style, noscript, svg").remove();
+    const anchorText = clone.text().replace(/\s+/g, " ").trim();
+    const label = selectableCategoryName(anchorText, canonical);
     if (!label || isGiftCardLink(href, label, "")) return;
     seen.add(canonical);
     found.push({ url: canonical, label });
   });
   return found;
+}
+
+function retailerCatalogRendered(html: string): boolean {
+  const title = (html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? "").replace(/\s+/g, " ").trim();
+  if (!title) return false;
+  if (/just a moment|access denied|err_|this site can.?t be reached|privacy error/i.test(title)) return false;
+  const hasHeader = /<header\b/i.test(html);
+  const hasNav = /<nav\b|role=["']navigation["']/i.test(html);
+  const hasStorefront = /<(?:footer|main)\b/i.test(html);
+  return hasHeader && hasNav && hasStorefront;
+}
+
+export type CategoryDiscoveryAssessment =
+  | { outcome: "categories"; categories: DiscoveredCategory[] }
+  | { outcome: "confirmed_empty" }
+  | { outcome: "access_denied" }
+  | { outcome: "unconfirmed" };
+
+/**
+ * Zero categories are a confirmed empty catalog only when the retailer page itself rendered.
+ * Access denial comes from the page evidence. A zero count is not that evidence.
+ */
+export function assessCategoryDiscovery(html: string, pageUrl: string): CategoryDiscoveryAssessment {
+  let page: URL;
+  try {
+    page = new URL(pageUrl);
+  } catch {
+    return { outcome: "unconfirmed" };
+  }
+  if (page.protocol !== "https:" || !detectSfraRetailer(page.hostname)) return { outcome: "unconfirmed" };
+  if (accessBlockReason(200, html)) return { outcome: "access_denied" };
+  const categories = discoverSupportedCategoryLinks(html, pageUrl);
+  if (categories.length > 0) return { outcome: "categories", categories };
+  if (retailerCatalogRendered(html)) return { outcome: "confirmed_empty" };
+  return { outcome: "unconfirmed" };
 }
 
 function integerParam(url: URL, names: readonly string[]): number | null {

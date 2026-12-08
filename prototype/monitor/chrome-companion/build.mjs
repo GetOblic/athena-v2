@@ -16,6 +16,7 @@ await esbuild.build({
     popup: path.join(dir, "src/popup.ts"),
     background: path.join(dir, "src/background.ts"),
     bridge: path.join(dir, "src/bridge.ts"),
+    presence: path.join(dir, "src/presence.ts"),
   },
   outdir: dir,
   bundle: true,

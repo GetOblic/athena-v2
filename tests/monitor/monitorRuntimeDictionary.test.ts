@@ -35,6 +35,9 @@ const INTERPOLATED = [
   ["intelligence.collectedRetailers", ["retailers"]],
   ["intelligence.notReachedRetailers", ["retailers"]],
   ["tasks.guideAwaiting", ["retailer"]],
+  ["intelligence.discovery.exploring", ["retailer"]],
+  ["tasks.openingRetailer", ["retailer"]],
+  ["tasks.analyzingRetailer", ["retailer"]],
   ["tasks.guideNextLimited", ["previous", "retailer"]],
   ["tasks.guideNextComplete", ["previous", "retailer"]],
   ["tasks.guideNextFailed", ["previous", "retailer"]],
@@ -82,6 +85,7 @@ const STATIC_PATHS = [
   "tasks.retailerCompleted",
   "tasks.retailerLimited",
   "tasks.retailerFailed",
+  "tasks.retailerCancelled",
   "tasks.retailerCompleteCoverage",
   "tasks.retailerInterrupted",
   "tasks.retailerInterruptedLimited",
@@ -111,8 +115,47 @@ const STATIC_PATHS = [
   "intelligence.wholeCatalogSupported",
   "intelligence.browserScope",
   "intelligence.discoverCategories",
+  "intelligence.discovery.discovering",
+  "intelligence.discovery.refreshing",
+  "intelligence.discovery.loadingStored",
+  "intelligence.discovery.loadFailed",
+  "intelligence.discovery.loadRetry",
+  "intelligence.discovery.synchronized",
+  "intelligence.discovery.refresh",
+  "intelligence.discovery.noneFound",
+  "intelligence.discovery.attention",
+  "intelligence.discovery.interrupted",
+  "intelligence.discovery.reconnect",
+  "intelligence.discovery.retry",
+  "intelligence.discovery.keepTab",
+  "intelligence.discovery.opened",
+  "intelligence.loadingHeading",
+  "intelligence.loadingSupport",
+  "tasks.startingAnalysis",
+  "tasks.startingAnalysisSupport",
+  "tasks.cancellingAnalysis",
+  "tasks.cancellingAnalysisSupport",
+  "tasks.loadingIntelligenceHeading",
+  "tasks.loadingIntelligenceSupport",
+  "intelligence.discovery.attentionNext",
   "intelligence.errors.discoveryFailed",
   "errors.temporary",
+  "errors.preparingMonitor",
+  "tasks.preparingAnalysis",
+  "tasks.preparingNextRetailer",
+  "tasks.analysisComplete",
+  "tasks.analysisPartial",
+  "tasks.analysisInterrupted",
+  "tasks.retailerNeedsAttention",
+  "tasks.reconnectRequired",
+  "tasks.resumeAnalysis",
+  "tasks.showRetailer",
+  "tasks.attentionResume",
+  "tasks.runNewAnalysis",
+  "tasks.keepChromeOpen",
+  "tasks.analysisManaged",
+  "tasks.retailerAccessUnavailable",
+  "tasks.retailerAttention",
 ] as const;
 
 function readPath(root: unknown, path: string): unknown {
@@ -330,7 +373,8 @@ describe("runtime monitor dictionary", () => {
     assert.match(english, /0 complete/);
     assert.match(english, /1 limited/);
     assert.match(english, /Intelligence tasks/);
-    assert.match(english, /Companion interaction required/);
-    assert.match(english, /Continue with Bréal/);
+    assert.match(english, /Athena Browser Assistant is needed/);
+    assert.match(english, /data-analysis-guidance/);
+    assert.match(english, /Athena is continuing with Bréal/);
   });
 });

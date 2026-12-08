@@ -258,20 +258,23 @@ describe("gate M3.9B activation and workflow guidance", () => {
     const waiting = renderTask({ link: "connected", connected: true });
     assert.match(waiting, /data-workflow-cue="awaiting_open"/);
     assert.match(waiting, /data-companion-connected/);
-    assert.match(waiting, /data-primary-retailer-action="true"/);
+    assert.match(waiting, /data-analysis-guidance/);
+    assert.equal(waiting.match(/data-primary-retailer-action/g)?.length ?? 0, 0);
     assert.doesNotMatch(waiting, /data-retailer-action="unavailable"/);
     assert.doesNotMatch(waiting, /data-retailer-page="confirmed"/);
     const requested = renderTask({ link: "connected", connected: true, retailerOpeningRequested: true });
     assert.match(requested, /data-workflow-cue="opening_requested"/);
     assert.match(requested, /data-retailer-page="unconfirmed"/);
     assert.match(requested, /data-opening-feedback="visible"/);
-    assert.match(requested, /Collection starts from the Companion popup/);
+    assert.match(requested, /Athena is opening Bonobo/);
+    assert.doesNotMatch(requested, /Companion popup/);
     assert.doesNotMatch(requested, /data-workflow-cue="retailer_open"/);
     assert.doesNotMatch(requested, /data-task-phase="browser_collecting"/);
     const confirmed = renderTask({ link: "connected", connected: true, retailerPageOpen: true });
     assert.match(confirmed, /data-workflow-cue="retailer_open"/);
     assert.match(confirmed, /data-retailer-page="confirmed"/);
-    assert.match(confirmed, /Click the Athena Intelligence Companion icon in Chrome/);
+    assert.match(confirmed, /Athena is using the retailer tab/);
+    assert.match(confirmed, /data-analysis-guidance/);
     assert.equal(confirmed.match(/data-primary-retailer-action/g)?.length ?? 0, 0);
   });
 

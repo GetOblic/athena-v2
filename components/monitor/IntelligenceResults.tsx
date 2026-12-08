@@ -1,6 +1,7 @@
 "use client";
 
 import { BESTSELLER_SCORE_COLOR, IntelligenceProductCard, ScoreIndicator } from "@/components/monitor/IntelligenceProductCard";
+import { IntelligenceLoadingPanel } from "@/components/monitor/MonitorPendingNotice";
 import { humanCategoryLabel, type ResultsScopeDescription } from "@/lib/monitor/monitorDashboard";
 import { CUSTOMER_RESULT_HISTORY_FILTERS } from "@/lib/monitor/historicalIntelligence";
 import {
@@ -121,6 +122,14 @@ export function IntelligenceResults({
       </select>
     </label>
   ) : null;
+  if (selection === "unanalyzed" && loading) {
+    return (
+      <section data-intelligence-results data-results-selection="loading" aria-busy="true">
+        {monitorSelector}
+        <IntelligenceLoadingPanel copy={copy} />
+      </section>
+    );
+  }
   if (selection !== "ready") {
     const unanalyzed = selection === "unanalyzed";
     return (
@@ -132,6 +141,14 @@ export function IntelligenceResults({
             {unanalyzed ? view.unanalyzedBody : view.noSelectionBody}
           </p>
         </div>
+      </section>
+    );
+  }
+  if (loading && results.length === 0) {
+    return (
+      <section data-intelligence-results data-results-selection="loading" aria-busy="true">
+        {monitorSelector}
+        <IntelligenceLoadingPanel copy={copy} />
       </section>
     );
   }
@@ -165,7 +182,7 @@ export function IntelligenceResults({
             </p>
           ) : null}
           <p className="mt-1 text-sm text-white/60" data-opportunity-count={total}>
-            {loading ? view.loading : formatOpportunityCount(total, view.opportunityCountOne, view.opportunityCount)}
+            {formatOpportunityCount(total, view.opportunityCountOne, view.opportunityCount)}
           </p>
         </div>
       </div>
@@ -297,18 +314,13 @@ export function IntelligenceResults({
           {view.resetFilters}
         </button>
       </div>
-      {loading ? (
-        <p className="text-sm text-white/80" data-results-loading role="status">
-          {copy.tasks.loadingIntelligence}
-        </p>
-      ) : null}
       {!loading && results.length === 0 ? (
         <div data-intelligence-empty className="rounded-[24px] border border-white/10 p-6">
           <h3 className="text-lg font-semibold text-white">{view.emptyTitle}</h3>
           <p className="mt-2 max-w-xl text-sm leading-6 text-white/60">{view.emptyBody}</p>
         </div>
       ) : null}
-      {!loading && results.length > 0 ? (
+      {results.length > 0 ? (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {results.map((card) => (
             <IntelligenceProductCard

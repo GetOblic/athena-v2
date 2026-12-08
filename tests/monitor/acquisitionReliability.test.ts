@@ -241,7 +241,9 @@ describe("collection supervision", () => {
       pingAlive: false,
       session: "none",
     });
-    assert.deepEqual(ended, { action: "retain", reason: "assignment-ended" });
+    assert.equal(ended.action, "settle-terminal");
+    assert.equal(ended.action === "settle-terminal" ? ended.jobId : "", "job-1");
+    assert.equal(ended.action === "settle-terminal" ? ended.sourceId : "", "bonobo");
     const background = readFileSync(join(ROOT, "prototype/monitor/chrome-companion/src/background.ts"), "utf8");
     assert.match(background, /alarms\.create/);
     assert.doesNotMatch(background, /setInterval/);
@@ -526,7 +528,8 @@ describe("deterministic multi-retailer outcomes", () => {
         },
       ],
     });
-    assert.equal(figures.modelsAnalyzed, 1);
+    assert.equal(figures.modelsAnalyzed, 40);
+    assert.equal(figures.comprehensive, true);
     const preserved = monitorCardFigures({
       monitorId: monitor.id,
       lastSuccessfulJobId: job.id,
@@ -585,7 +588,7 @@ describe("new acquisition copy", () => {
     }
     assert.equal(getTenantMessages("en").monitor.actions.cancel, "Cancel analysis");
     const manifest = JSON.parse(readFileSync(join(ROOT, "prototype/monitor/chrome-companion/manifest.json"), "utf8")) as { version: string; permissions: string[] };
-    assert.equal(manifest.version, "0.3.5");
+    assert.equal(manifest.version, "0.4.0");
     assert.ok(manifest.permissions.includes("alarms"));
   });
 });

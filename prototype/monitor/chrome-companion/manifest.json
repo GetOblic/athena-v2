@@ -1,11 +1,11 @@
 {
   "manifest_version": 3,
-  "name": "Athena Intelligence Companion",
-  "version": "0.3.5",
-  "description": "Collect market intelligence from a retailer page you already have open and send it to Athena.",
+  "name": "Athena Browser Assistant",
+  "version": "0.4.0",
+  "description": "Athena Browser Assistant collects market intelligence for Athena and keeps the retailer tab open while it works.",
   "action": {
     "default_popup": "popup.html",
-    "default_title": "Athena Intelligence Companion"
+    "default_title": "Athena Browser Assistant"
   },
   "background": {
     "service_worker": "background.js"
@@ -14,7 +14,13 @@
   "host_permissions": [
     "http://localhost/*",
     "http://127.0.0.1/*",
-    "https://athena-v2.getoblic.com/*"
+    "https://athena-v2.getoblic.com/*",
+    "https://bonoboplanet.com/*",
+    "https://www.bonoboplanet.com/*",
+    "https://breal.net/*",
+    "https://www.breal.net/*",
+    "https://cache-cache.fr/*",
+    "https://www.cache-cache.fr/*"
   ],
   "content_scripts": [
     {
@@ -25,6 +31,16 @@
       ],
       "js": ["bridge.js"],
       "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "http://localhost/*",
+        "http://127.0.0.1/*",
+        "https://athena-v2.getoblic.com/*"
+      ],
+      "js": ["presence.js"],
+      "run_at": "document_start",
+      "world": "MAIN"
     }
   ]
 }

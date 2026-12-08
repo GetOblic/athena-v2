@@ -10,6 +10,7 @@ import {
   bridgePairingTarget,
   companionApiDestination,
 } from "../../prototype/monitor/chrome-companion/src/athenaOrigin";
+import { ATHENA_BRIDGE_MATCH_PATTERNS, COMPANION_VERSION, RETAILER_HOST_PERMISSIONS } from "../../prototype/monitor/chrome-companion/src/commandProtocol";
 
 const TOKEN = "amc_production_pairing_token";
 const OBSERVATIONS = "/api/monitor/companion/observations";
@@ -150,20 +151,25 @@ describe("chrome companion pairing and API destination", () => {
 });
 
 describe("chrome companion manifest host permissions", () => {
-  it("lists the production origin and the existing localhost origins", () => {
+  it("keeps Athena matches and adds only the registered retailer hosts", () => {
     const manifestPath = path.resolve("prototype/monitor/chrome-companion/manifest.json");
     const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as {
+      version: string;
       permissions: string[];
       host_permissions: string[];
-      content_scripts: Array<{ matches: string[]; js: string[] }>;
+      content_scripts: Array<{ matches: string[]; js: string[]; world?: string }>;
     };
-    const expected = ["http://localhost/*", "http://127.0.0.1/*", "https://athena-v2.getoblic.com/*"];
-    assert.deepEqual(manifest.host_permissions, expected);
-    assert.equal(manifest.content_scripts.length, 1);
-    assert.deepEqual(manifest.content_scripts[0]?.matches, expected);
+    const athena = [...ATHENA_BRIDGE_MATCH_PATTERNS];
+    assert.equal(manifest.version, COMPANION_VERSION);
+    assert.deepEqual(manifest.host_permissions, [...athena, ...RETAILER_HOST_PERMISSIONS]);
+    assert.equal(manifest.content_scripts.length, 2);
+    assert.deepEqual(manifest.content_scripts[0]?.matches, athena);
+    assert.deepEqual(manifest.content_scripts[1]?.matches, athena);
     assert.deepEqual(manifest.content_scripts[0]?.js, ["bridge.js"]);
+    assert.deepEqual(manifest.content_scripts[1]?.js, ["presence.js"]);
+    assert.equal(manifest.content_scripts[1]?.world, "MAIN");
     assert.deepEqual(manifest.permissions, ["activeTab", "alarms", "storage", "scripting"]);
-    for (const pattern of [...manifest.host_permissions, ...manifest.content_scripts[0].matches]) {
+    for (const pattern of [...manifest.host_permissions, ...manifest.content_scripts.flatMap((script) => script.matches)]) {
       assert.equal(pattern.includes("*."), false, pattern);
       assert.equal(pattern.startsWith("*"), false, pattern);
       assert.equal(pattern.includes("https://*"), false, pattern);

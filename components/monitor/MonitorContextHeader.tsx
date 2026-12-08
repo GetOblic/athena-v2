@@ -2,6 +2,7 @@
 
 import type { MonitorWorkspaceSection } from "@/lib/monitor/monitorNavigation";
 import type { TenantMessages } from "@/lib/tenantI18n/types";
+import { AnalysisStartingNotice } from "@/components/monitor/MonitorPendingNotice";
 import {
   monitorNavActiveClass,
   monitorNavIdleClass,
@@ -21,6 +22,7 @@ export function MonitorContextHeader({
   status,
   analysisActive = false,
   launching = false,
+  starting = false,
   onBack,
   onSection,
   onRun,
@@ -37,6 +39,7 @@ export function MonitorContextHeader({
   status: string;
   analysisActive?: boolean;
   launching?: boolean;
+  starting?: boolean;
   onBack: () => void;
   onSection: (section: MonitorWorkspaceSection) => void;
   onRun: () => void;
@@ -61,20 +64,23 @@ export function MonitorContextHeader({
               {nav.retailers}: {retailers || "—"}
             </p>
           </div>
-          <div className="flex flex-col gap-2 sm:flex-row">
-            <button
-              type="button"
-              className={analysisActive || launching ? secondaryClass : primaryClass}
-              data-run-state={analysisActive ? "active" : "ready"}
-              disabled={analysisActive || launching}
-              aria-busy={launching}
-              onClick={onRun}
-            >
-              {launching ? copy.tasks.startingAnalysis : analysisActive ? copy.tasks.alreadyRunning : copy.intelligence.run}
-            </button>
-            <button type="button" className={secondaryClass} onClick={onEdit}>
-              {copy.intelligence.edit}
-            </button>
+          <div className="flex w-full flex-col gap-2 sm:w-auto sm:items-stretch">
+            {starting ? <AnalysisStartingNotice copy={copy} /> : null}
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <button
+                type="button"
+                className={analysisActive || launching ? secondaryClass : primaryClass}
+                data-run-state={starting ? "starting" : analysisActive || launching ? "active" : "ready"}
+                disabled={analysisActive || launching || starting}
+                aria-busy={launching || starting}
+                onClick={onRun}
+              >
+                {starting ? copy.tasks.startingAnalysis : analysisActive || launching ? copy.tasks.alreadyRunning : copy.intelligence.run}
+              </button>
+              <button type="button" className={secondaryClass} onClick={onEdit}>
+                {copy.intelligence.edit}
+              </button>
+            </div>
           </div>
         </div>
         <dl className="mt-5 grid grid-cols-1 gap-4 text-sm sm:grid-cols-2 xl:grid-cols-4">

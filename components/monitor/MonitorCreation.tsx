@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { AppWindow, Check, Zap } from "lucide-react";
+import { AppWindow, Check, CheckCircle, Zap } from "lucide-react";
 
 import { IntelligenceCoverageRequest } from "@/components/monitor/IntelligenceCoverageRequest";
 import type { MonitorCustomerCategory } from "@/lib/monitor/monitorWorkspaceModel";
@@ -26,9 +26,10 @@ import {
   monitorNameFieldClass,
   monitorPrimaryClass as primaryClass,
   monitorSecondaryClass as secondaryClass,
-  monitorTertiaryClass,
 } from "@/components/monitor/monitorInteraction";
 import { MONITOR_NAME_MAX, assessMonitorName } from "@/lib/monitor/monitorNameGuidance";
+import { selectableCategoryName } from "@/lib/monitor/categoryLabel";
+import type { DiscoveryNotice } from "@/lib/monitor/categoryDiscoveryUx";
 import type { CompanionLinkState } from "@/lib/monitor/monitorWorkflowGuide";
 
 const fieldClass = monitorFieldClass;
@@ -38,6 +39,11 @@ export type CreationScope = {
   categories: MonitorCustomerCategory[];
   selectedKeys: string[];
   status: "idle" | "loading" | "ready" | "unavailable";
+  notice?: DiscoveryNotice | null;
+  /** Stored category catalog, distinct from an active discovery or refresh. */
+  catalogLoad?: "pending" | "loading" | "ready" | "empty" | "failed";
+  /** True only after the assistant confirms it opened the retailer tab. */
+  retailerTabOpened?: boolean;
 };
 
 export type CreationDraft = {
@@ -55,6 +61,30 @@ const METHOD_ICONS = {
   automatic: Zap,
   companion: AppWindow,
 } as const;
+
+function discoveryMessage(
+  copy: {
+    discovering: string;
+    refreshing: string;
+    synchronized: string;
+    refresh: string;
+    noneFound: string;
+    attention: string;
+    interrupted: string;
+    reconnect: string;
+    retry: string;
+  },
+  notice: DiscoveryNotice,
+): string {
+  if (notice === "discovering") return copy.discovering;
+  if (notice === "refreshing") return copy.refreshing;
+  if (notice === "synchronized") return copy.synchronized;
+  if (notice === "empty") return copy.noneFound;
+  if (notice === "attention") return copy.attention;
+  if (notice === "interrupted") return copy.interrupted;
+  if (notice === "reconnect") return copy.reconnect;
+  return copy.retry;
+}
 
 function monogram(name: string): string {
   const parts = name.split(/\s+/).filter(Boolean);
@@ -127,8 +157,8 @@ export function MonitorCreation({
   draft,
   mixed,
   saving,
-  companionConnected,
-  companionLink,
+  companionConnected: _companionConnected,
+  companionLink: _companionLink,
   onIndustry,
   onCapability,
   onAnalysisMethod,
@@ -142,9 +172,11 @@ export function MonitorCreation({
   onActivate,
   activationError = null,
   onCancel,
-  onConnectCompanion,
-  onDisconnectCompanion,
+  onConnectCompanion: _onConnectCompanion,
+  onDisconnectCompanion: _onDisconnectCompanion,
   onDiscoverCategories,
+  onReloadStoredCategories,
+  onFocusRetailer,
 }: {
   copy: TenantMessages["monitor"];
   locale: string;
@@ -171,9 +203,10 @@ export function MonitorCreation({
   onConnectCompanion: () => void;
   onDisconnectCompanion: () => void;
   onDiscoverCategories: (sourceId: string) => void;
+  onReloadStoredCategories?: (sourceId: string) => void;
+  onFocusRetailer?: () => void;
 }) {
   const intelligence = copy.intelligence;
-  const link: CompanionLinkState = companionLink ?? (companionConnected ? "connected" : "disconnected");
   const [coverageOpen, setCoverageOpen] = useState(false);
   const [categoryQueries, setCategoryQueries] = useState<Record<string, string>>({});
   const [pendingMethod, setPendingMethod] = useState<AnalysisMethodId | null>(null);
@@ -508,48 +541,22 @@ export function MonitorCreation({
 
       {step === "scope" ? (
         <div className="space-y-4">
-          {browserSelected ? (
-            <div data-companion-scope-guide className="rounded-2xl border border-white/10 p-4 text-sm">
-              <p className="font-medium">{intelligence.companionName}</p>
-              <p className="mt-2 leading-6 text-white/65">{intelligence.companionGuide}</p>
-              <p className="mt-2 text-white/80" data-companion-link-state={link}>
-                {link === "connected"
-                  ? intelligence.companionConnected
-                  : link === "connecting"
-                    ? copy.tasks.connecting
-                    : link === "unavailable"
-                      ? copy.tasks.guideUnavailable
-                      : intelligence.companionDisconnected}
-              </p>
-              {link !== "connected" ? <p className="mt-2 leading-6 text-white/75">{copy.tasks.guideConnect}</p> : null}
-              <div className="mt-3 flex flex-wrap gap-2">
-                {link === "connected" ? null : (
-                  <button
-                    type="button"
-                    className={secondaryClass}
-                    disabled={link === "connecting"}
-                    aria-busy={link === "connecting"}
-                    onClick={onConnectCompanion}
-                  >
-                    {link === "connecting" ? copy.tasks.connecting : intelligence.connectCompanion}
-                  </button>
-                )}
-                {link === "connected" ? (
-                  <button type="button" className={monitorTertiaryClass} onClick={onDisconnectCompanion}>
-                    {intelligence.disconnectCompanion}
-                  </button>
-                ) : null}
-              </div>
-            </div>
-          ) : null}
           {chosenSources.map((source) => {
             const scope = draft.scopes[source.id];
             const automatic = source.requiredCustomerAcquisitionInteraction.id === "autonomous";
             const categoryQuery = categoryQueries[source.id] ?? "";
-            const visible = (scope?.categories ?? []).filter((category) =>
-              category.displayName.toLocaleLowerCase(locale).includes(categoryQuery.toLocaleLowerCase(locale)),
-            );
-            const selectedCategories = (scope?.categories ?? []).filter((category) => scope?.selectedKeys.includes(category.categoryKey));
+            const visible = (scope?.categories ?? []).flatMap((category) => {
+              const displayName = selectableCategoryName(category.displayName, category.canonicalUrl);
+              if (!displayName) return [];
+              if (!displayName.toLocaleLowerCase(locale).includes(categoryQuery.toLocaleLowerCase(locale))) return [];
+              return [{ ...category, displayName }];
+            });
+            const selectedCategories = (scope?.categories ?? []).flatMap((category) => {
+              if (!scope?.selectedKeys.includes(category.categoryKey)) return [];
+              const displayName = selectableCategoryName(category.displayName, category.canonicalUrl);
+              if (!displayName) return [];
+              return [{ ...category, displayName }];
+            });
             return (
               <fieldset key={source.id} data-scope-source={source.id} className="min-w-0 rounded-[24px] border border-white/10 p-4">
                 <legend className="px-1 text-sm font-medium">{source.displayName}</legend>
@@ -581,23 +588,107 @@ export function MonitorCreation({
                 ) : null}
                 {scope?.mode !== "whole_catalog" ? (
                   <div className="mt-3">
-                    <button
-                      type="button"
-                      className={secondaryClass}
-                      disabled={scope?.status === "loading"}
-                      aria-busy={scope?.status === "loading"}
-                      onClick={() => onDiscoverCategories(source.id)}
-                    >
-                      {scope?.status === "loading" ? copy.tasks.refreshingCategories : intelligence.discoverCategories}
-                    </button>
-                    {scope?.status === "loading" ? (
-                      <p className="mt-3 text-sm text-white/55">{intelligence.loading}</p>
+                    {(() => {
+                      const storedLoading = scope?.catalogLoad === "pending" || scope?.catalogLoad === "loading";
+                      const storedFailed = scope?.catalogLoad === "failed";
+                      const hasCategories = (scope?.categories.length ?? 0) > 0;
+                      const confirmedEmpty = scope?.catalogLoad === "empty" && !hasCategories;
+                      const activeRefresh = scope?.status === "loading" && scope.notice === "refreshing";
+                      const activeDiscovery = scope?.status === "loading" && !activeRefresh;
+                      const label = activeRefresh
+                        ? intelligence.discovery.refreshing
+                        : activeDiscovery
+                          ? intelligence.discovery.discovering
+                          : storedLoading && !hasCategories
+                            ? intelligence.discovery.loadingStored
+                            : storedFailed && !hasCategories
+                              ? intelligence.discovery.loadRetry
+                              : hasCategories
+                                ? intelligence.discovery.refresh
+                                : confirmedEmpty || scope?.catalogLoad == null
+                                  ? intelligence.discoverCategories
+                                  : intelligence.discoverCategories;
+                      return (
+                        <button
+                          type="button"
+                          className={secondaryClass}
+                          data-discover-categories={source.id}
+                          data-category-load={scope?.catalogLoad ?? "unknown"}
+                          disabled={scope?.status === "loading" || (storedLoading && !hasCategories)}
+                          aria-busy={scope?.status === "loading" || (storedLoading && !hasCategories)}
+                          onClick={() => {
+                            if (storedLoading && !hasCategories) return;
+                            if (storedFailed && !hasCategories) {
+                              onReloadStoredCategories?.(source.id);
+                              return;
+                            }
+                            onDiscoverCategories(source.id);
+                          }}
+                        >
+                          {label}
+                        </button>
+                      );
+                    })()}
+                    {scope?.catalogLoad === "loading" && (scope.categories.length ?? 0) === 0 && scope.status !== "loading" ? (
+                      <p className="mt-3 text-sm text-white/70" data-category-loading={source.id}>
+                        {intelligence.discovery.loadingStored}
+                      </p>
                     ) : null}
-                    {scope?.status === "unavailable" ? (
+                    {scope?.catalogLoad === "failed" && scope.status !== "loading" ? (
+                      <p className="mt-3 text-sm text-white/70" data-category-load-failed={source.id}>
+                        {intelligence.discovery.loadFailed}
+                      </p>
+                    ) : null}
+                    {scope?.status === "loading" && !automatic ? (
+                      <div className="mt-3 space-y-1 text-sm leading-6 text-white/80" data-discovery-guidance>
+                        <p>
+                          {scope.notice === "refreshing"
+                            ? intelligence.discovery.refreshing
+                            : interpolateTenantMessage(intelligence.discovery.exploring, { retailer: source.displayName })}
+                        </p>
+                        <p>{intelligence.discovery.keepTab}</p>
+                        {scope.retailerTabOpened ? (
+                          <p data-discovery-tab-opened>{intelligence.discovery.opened}</p>
+                        ) : null}
+                      </div>
+                    ) : null}
+                    {scope?.status === "loading" && automatic ? (
+                      <p className="mt-3 text-sm text-white/55" data-discovery-notice="discovering">
+                        {intelligence.discovery.discovering}
+                      </p>
+                    ) : null}
+                    {scope?.notice === "synchronized" && scope.status !== "loading" ? (
+                      <p
+                        className="mt-3 flex items-center gap-2 text-sm text-emerald-200"
+                        data-discovery-notice="synchronized"
+                        data-discovery-success="true"
+                      >
+                        <CheckCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        {intelligence.discovery.synchronized}
+                      </p>
+                    ) : null}
+                    {scope?.notice && scope.notice !== "discovering" && scope.notice !== "refreshing" && scope.notice !== "synchronized" && scope.status !== "loading" ? (
+                      <p className="mt-3 text-sm text-white/70" data-discovery-notice={scope.notice}>
+                        {discoveryMessage(intelligence.discovery, scope.notice)}
+                      </p>
+                    ) : null}
+                    {scope?.notice === "attention" && scope.status !== "loading" ? (
+                      <div className="mt-3 flex flex-col items-start gap-2">
+                        {onFocusRetailer ? (
+                          <button type="button" className={primaryClass} data-discovery-focus={source.id} onClick={() => onFocusRetailer()}>
+                            {copy.tasks.showRetailer}
+                          </button>
+                        ) : null}
+                        <p className="text-sm text-white/70" data-discovery-follow-up="retry">
+                          {intelligence.discovery.attentionNext}
+                        </p>
+                      </div>
+                    ) : null}
+                    {scope?.status === "unavailable" && !scope.notice ? (
                       <p className="mt-3 text-sm text-white/70">{intelligence.errors.discoveryFailed}</p>
                     ) : null}
-                    {(scope?.categories.length ?? 0) === 0 && scope?.status === "ready" ? (
-                      <p className="mt-3 text-sm text-white/55">{intelligence.noCategories}</p>
+                    {(scope?.categories.length ?? 0) === 0 && scope?.catalogLoad === "empty" && scope.status !== "loading" ? (
+                      <p className="mt-3 text-sm text-white/55" data-categories-empty={source.id}>{intelligence.noCategories}</p>
                     ) : null}
                     {(scope?.categories.length ?? 0) > 0 ? (
                       <div className="mt-3">

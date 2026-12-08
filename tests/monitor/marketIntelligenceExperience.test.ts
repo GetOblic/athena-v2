@@ -209,7 +209,7 @@ describe("market intelligence dashboard", () => {
     assert.match(html, />439</);
     assert.match(html, /data-execution-scope="Jeans Femme"/);
     assert.match(html, /data-acquisition="companion"/);
-    assert.match(html, /Analysis using Athena Intelligence Companion/);
+    assert.match(html, /Browser-assisted intelligence/);
     assert.doesNotMatch(html, /New Monitor/);
     assert.doesNotMatch(html, /distinctVariation|colorPattern|variation threshold/i);
   });
@@ -233,6 +233,31 @@ describe("market intelligence dashboard", () => {
     assert.match(html, /Create your first intelligence monitor/);
     assert.match(html, /New Monitor/);
     assert.equal(summarizeMarketIntelligence({ monitors: [], jobs: [] }).modelsAnalyzed, 0);
+  });
+
+  it("hides the model total until job data has resolved", () => {
+    const html = renderToStaticMarkup(
+      createElement(MonitorDashboard, {
+        copy: en.monitor,
+        loaded: true,
+        modelsReady: false,
+        metrics: { configuredMonitors: 6, modelsAnalyzed: 0, distinctSources: 4 },
+        detectedOpportunities: 120,
+        cards: [],
+        onCreate: () => undefined,
+        onOpenNetwork: () => undefined,
+        onRequestSource: () => undefined,
+        onView: () => undefined,
+        onRun: () => undefined,
+        onEdit: () => undefined,
+      }),
+    );
+    const models = html.slice(html.indexOf('data-metric="models"'), html.indexOf('data-metric="opportunities"'));
+    assert.match(models, /—/);
+    assert.doesNotMatch(models, />0</);
+    assert.match(html, />6</);
+    assert.match(html, />120</);
+    assert.match(html, />4</);
   });
 });
 
@@ -280,7 +305,7 @@ describe("guided monitor creation", () => {
     assert.match(html, /https:\/\/toscane-boutique\.fr\//);
     assert.match(html, /Automatic intelligence/);
     assert.match(html, /Athena performs the analysis automatically/);
-    assert.match(html, /Companion-assisted intelligence/);
+    assert.match(html, /Browser-assisted intelligence/);
     assert.equal(selectionMixesAcquisition([
       { interactionId: "autonomous" },
       { interactionId: "browser_companion" },
@@ -292,8 +317,9 @@ describe("guided monitor creation", () => {
     assert.doesNotMatch(html, /data-new-monitor/);
     assert.doesNotMatch(html, /type="url"|Website URL|variation threshold|\bminimum\b/i);
     const workspace = readFileSync(join(ROOT, "components/monitor/MonitorWorkspace.tsx"), "utf8");
+    const assistant = readFileSync(join(ROOT, "components/monitor/useBrowserAssistant.ts"), "utf8");
     assert.match(workspace, /\/api\/monitor\/companion\/categories/);
-    assert.match(workspace, /\/api\/monitor\/companion\/credentials/);
+    assert.match(assistant, /\/api\/monitor\/companion\/credentials/);
     assert.doesNotMatch(workspace, /minimum:\s*4|bestsellerScoreContract|draft\.minimum/);
     assert.equal(workspace.includes("criterion:"), false);
   });
@@ -344,7 +370,7 @@ describe("guided monitor creation", () => {
     assert.equal((network.match(/data-create-source=/g) ?? []).length, 4);
     assert.match(network, /https:\/\/toscane-boutique\.fr\//);
     assert.match(network, /Automatic analysis/);
-    assert.match(network, /Analysis using Athena Intelligence Companion/);
+    assert.match(network, /Browser-assisted intelligence/);
     assert.match(network, /Your market\. Your intelligence\./);
     assert.match(network, /GetOblic can assess additional brands, competitors and markets/);
     assert.match(network, /does not activate coverage/);

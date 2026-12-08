@@ -98,7 +98,7 @@ export type CompanionRequest =
   | { type: "inspect" }
   | { type: "extract-current" }
   | { type: "collect-sample" }
-  | { type: "discover-categories" }
+  | { type: "discover-categories"; requestId?: string }
   | { type: "collect-assigned" };
 
 export function categoryScopeId(retailerId: string, categoryUrl: string): string {
