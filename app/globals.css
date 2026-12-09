@@ -18,6 +18,31 @@ body {
   color: #ffffff;
 }
 
+@keyframes athena-pick-outline {
+  0% {
+    outline-color: #ff6600;
+    outline-offset: 0;
+  }
+  100% {
+    outline-color: transparent;
+    outline-offset: 8px;
+  }
+}
+
+.athena-pick-focus {
+  outline: 2px solid #ff6600;
+  outline-offset: 3px;
+  animation: athena-pick-outline 1.2s ease-out forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .athena-pick-focus {
+    animation: none;
+    outline-color: #ff6600;
+    outline-offset: 3px;
+  }
+}
+
 /* Unlayered so it overrides Google's injected .pac-logo::after attribution. */
 .pac-container.pac-logo::after {
   display: none !important;

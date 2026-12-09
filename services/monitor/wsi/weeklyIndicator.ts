@@ -16,6 +16,10 @@ import type { SolusquareVariantReading } from "@/services/monitor/solusquareProd
 
 export const WEEKLY_INDICATOR_VERSION = 1 as const;
 export const WEEKLY_PAYLOAD_MAX_BYTES = 12288;
+/** One source/week execution. A dead process can be replaced after this lease. */
+export const WEEKLY_OWNERSHIP_LEASE_MS = 15 * 60 * 1000;
+/** Fetching attempts for one open cycle. The next claim closes the cycle without scraping. */
+export const WEEKLY_OWNERSHIP_MAX_ATTEMPTS = 3;
 
 export const WEEKLY_COVERAGE_STATUSES = ["open", "complete", "partial", "failed", "missed"] as const;
 export type WeeklyCoverageStatus = (typeof WEEKLY_COVERAGE_STATUSES)[number];
@@ -106,6 +110,12 @@ export type WeeklyProductPayload = {
   price: WeeklyPriceFact | null;
 };
 
+export type WeeklyManifestHold = {
+  ownerId: string;
+  leaseExpiresAt: string;
+  attempts: number;
+};
+
 export type WeeklyManifestPayload = {
   v: typeof WEEKLY_INDICATOR_VERSION;
   kind: "manifest";
@@ -115,7 +125,11 @@ export type WeeklyManifestPayload = {
   scheduledWindowEnd: string | null;
   acquiredAt: string | null;
   scopeComplete: boolean;
+  /** Present only on an open manifest. A finalized manifest has no holder. */
+  hold?: WeeklyManifestHold;
 };
+
+const WEEKLY_OWNER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type WeeklyRecordBase = {
   id: string;
@@ -832,6 +846,132 @@ export function buildWeeklyManifest(input: {
   };
 }
 
+export function weeklyManifestHold(record: WeeklyIndicatorRecord | null): WeeklyManifestHold | null {
+  if (!record || record.recordKind !== "manifest" || record.payload.hold == null) return null;
+  const hold = record.payload.hold;
+  if (!WEEKLY_OWNER_ID.test(hold.ownerId)) return null;
+  if (Number.isNaN(Date.parse(hold.leaseExpiresAt))) return null;
+  if (!Number.isInteger(hold.attempts) || hold.attempts < 1 || hold.attempts > 9) return null;
+  return {
+    ownerId: hold.ownerId,
+    leaseExpiresAt: hold.leaseExpiresAt,
+    attempts: hold.attempts,
+  };
+}
+
+export function weeklyHoldIsLive(hold: WeeklyManifestHold | null, now: string): boolean {
+  if (!hold) return false;
+  const until = Date.parse(hold.leaseExpiresAt);
+  const instant = Date.parse(now);
+  return Number.isFinite(until) && Number.isFinite(instant) && until > instant;
+}
+
+export type WeeklyCycleReleaseInput = {
+  sourceId: string;
+  cycleKey: string;
+  categoryKey: string;
+  ownerId: string;
+  now: string;
+};
+
+export type WeeklyCycleClaimInput = {
+  sourceId: string;
+  registeredSourceId: string;
+  cycleKey: string;
+  categoryKeys: readonly string[];
+  ownerId: string;
+  now: string;
+  leaseExpiresAt: string;
+};
+
+export type WeeklyCycleClaim =
+  | { outcome: "owned"; record: WeeklyManifestRecord; attempts: number }
+  | { outcome: "busy"; record: WeeklyManifestRecord }
+  | { outcome: "finalized"; record: WeeklyManifestRecord }
+  | { outcome: "exhausted"; record: WeeklyManifestRecord; attempts: number };
+
+export function decideWeeklyCycleClaim(input: {
+  existing: WeeklyIndicatorRecord | null;
+  ownerId: string;
+  now: string;
+  maxAttempts: number;
+}):
+  | { action: "insert"; attempts: number }
+  | { action: "update"; attempts: number }
+  | { action: "busy" }
+  | { action: "exhausted"; attempts: number }
+  | { action: "finalized" } {
+  const existing = input.existing?.recordKind === "manifest" ? input.existing : null;
+  if (existing?.finalizedAt) return { action: "finalized" };
+  const hold = weeklyManifestHold(existing);
+  const live = weeklyHoldIsLive(hold, input.now);
+  if (existing && live && hold?.ownerId !== input.ownerId) return { action: "busy" };
+  if (existing && live && hold?.ownerId === input.ownerId) {
+    return { action: "update", attempts: hold.attempts };
+  }
+  if (!existing) return { action: "insert", attempts: 1 };
+  const attempts = (hold?.attempts ?? 0) + 1;
+  if (attempts > input.maxAttempts) return { action: "exhausted", attempts: hold?.attempts ?? input.maxAttempts };
+  return { action: "update", attempts };
+}
+
+export function applyWeeklyManifestHold(input: {
+  existing: WeeklyManifestRecord | null;
+  sourceId: string;
+  registeredSourceId: string;
+  cycleKey: string;
+  categoryKeys: readonly string[];
+  ownerId: string;
+  now: string;
+  leaseExpiresAt: string;
+  attempts: number;
+  id: string;
+}): WeeklyManifestRecord {
+  const base = buildWeeklyManifest({
+    id: input.existing?.id ?? input.id,
+    sourceId: input.sourceId,
+    registeredSourceId: input.registeredSourceId,
+    cycleKey: input.cycleKey,
+    coverageStatus: "open",
+    categoryKeys: input.categoryKeys,
+    createdAt: input.existing?.createdAt ?? input.now,
+  });
+  const record: WeeklyManifestRecord = {
+    ...base,
+    updatedAt: input.now,
+    payload: {
+      ...base.payload,
+      hold: {
+        ownerId: input.ownerId,
+        leaseExpiresAt: input.leaseExpiresAt,
+        attempts: input.attempts,
+      },
+    },
+  };
+  assertWeeklyRecord(record);
+  return record;
+}
+
+export function releaseWeeklyManifestHold(
+  record: WeeklyManifestRecord,
+  ownerId: string,
+  now: string,
+): WeeklyManifestRecord | null {
+  if (record.finalizedAt != null || record.coverageStatus !== "open") return null;
+  const hold = weeklyManifestHold(record);
+  if (!hold || hold.ownerId !== ownerId) return null;
+  const released: WeeklyManifestRecord = {
+    ...record,
+    updatedAt: now,
+    payload: {
+      ...record.payload,
+      hold: { ...hold, leaseExpiresAt: now },
+    },
+  };
+  assertWeeklyRecord(released);
+  return released;
+}
+
 export function weeklyPersistencePlan(records: readonly WeeklyIndicatorRecord[]): {
   weeklyRecords: readonly WeeklyIndicatorRecord[];
   publicObservationInserts: readonly [];
@@ -858,11 +998,19 @@ function rejectPayloadKeys(value: unknown): void {
   }
 }
 
+export function weeklyCategoryKey(categoryKeys: readonly string[]): string {
+  const key = categoryKeys.length === 1 ? categoryKeys[0] : undefined;
+  if (!key) {
+    throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+  }
+  return key;
+}
+
 export function assertWeeklyRecord(record: WeeklyIndicatorRecord): void {
   if (!CYCLE_KEY.test(record.cycleKey)) {
     throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
   }
-  if (record.categoryKeys.length > 32) {
+  if (record.categoryKeys.length !== 1) {
     throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
   }
   const encoded = JSON.stringify(record.payload);
@@ -885,6 +1033,11 @@ export function assertWeeklyRecord(record: WeeklyIndicatorRecord): void {
     }
     if (record.payload.scopeComplete !== (record.coverageStatus === "complete")) {
       throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+    }
+    if (record.payload.hold != null) {
+      if (record.coverageStatus !== "open" || weeklyManifestHold(record) == null) {
+        throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+      }
     }
     return;
   }
@@ -996,7 +1149,8 @@ export function decideWeeklyWrite(
     (existing.sourceId !== incoming.sourceId ||
       existing.cycleKey !== incoming.cycleKey ||
       existing.recordKind !== incoming.recordKind ||
-      existing.familyId !== incoming.familyId)
+      existing.familyId !== incoming.familyId ||
+      existing.categoryKeys.join("\u0000") !== incoming.categoryKeys.join("\u0000"))
   ) {
     return { action: "reject" };
   }

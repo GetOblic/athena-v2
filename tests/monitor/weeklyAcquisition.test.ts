@@ -232,7 +232,7 @@ describe("weekly acquisition path", () => {
         cycleKey: "2026-W50",
         observedAt: PRIOR,
         reusedAt: NOW,
-        categoryKeys: [categoryKeyFromUrl(PANTALONS), categoryKeyFromUrl(ROBES)].sort(),
+        categoryKeys: [categoryKeyFromUrl(PANTALONS)],
         coverageStatus: "partial",
         colorIds: ["9"],
         priceAmount: "1.00",
@@ -427,7 +427,7 @@ describe("weekly acquisition path", () => {
     assert.equal((await retryStore.getWeeklyManifest(retrySource.id, "2026-W50"))?.id, open?.id);
   });
 
-  it("does not acquire a cooled source and leaves the worker unscheduled", async () => {
+  it("does not acquire a cooled source and keeps weekly acquisition disabled by default", async () => {
     const store = createMemoryMonitorStore({ weeklyDemandPlans: { [ORG_A]: "full" } });
     await sharedSource(store, "cooldown");
     await insertMonitor(store, {
@@ -447,8 +447,17 @@ describe("weekly acquisition path", () => {
     });
     assert.equal(cooled.reason, "inactive_source");
     assert.equal(requested.length, 0);
-    assert.doesNotMatch(readFileSync("workers/athenaMonitorWorker.ts", "utf8"), /acquireWeeklySource|weeklyAcquisition/);
+    const worker = readFileSync("workers/athenaMonitorWorker.ts", "utf8");
+    assert.match(worker, /weeklyAcquisitionGate\(\)/);
+    assert.match(worker, /registeredSourceId: "toscane"/);
+    assert.match(worker, /deferredAutonomousWeeklyAcquisition/);
+    assert.match(worker, /requestedMonitor/);
+    assert.doesNotMatch(worker, /await runControlledWeeklyAcquisition/);
+    assert.doesNotMatch(worker, /await deferredAutonomousWeeklyAcquisition/);
+    assert.doesNotMatch(worker, /openrouter|COLOR_EXPANSION|tri=news/i);
     assert.doesNotMatch(readFileSync("services/monitor/monitorEngine.ts", "utf8"), /acquireWeeklySource|weeklyAcquisition/);
+    assert.doesNotMatch(readFileSync("ecosystem.monitor-worker.config.cjs", "utf8"), /ATHENA_MONITOR_WEEKLY_ACQUISITION/);
+    assert.doesNotMatch(readFileSync("ecosystem.config.cjs", "utf8"), /ATHENA_MONITOR_WEEKLY_ACQUISITION/);
     const sql = readFileSync("supabase/migrations/20261209170000_create_athena_monitor_weekly_indicators.sql", "utf8");
     assert.match(sql, /revoke all on table athena_monitor_weekly_indicators from authenticated/);
     assert.match(sql, /p_payload is not null/);

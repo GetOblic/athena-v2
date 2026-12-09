@@ -62,9 +62,15 @@ import {
   type SharedPublicObservation,
 } from "@/services/monitor/monitorTypes";
 import {
+  applyWeeklyManifestHold,
   assertWeeklyRecord,
+  decideWeeklyCycleClaim,
   decideWeeklyWrite,
+  releaseWeeklyManifestHold,
+  weeklyCategoryKey,
+  WEEKLY_OWNERSHIP_MAX_ATTEMPTS,
   type WeeklyIndicatorRecord,
+  type WeeklyManifestRecord,
 } from "@/services/monitor/wsi/weeklyIndicator";
 
 function clone<T>(value: T): T {
@@ -97,6 +103,17 @@ export function createMemoryMonitorStore(deps?: {
 
   function instant(): string {
     return now().toISOString();
+  }
+
+  function manifestRow(sourceId: string, cycleKey: string, categoryKey: string): WeeklyManifestRecord | null {
+    const found = weeklyIndicators.find(
+      (item) =>
+        item.recordKind === "manifest" &&
+        item.sourceId === sourceId &&
+        item.cycleKey === cycleKey &&
+        item.categoryKeys[0] === categoryKey,
+    );
+    return found?.recordKind === "manifest" ? found : null;
   }
 
   function requireProcessingLease(job: MonitorJob, claimToken: string): void {
@@ -1024,13 +1041,15 @@ export function createMemoryMonitorStore(deps?: {
 
     async saveWeeklyIndicator(record) {
       assertWeeklyRecord(record);
+      const categoryKey = weeklyCategoryKey(record.categoryKeys);
       const existing =
         weeklyIndicators.find(
           (item) =>
             item.sourceId === record.sourceId &&
             item.cycleKey === record.cycleKey &&
             item.recordKind === record.recordKind &&
-            item.familyId === record.familyId,
+            item.familyId === record.familyId &&
+            item.categoryKeys[0] === categoryKey,
         ) ?? null;
       const decision = decideWeeklyWrite(existing, record);
       if (decision.action === "reject") {
@@ -1053,9 +1072,69 @@ export function createMemoryMonitorStore(deps?: {
       return { record: clone(stored), created: true, replaced: false };
     },
 
-    async getWeeklyManifest(sourceId, cycleKey) {
+    claimWeeklyCycle(input) {
+      const existing = manifestRow(input.sourceId, input.cycleKey, weeklyCategoryKey(input.categoryKeys));
+      const decision = decideWeeklyCycleClaim({
+        existing,
+        ownerId: input.ownerId,
+        now: input.now,
+        maxAttempts: WEEKLY_OWNERSHIP_MAX_ATTEMPTS,
+      });
+      if (decision.action !== "insert" && decision.action !== "update") {
+        if (!existing) throw new MonitorOperationError("PERSISTENCE_FAILED");
+        if (decision.action === "exhausted") {
+          return Promise.resolve({
+            outcome: "exhausted" as const,
+            record: clone(existing),
+            attempts: decision.attempts,
+          });
+        }
+        return Promise.resolve({ outcome: decision.action, record: clone(existing) });
+      }
+      const next = applyWeeklyManifestHold({
+        existing,
+        sourceId: input.sourceId,
+        registeredSourceId: input.registeredSourceId,
+        cycleKey: input.cycleKey,
+        categoryKeys: input.categoryKeys,
+        ownerId: input.ownerId,
+        now: input.now,
+        leaseExpiresAt: input.leaseExpiresAt,
+        attempts: decision.attempts,
+        id: randomUUID(),
+      });
+      if (existing) {
+        const index = weeklyIndicators.findIndex((item) => item.id === existing.id);
+        weeklyIndicators[index] = next;
+      } else {
+        weeklyIndicators.push(next);
+      }
+      return Promise.resolve({
+        outcome: "owned" as const,
+        record: clone(next),
+        attempts: next.payload.hold?.attempts ?? decision.attempts,
+      });
+    },
+
+    releaseWeeklyCycle(input) {
+      const existing = manifestRow(input.sourceId, input.cycleKey, input.categoryKey);
+      if (!existing) return Promise.resolve();
+      const next = releaseWeeklyManifestHold(existing, input.ownerId, input.now);
+      if (!next) return Promise.resolve();
+      const index = weeklyIndicators.findIndex((item) => item.id === existing.id);
+      const current = weeklyIndicators[index];
+      if (!current || current.finalizedAt || current.updatedAt !== existing.updatedAt) return Promise.resolve();
+      weeklyIndicators[index] = next;
+      return Promise.resolve();
+    },
+
+    async getWeeklyManifest(sourceId, cycleKey, categoryKey) {
       const found = weeklyIndicators.find(
-        (item) => item.recordKind === "manifest" && item.sourceId === sourceId && item.cycleKey === cycleKey,
+        (item) =>
+          item.recordKind === "manifest" &&
+          item.sourceId === sourceId &&
+          item.cycleKey === cycleKey &&
+          (categoryKey == null || item.categoryKeys[0] === categoryKey),
       );
       return found ? clone(found) : null;
     },

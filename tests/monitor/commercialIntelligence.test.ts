@@ -362,10 +362,22 @@ describe("commercial readings", () => {
         familyId: "shared-family",
         url: COAT,
         cycleKey: cycle,
-        categoryKeys: [pants, robes],
+        categoryKeys: [pants],
         price: "89.00",
         acquiredAt: NOW,
-        popularity: [popularity(pants, 3, 20, NOW), popularity(robes, 8, 12, NOW)],
+        popularity: [popularity(pants, 3, 20, NOW)],
+      }),
+    );
+    await store.saveWeeklyIndicator(
+      observed({
+        id: "cccccccc-cccc-4ccc-8ccc-cccccccccccd",
+        familyId: "shared-family",
+        url: COAT,
+        cycleKey: cycle,
+        categoryKeys: [robes],
+        price: "89.00",
+        acquiredAt: NOW,
+        popularity: [popularity(robes, 8, 12, NOW)],
       }),
     );
     await store.saveWeeklyIndicator(

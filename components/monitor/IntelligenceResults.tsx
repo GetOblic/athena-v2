@@ -144,6 +144,7 @@ export function IntelligenceResults({
         reading: entry.reading ?? readingFor(entry.result, commercialReadings),
       }))
     : [];
+  const pickIds = new Set(picks.map((entry) => entry.result.observationId));
   const fixtureReadings = commercialReadings.filter((reading) => {
     if (reading.qaFixture !== true) return false;
     const key = commercialJoinKey(reading.sourceId, reading.productUrl);
@@ -455,6 +456,8 @@ export function IntelligenceResults({
                 ) ?? null
               }
               commercialCopy={copy.commercial}
+              athenaPick={pickIds.has(card.observationId)}
+              pickBadge={copy.commercial.pickBadge}
             />
           ))}
           {listedCommercial.map((reading) => (
@@ -484,6 +487,25 @@ export function IntelligenceResults({
         </button>
       </div>
     </section>
+  );
+}
+
+const pickFocusTimers = new Map<string, number>();
+
+function highlightIntelligenceCard(observationId: string) {
+  const card = document.getElementById(`intelligence-${observationId}`);
+  if (!(card instanceof HTMLElement)) return;
+  const pending = pickFocusTimers.get(observationId);
+  if (pending != null) window.clearTimeout(pending);
+  card.classList.remove("athena-pick-focus");
+  void card.offsetWidth;
+  card.classList.add("athena-pick-focus");
+  pickFocusTimers.set(
+    observationId,
+    window.setTimeout(() => {
+      card.classList.remove("athena-pick-focus");
+      pickFocusTimers.delete(observationId);
+    }, 1200),
   );
 }
 
@@ -542,6 +564,9 @@ function PickRow({
           href={detailHref}
           data-pick-detail
           {...(onThisPage ? {} : { target: "_blank", rel: "noreferrer" })}
+          onClick={() => {
+            if (onThisPage) highlightIntelligenceCard(entry.result.observationId);
+          }}
         >
           {copy.commercial.picksDetail}
         </a>

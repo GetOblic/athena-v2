@@ -120,7 +120,12 @@ describe("weekly indicator foundation", () => {
       assert.match(backlog, new RegExp(`\`${definition.id}\``));
     }
     assert.match(backlog, /No implementation and no recurring collection/);
-    assert.doesNotMatch(readFileSync("workers/athenaMonitorWorker.ts", "utf8"), /weeklyIndicator/);
+    const worker = readFileSync("workers/athenaMonitorWorker.ts", "utf8");
+    assert.match(worker, /registeredSourceId: "toscane"/);
+    assert.doesNotMatch(
+      worker,
+      /COLOR_EXPANSION|AVAILABILITY_LOSS|NOVELTY_POSITION|COMPOSITION_EVOLUTION|DESCRIPTION_EVOLUTION/,
+    );
     assert.doesNotMatch(readFileSync("services/monitor/monitorEngine.ts", "utf8"), /weeklyIndicator/);
   });
 

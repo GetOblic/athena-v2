@@ -70,6 +70,23 @@ function classificationText(
   return copy.classEmerging;
 }
 
+function PickBadge({ label }: { label: string }) {
+  return (
+    <p
+      className="pointer-events-none absolute left-3 top-3 z-10 inline-flex items-center gap-1 rounded-full border border-[#ff6600]/80 bg-[#140c08]/80 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.16em] text-[#ff6600] shadow-[0_8px_20px_-14px_#ff6600] backdrop-blur-sm"
+      data-athena-pick-badge
+    >
+      <svg width="11" height="11" viewBox="0 0 12 12" aria-hidden="true" className="shrink-0">
+        <path
+          fill="currentColor"
+          d="M6 .75l1.32 2.98 3.25.34-2.45 2.16.71 3.2L6 7.95 3.17 9.43l.71-3.2L1.43 4.07l3.25-.34L6 .75z"
+        />
+      </svg>
+      {label}
+    </p>
+  );
+}
+
 function ProductPortrait({
   src,
   alt,
@@ -128,6 +145,8 @@ export function IntelligenceProductCard({
   commercial = null,
   commercialCopy,
   unscoredLabel,
+  athenaPick = false,
+  pickBadge = "",
 }: {
   card: IntelligenceCardModel;
   copy: TenantMessages["monitor"]["intelligence"]["resultsView"];
@@ -139,6 +158,8 @@ export function IntelligenceProductCard({
   commercial?: CommercialReading | null;
   commercialCopy?: TenantMessages["monitor"]["commercial"];
   unscoredLabel?: string;
+  athenaPick?: boolean;
+  pickBadge?: string;
 }) {
   const category = card.category ? humanCategoryLabel(card.category) : "—";
   const summaryPrice = [card.priceAmount, card.currency].filter(Boolean).join(" ");
@@ -154,7 +175,10 @@ export function IntelligenceProductCard({
       data-v1-score={card.score ? "present" : "absent"}
       className="flex h-full flex-col overflow-hidden rounded-[24px] border border-white/10 bg-[var(--athena-card)]"
     >
-      <ProductPortrait src={card.imageUrl} alt={card.productName} unavailable={imageUnavailable} />
+      <div className="relative">
+        <ProductPortrait src={card.imageUrl} alt={card.productName} unavailable={imageUnavailable} />
+        {athenaPick && pickBadge ? <PickBadge label={pickBadge} /> : null}
+      </div>
       <div className="flex flex-1 flex-col gap-3 p-4">
         {card.score ? (
           <ScoreIndicator

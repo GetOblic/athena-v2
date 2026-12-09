@@ -401,6 +401,7 @@ export const monitorCopyEn = {
     picksSupport:
       "Highest Athena Bestseller Score in this analysis. A popularity position orders a tie only inside one comparable category.",
     picksDetail: "View intelligence",
+    pickBadge: "Athena Pick",
     watchingTitle: "Also Worth Watching",
     watchingSupport:
       "Up to three products in each comparable category with no qualifying Bestseller Score, ordered by retailer popularity position. Not verified sales.",
@@ -1192,6 +1193,7 @@ export const monitorCopyFr = {
     picksSupport:
       "Score bestseller Athena le plus élevé dans cette analyse. Une position de popularité ne départage qu'à score égal, dans une catégorie comparable.",
     picksDetail: "Voir l'intelligence",
+    pickBadge: "Sélection Athena",
     watchingTitle: "À suivre également",
     watchingSupport:
       "Jusqu'à trois produits par catégorie comparable, sans score bestseller qualifiant, classés selon la position de popularité du détaillant. Ventes non vérifiées.",
@@ -1980,6 +1982,7 @@ export const monitorCopyEs = {
     picksSupport:
       "Puntuación bestseller de Athena más alta en este análisis. La posición de popularidad solo ordena un empate dentro de una categoría comparable.",
     picksDetail: "Ver la inteligencia",
+    pickBadge: "Selección Athena",
     watchingTitle: "También conviene seguir",
     watchingSupport:
       "Hasta tres productos por categoría comparable sin puntuación bestseller cualificante, ordenados por la posición de popularidad del minorista. Ventas no verificadas.",
@@ -2767,6 +2770,7 @@ export const monitorCopyIt = {
     picksSupport:
       "Punteggio bestseller Athena più alto in questa analisi. La posizione di popolarità ordina un pareggio solo in una categoria comparabile.",
     picksDetail: "Vedi l'intelligence",
+    pickBadge: "Scelta Athena",
     watchingTitle: "Da seguire anche",
     watchingSupport:
       "Fino a tre prodotti per categoria comparabile senza punteggio bestseller qualificante, ordinati per posizione di popolarità del rivenditore. Vendite non verificate.",
@@ -3554,6 +3558,7 @@ export const monitorCopyDe = {
     picksSupport:
       "Höchste Athena Bestseller-Bewertung in dieser Analyse. Eine Popularitätsposition ordnet nur bei gleichem Score in einer vergleichbaren Kategorie.",
     picksDetail: "Intelligence ansehen",
+    pickBadge: "Athena-Auswahl",
     watchingTitle: "Auch sehenswert",
     watchingSupport:
       "Bis zu drei Produkte je vergleichbarer Kategorie ohne qualifizierende Bestseller-Bewertung, geordnet nach der Popularitätsposition des Händlers. Keine geprüften Verkäufe.",
@@ -4341,6 +4346,7 @@ export const monitorCopyPt = {
     picksSupport:
       "Pontuação bestseller Athena mais alta nesta análise. A posição de popularidade ordena um empate apenas numa categoria comparável.",
     picksDetail: "Ver a inteligência",
+    pickBadge: "Escolha Athena",
     watchingTitle: "Também a acompanhar",
     watchingSupport:
       "Até três produtos por categoria comparável sem pontuação bestseller qualificante, ordenados pela posição de popularidade do retalhista. Vendas não verificadas.",

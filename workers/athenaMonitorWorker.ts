@@ -26,6 +26,12 @@ import { ATHENA_MONITOR_WORKER_DEFAULTS, ATHENA_MONITOR_WORKER_NAME } from "@/se
 import type { MonitorService } from "@/services/monitor/monitorService";
 import type { MonitorStore } from "@/services/monitor/monitorStore";
 import { isTerminalMonitorStatus, type MonitorJob } from "@/services/monitor/monitorTypes";
+import { acquireWeeklySource, shareFetchedProductPages } from "@/services/monitor/wsi/weeklyAcquisition";
+import {
+  weeklyAcquisitionGate,
+  type WeeklyAcquisitionGate,
+} from "@/services/monitor/wsi/weeklyAcquisitionGate";
+import { isoWeekCycleKey } from "@/services/monitor/wsi/weeklyIndicator";
 
 export function bindMonitorWorkerSignals(onStop: () => void): () => void {
   const stop = () => onStop();
@@ -48,11 +54,31 @@ export async function runAthenaMonitorWorker(input: {
   forceFresh?: boolean;
   closeOnStop?: boolean;
   pollIntervalMs?: number;
+  /**
+   * Absent or disabled keeps the worker on V1 claims only.
+   * When enabled, a claimed intelligence job acquires that monitor's categories.
+   * Idle polling does not acquire.
+   * Production main() passes weeklyAcquisitionGate(). Tests do not.
+   */
+  weeklyAcquisition?: WeeklyAcquisitionGate;
 }): Promise<void> {
   const resources = input.resources ?? createMonitorResources();
   const fetchPage = input.fetchPage ?? createMonitorPageFetch(resources);
   const sleep = input.sleep ?? ((milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds)));
   const pollIntervalMs = input.pollIntervalMs ?? ATHENA_MONITOR_WORKER_DEFAULTS.pollIntervalMs;
+  let sharedJobId: string | null = null;
+  let sharedFetch: MonitorPageFetch = fetchPage;
+  const fetchForJob = (jobId: string): MonitorPageFetch => {
+    if (sharedJobId !== jobId) {
+      sharedFetch = shareFetchedProductPages(fetchPage);
+      sharedJobId = jobId;
+    }
+    return sharedFetch;
+  };
+  const releaseSharedFetch = () => {
+    sharedJobId = null;
+    sharedFetch = fetchPage;
+  };
   let consecutiveClaimFailures = 0;
   let claimOutageAnnounced = false;
   let claimCapAnnounced = false;
@@ -102,18 +128,20 @@ export async function runAthenaMonitorWorker(input: {
       if (claimed.disposition !== "claimed" || isTerminalMonitorStatus(claimed.job.status)) {
         continue;
       }
+      const jobFetch = fetchForJob(claimed.job.id);
+      let executionOutcome: Awaited<ReturnType<typeof executeMonitorJob>>["outcome"] | null = null;
       try {
         const result = await executeMonitorJob({
           service: input.service,
           store: input.store,
           job: claimed.job,
-          fetchPage,
+          fetchPage: jobFetch,
           now: input.now,
           shouldStop: input.shouldStop,
           forceFresh: input.forceFresh === true || claimed.job.progress.forceFresh === true,
           resources,
         });
-        if (result.outcome === "interrupted") break;
+        executionOutcome = result.outcome;
       } catch (error) {
         const contained = await containClaimedJobFailure({
           service: input.service,
@@ -123,11 +151,130 @@ export async function runAthenaMonitorWorker(input: {
         });
         if (contained === "reclaim") continue;
       }
+      if (executionOutcome && executionOutcome !== "interrupted") {
+        await runManualWeeklyAcquisition({
+          weekly: input.weeklyAcquisition,
+          store: input.store,
+          fetchPage: jobFetch,
+          now: input.now,
+          shouldStop: input.shouldStop,
+          job: claimed.job,
+        });
+      }
+      if (executionOutcome && executionOutcome !== "yielded" && executionOutcome !== "interrupted") {
+        releaseSharedFetch();
+      }
+      if (executionOutcome === "interrupted") break;
     }
   } finally {
     if (input.closeOnStop || !input.resources) resources.close();
   }
 }
+
+const WEEKLY_OFF: WeeklyAcquisitionGate = { enabled: false, registeredSourceId: null };
+
+async function runManualWeeklyAcquisition(input: {
+  weekly: WeeklyAcquisitionGate | undefined;
+  store: MonitorStore;
+  fetchPage: MonitorPageFetch;
+  now?: () => Date;
+  shouldStop: () => boolean;
+  job: MonitorJob;
+}): Promise<void> {
+  const weekly = input.weekly?.enabled === true && input.weekly.registeredSourceId === "toscane" ? input.weekly : WEEKLY_OFF;
+  if (!weekly.enabled || input.shouldStop()) return;
+  const sources = input.job.configurationSnapshot?.sources;
+  if (!input.job.monitorId || !sources) return;
+  let nowIso: string;
+  try {
+    nowIso = (input.now?.() ?? new Date()).toISOString();
+    isoWeekCycleKey(nowIso);
+  } catch {
+    return;
+  }
+  try {
+    const report = await acquireWeeklySource({
+      store: input.store,
+      fetchPage: input.fetchPage,
+      now: nowIso,
+      registeredSourceId: "toscane",
+      clock: () => (input.now?.() ?? new Date()).toISOString(),
+      requestedMonitor: {
+        monitorId: input.job.monitorId,
+        sources: sources.map((source) => ({ sourceId: source.sourceId, selection: source.selection })),
+      },
+    });
+    console.log("[ATHENA_MONITOR_WORKER] weekly_acquisition", {
+      action: report.action,
+      reason: report.reason,
+      registeredSourceId: report.registeredSourceId,
+      cycleKey: report.cycleKey,
+      categories: report.categoryKeys.length,
+      familiesAcquired: report.familiesAcquired,
+      coverageStatus: report.coverageStatus,
+      monitorId: input.job.monitorId,
+    });
+  } catch (error) {
+    console.error("[ATHENA_MONITOR_WORKER] weekly_acquisition_failed", {
+      registeredSourceId: "toscane",
+      monitorId: input.job.monitorId,
+      message: error instanceof Error ? error.message : "unknown",
+    });
+  }
+}
+
+async function runControlledWeeklyAcquisition(input: {
+  weekly: WeeklyAcquisitionGate | undefined;
+  store: MonitorStore;
+  fetchPage: MonitorPageFetch;
+  now?: () => Date;
+  shouldStop: () => boolean;
+  attempted: { cycleKey: string | null };
+}): Promise<void> {
+  const weekly = input.weekly?.enabled === true && input.weekly.registeredSourceId === "toscane" ? input.weekly : WEEKLY_OFF;
+  if (!weekly.enabled || input.shouldStop()) return;
+  let nowIso: string;
+  let cycleKey: string;
+  try {
+    nowIso = (input.now?.() ?? new Date()).toISOString();
+    cycleKey = isoWeekCycleKey(nowIso);
+  } catch {
+    input.attempted.cycleKey = "invalid";
+    return;
+  }
+  if (input.attempted.cycleKey === cycleKey) return;
+  try {
+    const report = await acquireWeeklySource({
+      store: input.store,
+      fetchPage: input.fetchPage,
+      now: nowIso,
+      registeredSourceId: "toscane",
+      clock: () => (input.now?.() ?? new Date()).toISOString(),
+    });
+    if (!report.retryable) input.attempted.cycleKey = cycleKey;
+    console.log("[ATHENA_MONITOR_WORKER] weekly_acquisition", {
+      action: report.action,
+      reason: report.reason,
+      registeredSourceId: report.registeredSourceId,
+      cycleKey: report.cycleKey,
+      categories: report.categoryKeys.length,
+      familiesAcquired: report.familiesAcquired,
+      coverageStatus: report.coverageStatus,
+    });
+  } catch (error) {
+    console.error("[ATHENA_MONITOR_WORKER] weekly_acquisition_failed", {
+      registeredSourceId: "toscane",
+      cycleKey,
+      message: error instanceof Error ? error.message : "unknown",
+    });
+  }
+}
+
+/**
+ * Autonomous idle acquisition, preserved for V3/V4.
+ * The worker loop does not call it.
+ */
+export const deferredAutonomousWeeklyAcquisition = runControlledWeeklyAcquisition;
 
 async function containClaimedJobFailure(input: {
   service: MonitorService;
@@ -224,6 +371,7 @@ async function createSupabaseMonitorWorkerRuntime(): Promise<MonitorWorkerRuntim
     store,
     resolvePlan: defaultResolveMonitorPlan,
   });
+  const weeklyAcquisition = weeklyAcquisitionGate();
   return {
     async run(shouldStop) {
       await runAthenaMonitorWorker({
@@ -231,6 +379,7 @@ async function createSupabaseMonitorWorkerRuntime(): Promise<MonitorWorkerRuntim
         store,
         shouldStop,
         closeOnStop: true,
+        weeklyAcquisition,
       });
     },
   };

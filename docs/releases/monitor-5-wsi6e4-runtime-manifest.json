@@ -1,0 +1,168 @@
+{
+  "release": "monitor-5-manual-v2",
+  "gate": "WSI-6E4",
+  "parentSha": "17643688500143c72ec8486aaccd0d730690fc82",
+  "parentBuildId": "fcAg0isJdxTwhrevzujEV",
+  "sessionWorktree": "/Users/laurentcohen/Athena/athena-v3-monitor-5",
+  "pushed": false,
+  "databaseMigrationExecutedByThisRelease": false,
+  "manualV2Active": false,
+  "autonomousAcquisitionActive": false,
+  "environmentChanged": false,
+  "extensionChanged": false,
+  "mainWorkerChanged": false,
+  "scope": "Athena Pick badge, manual V2 acquisition through existing Monitor jobs, five commercial indicators, shared weekly evidence, category-level identity, and the source record of the transactional SQL already applied in production.",
+  "excluded": [
+    "Chrome extension",
+    "Main intelligence worker bundle",
+    "Previously applied migrations",
+    "Environment files",
+    "Prototype, tests, and test data are not transferred",
+    "Autonomous idle acquisition remains disconnected"
+  ],
+  "webAndWorkerRuntimeFiles": [
+    {
+      "path": "app/globals.css",
+      "bytes": 1011,
+      "sha256": "9e5749944e8ae50841e49257ecb3e95159f31dc8949527aad0bb6a15aa6ece45"
+    },
+    {
+      "path": "components/monitor/IntelligenceProductCard.tsx",
+      "bytes": 8785,
+      "sha256": "7a6430b0c2180ddc9bf658a18c3631bfdba7eb430b8e70f4d52d0626aba6cc14"
+    },
+    {
+      "path": "components/monitor/IntelligenceResults.tsx",
+      "bytes": 23727,
+      "sha256": "ce971564ed923f76fc2402e5f3d4153d71eee845a4f28e6146cd7327e8617e33"
+    },
+    {
+      "path": "lib/tenantI18n/monitorCopy.ts",
+      "bytes": 246004,
+      "sha256": "f5034e135dd03807f7842eac06637db600f6d6c752adf034d71c45ab37e4fc44"
+    },
+    {
+      "path": "services/monitor/monitorMemoryStore.ts",
+      "bytes": 45234,
+      "sha256": "bdc8813a39b846d1b006534c37a4066cdc0ef48d5b9a297f240d733291fcaadb"
+    },
+    {
+      "path": "services/monitor/monitorStore.ts",
+      "bytes": 10557,
+      "sha256": "4e06805053a7e1d1732e853a45d134c3bb8809dc527894ad1a8c45bd7ff47038"
+    },
+    {
+      "path": "services/monitor/monitorSupabaseStore.ts",
+      "bytes": 64646,
+      "sha256": "061066132dcce699a205a1d4326cff3d5ff010c73da2aaec53fe7d271b8e1812"
+    },
+    {
+      "path": "services/monitor/wsi/commercialProjection.ts",
+      "bytes": 12239,
+      "sha256": "29baf625ca89727c992a47ac1d63eaf3dee786eb808203c904b59209b2886e2c"
+    },
+    {
+      "path": "services/monitor/wsi/weeklyAcquisition.ts",
+      "bytes": 27428,
+      "sha256": "c0e2eee4a8a8650b9d6810952aa05989a1c5d9c20d5957e4fb96b2b4cf04fb30"
+    },
+    {
+      "path": "services/monitor/wsi/weeklyAcquisitionGate.ts",
+      "bytes": 1194,
+      "sha256": "0339916f7f6e1d9fdef96cc7dd3fe17d62b0f14039778e2711d942b7006944a4"
+    },
+    {
+      "path": "services/monitor/wsi/weeklyIndicator.ts",
+      "bytes": 39644,
+      "sha256": "17a53f35c198b76ba2044928648a5b2af38414565c590f62bb7e8e1377c03f6e"
+    },
+    {
+      "path": "workers/athenaMonitorWorker.ts",
+      "bytes": 15010,
+      "sha256": "65192d5f2db982fab87238f47572f701d2b1f15e8e992244d89f4a550c3b873b"
+    },
+    {
+      "path": "supabase/migrations/20261209214500_weekly_indicator_category_identity.sql",
+      "bytes": 1648,
+      "sha256": "7522f6f82edc35cb11d926464cac352442246834bd807e723859edb2dd384dd7"
+    }
+  ],
+  "validationFilesNotTransferred": [
+    {
+      "path": "tests/monitor/commercialIntelligence.test.ts",
+      "bytes": 32703,
+      "sha256": "25bd4815c3a17304f7361157abb631f4098e8fe3e10774e588f1775485696c73"
+    },
+    {
+      "path": "tests/monitor/monitorSchemaContract.test.ts",
+      "bytes": 11186,
+      "sha256": "4d11c4c3eaaf8696de9454a7451211631033ae0b6f63e0de24d0254f19044bec"
+    },
+    {
+      "path": "tests/monitor/weeklyAcquisition.test.ts",
+      "bytes": 20556,
+      "sha256": "188418fb2a3236a4c06fa1f4c39efc5cc339f55e4fa176143ef7035d89323a5b"
+    },
+    {
+      "path": "tests/monitor/weeklyAcquisitionGate.test.ts",
+      "bytes": 4439,
+      "sha256": "f1835474957414250da9c1cc0b936849aa04b7911b8ca3d99492e73394f30e81"
+    },
+    {
+      "path": "tests/monitor/weeklyAcquisitionReliability.test.ts",
+      "bytes": 15885,
+      "sha256": "9bb01e6cd2c9b44c2e503428f6f8bf63ceafc3580c8b8744a882d358fee4ef90"
+    },
+    {
+      "path": "tests/monitor/weeklyIndicator.test.ts",
+      "bytes": 23630,
+      "sha256": "c36cda49c4fd6a9926cbb083d63f68f20fdd687b5767e03724b58e17be27510d"
+    },
+    {
+      "path": "tests/monitor/weeklyManualAcquisition.test.ts",
+      "bytes": 18049,
+      "sha256": "b0a66cceb26d9c8bba9aaebf7b74c8486b33f5d1ee52d939c6e518127f39e667"
+    }
+  ],
+  "unchangedGuards": [
+    {
+      "path": "supabase/migrations/20261209170000_create_athena_monitor_weekly_indicators.sql",
+      "bytes": 7069,
+      "sha256": "7e2f2e91cf184650cfd76ebd5641101e896a89afbd092f9c0bfeee5e3476c06e"
+    },
+    {
+      "path": "supabase/migrations/20261209201500_restrict_weekly_indicator_service_role.sql",
+      "bytes": 446,
+      "sha256": "56c977fe5140943edc4d1482483ba88b18173e3185b59b99d426b28702c568c9"
+    },
+    {
+      "path": "ecosystem.config.cjs",
+      "bytes": 1977,
+      "sha256": "38573fd6c43e46ad8f106791f036decb24885ac56be3d9fd84b23e7bd4d82dd4"
+    },
+    {
+      "path": "ecosystem.monitor-worker.config.cjs",
+      "bytes": 3095,
+      "sha256": "284a5fec1e3efe638da6748b1383e0dbeec676dc7a9a674fd14f83bd61bc9ceb"
+    },
+    {
+      "path": "workers/athenaWorker.ts",
+      "bytes": 6759,
+      "sha256": "8fff70428263ed0f77c0ff8182236d98e13f46e774a0444ab8e055124af4fa56"
+    }
+  ],
+  "deployment": {
+    "productionRoot": "/home/master/applications/esusfxktea/public_html",
+    "publicUrl": "https://athena-v2.getoblic.com",
+    "restartProcesses": [
+      "athena-v2",
+      "athena-v2-monitor-worker"
+    ],
+    "protectedProcesses": [
+      "athena-v2-worker"
+    ],
+    "rebuildInsideLiveApplication": false,
+    "rsyncDelete": false,
+    "executeMigrations": false
+  }
+}

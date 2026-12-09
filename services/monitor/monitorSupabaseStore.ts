@@ -33,11 +33,17 @@ import {
   readMonitorRpcRow,
 } from "@/services/monitor/monitorRecords";
 import {
+  applyWeeklyManifestHold,
   assertWeeklyRecord,
+  decideWeeklyCycleClaim,
   decideWeeklyWrite,
+  releaseWeeklyManifestHold,
+  weeklyCategoryKey,
+  WEEKLY_OWNERSHIP_MAX_ATTEMPTS,
   type WeeklyDemandMonitor,
   type WeeklyIndicatorRecord,
   type WeeklyManifestPayload,
+  type WeeklyManifestRecord,
   type WeeklyProductPayload,
 } from "@/services/monitor/wsi/weeklyIndicator";
 import {
@@ -46,6 +52,8 @@ import {
   type MonitorObservationPageQuery,
 } from "@/services/monitor/monitorResultPage";
 import type { MonitorStore } from "@/services/monitor/monitorStore";
+import { randomUUID } from "node:crypto";
+
 import {
   ATHENA_MONITOR_WORKER_DEFAULTS,
 } from "@/services/monitor/monitorRuntime";
@@ -65,6 +73,7 @@ type PostgrestResult = { data: unknown; error: PostgrestError };
 interface FilterBuilder extends PromiseLike<PostgrestResult> {
   select(columns: string): FilterBuilder;
   eq(column: string, value: string): FilterBuilder;
+  contains(column: string, value: readonly string[]): FilterBuilder;
   lte(column: string, value: string): FilterBuilder;
   is(column: string, value: null): FilterBuilder;
   order(column: string, options: { ascending: boolean }): FilterBuilder;
@@ -971,6 +980,9 @@ export async function createSupabaseMonitorStore(client?: SupabaseLike): Promise
         if (updated.error) raise(updated.error);
         const row = readMonitorRpcRow(updated.data);
         if (!row) {
+          const raced = await readWeeklyIndicator(supabase, next);
+          const retry = decideWeeklyWrite(raced, next);
+          if (retry.action === "keep" && raced) return { record: raced, created: false, replaced: false };
           throw new MonitorOperationError("CONSTRAINT_VIOLATION", "A finalized weekly record already exists.");
         }
         return { record: mapWeeklyIndicator(row), created: false, replaced: true };
@@ -992,14 +1004,80 @@ export async function createSupabaseMonitorStore(client?: SupabaseLike): Promise
       return { record: mapWeeklyIndicator(row), created: true, replaced: false };
     },
 
-    async getWeeklyManifest(sourceId, cycleKey) {
-      const result = await supabase
+    async claimWeeklyCycle(input) {
+      const categoryKey = weeklyCategoryKey(input.categoryKeys);
+      for (let step = 0; step < 2; step += 1) {
+        const existing = await readWeeklyManifest(supabase, input.sourceId, input.cycleKey, categoryKey);
+        const decision = decideWeeklyCycleClaim({
+          existing,
+          ownerId: input.ownerId,
+          now: input.now,
+          maxAttempts: WEEKLY_OWNERSHIP_MAX_ATTEMPTS,
+        });
+        if (decision.action !== "insert" && decision.action !== "update") {
+          if (!existing) throw new MonitorOperationError("PERSISTENCE_FAILED");
+          if (decision.action === "exhausted") {
+            return { outcome: "exhausted", record: existing, attempts: decision.attempts };
+          }
+          return { outcome: decision.action, record: existing };
+        }
+        const next = applyWeeklyManifestHold({
+          existing,
+          sourceId: input.sourceId,
+          registeredSourceId: input.registeredSourceId,
+          cycleKey: input.cycleKey,
+          categoryKeys: input.categoryKeys,
+          ownerId: input.ownerId,
+          now: input.now,
+          leaseExpiresAt: input.leaseExpiresAt,
+          attempts: decision.attempts,
+          id: randomUUID(),
+        });
+        if (!existing) {
+          const inserted = await supabase.from(WEEKLY_INDICATORS_TABLE).insert(weeklyIndicatorToRow(next)).select("*").maybeSingle();
+          if (inserted.error?.code === "23505") continue;
+          if (inserted.error) raise(inserted.error);
+          const insertedRow = readMonitorRpcRow(inserted.data);
+          if (!insertedRow) throw new MonitorOperationError("PERSISTENCE_FAILED");
+          const claimed = mapWeeklyIndicator(insertedRow);
+          if (claimed.recordKind !== "manifest") throw new MonitorOperationError("PERSISTENCE_FAILED");
+          return { outcome: "owned", record: claimed, attempts: claimed.payload.hold?.attempts ?? decision.attempts };
+        }
+        const updated = await updateOpenWeeklyManifest(supabase, existing, next);
+        if (updated) return { outcome: "owned", record: updated, attempts: updated.payload.hold?.attempts ?? decision.attempts };
+      }
+      const latest = await readWeeklyManifest(supabase, input.sourceId, input.cycleKey, categoryKey);
+      if (latest?.finalizedAt) return { outcome: "finalized", record: latest };
+      const settled = decideWeeklyCycleClaim({
+        existing: latest,
+        ownerId: input.ownerId,
+        now: input.now,
+        maxAttempts: WEEKLY_OWNERSHIP_MAX_ATTEMPTS,
+      });
+      if (settled.action === "busy" && latest) return { outcome: "busy", record: latest };
+      if (settled.action === "exhausted" && latest) {
+        return { outcome: "exhausted", record: latest, attempts: settled.attempts };
+      }
+      throw new MonitorOperationError("PERSISTENCE_FAILED");
+    },
+
+    async releaseWeeklyCycle(input) {
+      const existing = await readWeeklyManifest(supabase, input.sourceId, input.cycleKey, input.categoryKey);
+      if (!existing) return;
+      const next = releaseWeeklyManifestHold(existing, input.ownerId, input.now);
+      if (!next) return;
+      await updateOpenWeeklyManifest(supabase, existing, next);
+    },
+
+    async getWeeklyManifest(sourceId, cycleKey, categoryKey) {
+      let query = supabase
         .from("athena_monitor_weekly_indicators")
         .select("*")
         .eq("source_id", sourceId)
         .eq("cycle_key", cycleKey)
-        .eq("record_kind", "manifest")
-        .maybeSingle();
+        .eq("record_kind", "manifest");
+      if (categoryKey) query = query.contains("category_keys", [categoryKey]);
+      const result = await query.maybeSingle();
       if (result.error) raise(result.error);
       const row = readMonitorRpcRow(result.data);
       return row ? mapWeeklyIndicator(row) : null;
@@ -1486,6 +1564,48 @@ function mapWeeklyDemand(row: Record<string, unknown>): WeeklyDemandMonitor {
   };
 }
 
+async function readWeeklyManifest(
+  supabase: SupabaseLike,
+  sourceId: string,
+  cycleKey: string,
+  categoryKey: string,
+): Promise<WeeklyManifestRecord | null> {
+  const result = await supabase
+    .from(WEEKLY_INDICATORS_TABLE)
+    .select("*")
+    .eq("source_id", sourceId)
+    .eq("cycle_key", cycleKey)
+    .eq("record_kind", "manifest")
+    .contains("category_keys", [categoryKey])
+    .maybeSingle();
+  if (result.error) raise(result.error);
+  const row = readMonitorRpcRow(result.data);
+  if (!row) return null;
+  const mapped = mapWeeklyIndicator(row);
+  return mapped.recordKind === "manifest" ? mapped : null;
+}
+
+async function updateOpenWeeklyManifest(
+  supabase: SupabaseLike,
+  existing: WeeklyManifestRecord,
+  next: WeeklyManifestRecord,
+): Promise<WeeklyManifestRecord | null> {
+  const updated = await supabase
+    .from(WEEKLY_INDICATORS_TABLE)
+    .update(weeklyIndicatorToRow(next))
+    .eq("id", existing.id)
+    .eq("source_id", existing.sourceId)
+    .eq("updated_at", existing.updatedAt)
+    .is("finalized_at", null)
+    .select("*")
+    .maybeSingle();
+  if (updated.error) raise(updated.error);
+  const row = readMonitorRpcRow(updated.data);
+  if (!row) return null;
+  const mapped = mapWeeklyIndicator(row);
+  return mapped.recordKind === "manifest" ? mapped : null;
+}
+
 async function readWeeklyIndicator(
   supabase: SupabaseLike,
   record: WeeklyIndicatorRecord,
@@ -1497,6 +1617,7 @@ async function readWeeklyIndicator(
     .eq("cycle_key", record.cycleKey)
     .eq("record_kind", record.recordKind);
   query = record.familyId == null ? query.is("family_id", null) : query.eq("family_id", record.familyId);
+  query = query.contains("category_keys", record.categoryKeys);
   const result = await query.maybeSingle();
   if (result.error) raise(result.error);
   const row = readMonitorRpcRow(result.data);

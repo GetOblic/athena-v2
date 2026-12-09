@@ -2,8 +2,13 @@
  * One weekly source pass for the five Fashion indicators.
  * Uses the existing category enumerator, popularity walk, and weekly store.
  * A fresh V1 public observation is not variant evidence and does not skip a fetch.
- * A finalized V2 cycle is reused across customers. This module does not schedule
- * a worker and does not insert a V1 public observation.
+ * A finalized category is reused. Another category in the same ISO week is a new manifest.
+ * An open category has one persisted owner. This module does not schedule a worker
+ * and does not insert a V1 public observation.
+ *
+ * On-demand callers pass requestedMonitor and acquire only that monitor's
+ * selected categories. Without it, the preserved autonomous union remains
+ * available for V3/V4 research.
  */
 
 import { randomUUID } from "node:crypto";
@@ -15,10 +20,11 @@ import { ATHENA_MONITOR_WORKER_DEFAULTS } from "@/services/monitor/monitorRuntim
 import { productionAdapterFor } from "@/services/monitor/monitorRegistry";
 import { getMonitorSource } from "@/services/monitor/monitorSources";
 import { readSolusquarePopularityListing } from "@/services/monitor/solusquareAdapter";
-import { parseSolusquareProduct } from "@/services/monitor/solusquareProduct";
+import { parseSolusquareProduct, type SolusquareVariantReading } from "@/services/monitor/solusquareProduct";
 import type { MonitorSelection } from "@/services/monitor/monitorTypes";
 import { categoryKeyFromUrl } from "@/services/monitor/monitorWebsiteIdentity";
 import {
+  WEEKLY_OWNERSHIP_LEASE_MS,
   WEEKLY_PAYLOAD_MAX_BYTES,
   assertWeeklyRecord,
   buildMissingProductRecord,
@@ -33,8 +39,10 @@ import {
   weeklyScopeFromDemandMonitors,
   type WeeklyCoverageStatus,
   type WeeklyIndicatorRecord,
+  type WeeklyManifestRecord,
   type WeeklyPopularityFact,
   type WeeklyProductRecord,
+  type WeeklyVariantFact,
 } from "@/services/monitor/wsi/weeklyIndicator";
 
 type WeeklyStore = Pick<
@@ -44,11 +52,21 @@ type WeeklyStore = Pick<
   | "getWeeklyManifest"
   | "listWeeklyProductIndicators"
   | "saveWeeklyIndicator"
+  | "claimWeeklyCycle"
+  | "releaseWeeklyCycle"
 >;
 
 export type WeeklyAcquisitionReport = {
   action: "skipped" | "acquired" | "reused";
-  reason: "inactive_source" | "no_eligible_demand" | "selected_categories" | "reused_v2" | "finalized_scope";
+  reason:
+    | "inactive_source"
+    | "no_eligible_demand"
+    | "selected_categories"
+    | "reused_v2"
+    | "finalized_scope"
+    | "ownership_held"
+    | "retry_exhausted";
+  retryable: boolean;
   sourceId: string | null;
   registeredSourceId: string;
   cycleKey: string;
@@ -68,15 +86,57 @@ export type WeeklyAcquisitionReport = {
 
 type ListedFamily = { familyId: string; productUrl: string };
 
+type RequestedMonitor = {
+  monitorId: string;
+  sources: readonly { sourceId: string; selection: MonitorSelection }[];
+};
+
+const SOLUSQUARE_PRODUCT_PAGE = /-p-[^/]+-coul-[^/]+/i;
+
+/**
+ * Remembers successful Solusquare product pages for one caller.
+ * Listing and popularity URLs are not remembered.
+ * A V1 public observation is still not a substitute for the page body.
+ */
+export function shareFetchedProductPages(fetchPage: MonitorPageFetch): MonitorPageFetch {
+  const bodies = new Map<string, Awaited<ReturnType<MonitorPageFetch>>>();
+  return async (page) => {
+    let key: string | null = null;
+    try {
+      const parsed = new URL(page.url);
+      if (SOLUSQUARE_PRODUCT_PAGE.test(parsed.pathname)) {
+        parsed.hash = "";
+        key = parsed.toString();
+      }
+    } catch {
+      key = null;
+    }
+    if (key) {
+      const hit = bodies.get(key);
+      if (hit) return hit;
+    }
+    const result = await fetchPage(page);
+    if (key && result.ok && result.bodyText) bodies.set(key, result);
+    return result;
+  };
+}
+
+function demandForRequest(
+  monitors: Awaited<ReturnType<MonitorStore["listWeeklyDemandMonitors"]>>,
+  requested: RequestedMonitor | undefined,
+): Awaited<ReturnType<MonitorStore["listWeeklyDemandMonitors"]>> {
+  if (!requested) return monitors;
+  return monitors.flatMap((monitor) =>
+    monitor.monitorId === requested.monitorId
+      ? [{ ...monitor, configuration: { sources: requested.sources } }]
+      : [],
+  );
+}
+
 function previousCycleKey(instant: string): string {
   const date = new Date(instant);
   date.setUTCDate(date.getUTCDate() - 7);
   return isoWeekCycleKey(date.toISOString());
-}
-
-function covers(stored: readonly string[], demanded: readonly string[]): boolean {
-  const have = new Set(stored);
-  return demanded.every((key) => have.has(key));
 }
 
 function asProduct(record: WeeklyIndicatorRecord): WeeklyProductRecord | null {
@@ -210,6 +270,32 @@ async function enumerateCategory(input: {
   return { complete: false, families };
 }
 
+function variantRowsFromStored(facts: readonly WeeklyVariantFact[] | null): SolusquareVariantReading[] | null {
+  if (!facts) return null;
+  const rows: SolusquareVariantReading[] = [];
+  for (const fact of facts) {
+    const states = fact.state === "CONFLICTING" ? (fact.values ?? []) : [fact.state];
+    for (const state of states) {
+      rows.push({
+        optionId: fact.optionId,
+        ref: fact.ref,
+        colorId: fact.colorId,
+        explicitUnavailable: state === "UNAVAILABLE" ? true : state === "AVAILABLE" ? false : null,
+        hidden: false,
+      });
+    }
+  }
+  return rows;
+}
+
+function mergeCoverage(statuses: readonly WeeklyCoverageStatus[]): WeeklyCoverageStatus | null {
+  const settled = statuses.filter((status) => status !== "open");
+  if (settled.length === 0) return null;
+  if (settled.every((status) => status === "complete")) return "complete";
+  if (settled.every((status) => status === "failed")) return "failed";
+  return "partial";
+}
+
 export async function acquireWeeklySource(input: {
   store: WeeklyStore;
   fetchPage: MonitorPageFetch;
@@ -217,10 +303,21 @@ export async function acquireWeeklySource(input: {
   registeredSourceId: string;
   timeoutMs?: number;
   signal?: AbortSignal;
+  clock?: () => string;
+  /**
+   * Intelligence-job scope. Only this monitor's selected categories are acquired.
+   * Absent preserves the autonomous union for V3/V4 research.
+   */
+  requestedMonitor?: RequestedMonitor;
 }): Promise<WeeklyAcquisitionReport> {
   const cycleKey = isoWeekCycleKey(input.now);
+  const ownerId = randomUUID();
+  const clock = input.clock ?? (() => new Date().toISOString());
   const requests: string[] = [];
+  let heldKey: string | null = null;
+  let renewOwnership: () => Promise<void> = async () => undefined;
   const fetchPage: MonitorPageFetch = async (page) => {
+    await renewOwnership();
     requests.push(page.url);
     return input.fetchPage(page);
   };
@@ -231,6 +328,7 @@ export async function acquireWeeklySource(input: {
     sourceId: string | null,
     coverageStatus: WeeklyCoverageStatus | null,
     products: readonly WeeklyProductRecord[] = [],
+    retryable = false,
   ): WeeklyAcquisitionReport =>
     summarize(
       {
@@ -244,6 +342,7 @@ export async function acquireWeeklySource(input: {
         popularityScopesComplete: 0,
         popularityScopes: 0,
         coverageStatus,
+        retryable,
       },
       products,
     );
@@ -252,6 +351,7 @@ export async function acquireWeeklySource(input: {
     input.store.listWeeklyDemandMonitors(),
     input.store.getSharedSourceByRegisteredId(input.registeredSourceId),
   ]);
+  const demand = demandForRequest(monitors, input.requestedMonitor);
   const sourceActive = sourceEligibleForWeeklyAcquisition({
     registeredSourceId: input.registeredSourceId,
     accessStatus: shared?.accessStatus ?? null,
@@ -259,7 +359,7 @@ export async function acquireWeeklySource(input: {
   const scope = weeklyScopeFromDemandMonitors({
     registeredSourceId: input.registeredSourceId,
     sourceActive,
-    monitors,
+    monitors: demand,
   });
   if (!scope.acquire || !shared) {
     return empty("skipped", scope.reason, scope.categoryKeys, shared?.id ?? null, null);
@@ -269,207 +369,385 @@ export async function acquireWeeklySource(input: {
   if (!defined || !adapter || adapter.id !== "solusquare") {
     return empty("skipped", "inactive_source", [], shared.id, null);
   }
+  const sourceId = shared.id;
 
-  const existingManifest = await input.store.getWeeklyManifest(shared.id, cycleKey);
-  if (
-    existingManifest?.recordKind === "manifest" &&
-    existingManifest.finalizedAt &&
-    covers(existingManifest.categoryKeys, scope.categoryKeys)
-  ) {
-    const stored = (await input.store.listWeeklyProductIndicators(shared.id, cycleKey))
-      .map(asProduct)
-      .filter((record): record is WeeklyProductRecord => record != null);
-    return empty("reused", "reused_v2", existingManifest.categoryKeys, shared.id, existingManifest.coverageStatus, stored);
-  }
-  if (existingManifest?.recordKind === "manifest" && existingManifest.finalizedAt) {
-    return empty("skipped", "finalized_scope", scope.categoryKeys, shared.id, existingManifest.coverageStatus);
-  }
+  const leaseFor = () =>
+    new Date(Math.max(Date.parse(input.now), Date.parse(clock())) + WEEKLY_OWNERSHIP_LEASE_MS).toISOString();
 
-  const timeoutMs = input.timeoutMs ?? ATHENA_MONITOR_WORKER_DEFAULTS.requestTimeoutMs;
-  await input.store.saveWeeklyIndicator(
-    buildWeeklyManifest({
-      id: randomUUID(),
-      sourceId: shared.id,
+  renewOwnership = async () => {
+    const key = heldKey;
+    if (!key) return;
+    const renewed = await input.store.claimWeeklyCycle({
+      sourceId,
       registeredSourceId: input.registeredSourceId,
       cycleKey,
-      coverageStatus: "open",
-      categoryKeys: scope.categoryKeys,
-      createdAt: input.now,
-    }),
-  );
+      categoryKeys: [key],
+      ownerId,
+      now: input.now,
+      leaseExpiresAt: leaseFor(),
+    });
+    if (renewed.outcome === "owned") return;
+    heldKey = null;
+    throw new Error("Weekly cycle is owned by another execution.");
+  };
 
-  const urls = demandedCategoryUrls(monitors, input.registeredSourceId);
-  const families = new Map<string, ListedFamily>();
-  let listingComplete = true;
-  const walks: Awaited<ReturnType<typeof readSolusquarePopularityListing>>[] = [];
+  async function productsFor(keys: readonly string[]): Promise<WeeklyProductRecord[]> {
+    const wanted = new Set(keys);
+    return (await input.store.listWeeklyProductIndicators(sourceId, cycleKey))
+      .map(asProduct)
+      .filter(
+        (record): record is WeeklyProductRecord =>
+          record != null && record.categoryKeys[0] != null && wanted.has(record.categoryKeys[0]),
+      );
+  }
+
+  async function closeExhausted(manifest: WeeklyManifestRecord): Promise<WeeklyManifestRecord> {
+    const key = manifest.categoryKeys[0] ?? "";
+    const rows = await productsFor(key ? [key] : []);
+    const observed = rows.some(
+      (record) => record.observationOutcome === "observed" || record.observationOutcome === "conflict",
+    );
+    const next = buildWeeklyManifest({
+      id: manifest.id,
+      sourceId,
+      registeredSourceId: input.registeredSourceId,
+      cycleKey,
+      coverageStatus: observed ? "partial" : "failed",
+      categoryKeys: manifest.categoryKeys,
+      acquiredAt: manifest.acquiredAt,
+      finalizedAt: input.now,
+      createdAt: manifest.createdAt,
+    });
+    try {
+      const saved = await input.store.saveWeeklyIndicator(next);
+      return saved.record.recordKind === "manifest" ? saved.record : next;
+    } catch (error) {
+      if (error instanceof MonitorOperationError && error.code === "CONSTRAINT_VIOLATION") {
+        const current = await input.store.getWeeklyManifest(sourceId, cycleKey, key);
+        if (current?.recordKind === "manifest" && current.finalizedAt) return current;
+      }
+      throw error;
+    }
+  }
+
+  const urls = demandedCategoryUrls(demand, input.registeredSourceId);
+  const timeoutMs = input.timeoutMs ?? ATHENA_MONITOR_WORKER_DEFAULTS.requestTimeoutMs;
+  const covered: Array<{ key: string; status: WeeklyCoverageStatus }> = [];
+  const pending: string[] = [];
   for (const key of scope.categoryKeys) {
-    const categoryUrl = urls.get(key);
-    if (!categoryUrl) {
-      listingComplete = false;
-      continue;
-    }
-    const listed = await enumerateCategory({
-      adapter,
-      categoryUrl,
-      categoryKey: key,
-      registrableDomain: defined.registrableDomain,
-      fetchPage,
-      timeoutMs,
-      signal: input.signal,
-    });
-    if (!listed.complete) listingComplete = false;
-    for (const family of listed.families) {
-      if (!families.has(family.familyId)) families.set(family.familyId, family);
-    }
-    walks.push(
-      await readSolusquarePopularityListing({
-        categoryUrl,
-        scopeKey: key,
-        registrableDomain: defined.registrableDomain,
-        fetchPage,
-        timeoutMs,
-        signal: input.signal,
-        acquiredAt: input.now,
-      }),
+    const manifest = await input.store.getWeeklyManifest(sourceId, cycleKey, key);
+    if (manifest?.recordKind === "manifest" && manifest.finalizedAt) covered.push({ key, status: manifest.coverageStatus });
+    else pending.push(key);
+  }
+  if (pending.length === 0) {
+    const keys = covered.map((item) => item.key);
+    return empty(
+      "reused",
+      "reused_v2",
+      keys,
+      sourceId,
+      mergeCoverage(covered.map((item) => item.status)),
+      await productsFor(keys),
     );
   }
 
-  const popularityScopesComplete = walks.filter((walk) => walk.complete && walk.sortValidated).length;
-  const priorRows = (await input.store.listWeeklyProductIndicators(shared.id, previousCycleKey(input.now)))
-    .map(asProduct)
-    .filter((record): record is WeeklyProductRecord => record != null);
-  const priorByFamily = new Map(priorRows.map((record) => [record.familyId, record]));
-  const failures: ListedFamily[] = [];
-  const observed: Array<{ family: ListedFamily; recordInput: Parameters<typeof weeklyProductFromObserved>[0] }> = [];
+  try {
+    const acquiredKeys: string[] = [];
+    const acquiredProducts: WeeklyProductRecord[] = [];
+    const acquiredStatuses: WeeklyCoverageStatus[] = [];
+    const busyKeys: string[] = [];
+    const exhaustedKeys: string[] = [];
+    const exhaustedProducts: WeeklyProductRecord[] = [];
+    const exhaustedStatuses: WeeklyCoverageStatus[] = [];
+    let popularityScopesComplete = 0;
+    let popularityScopes = 0;
 
-  for (const family of families.values()) {
-    const page = await fetchPage({
-      url: family.productUrl,
-      registrableDomain: defined.registrableDomain,
-      timeoutMs,
-      signal: input.signal,
-    });
-    const parsed = page.ok && page.bodyText ? parseSolusquareProduct(page.bodyText, page.finalUrl, input.now) : null;
-    const familyId = parsed ? (parsed.htmlProdId ?? parsed.urlProdId) : null;
-    if (!parsed || familyId !== family.familyId) {
-      failures.push(family);
-      continue;
-    }
-    const popularity: WeeklyPopularityFact[] = [];
-    for (const walk of walks) {
-      const fact = popularityFactForFamily(walk, family.familyId);
-      if (fact) popularity.push(fact);
-    }
-    const colorIds = parsed.family.colorPatternIds.filter((id): id is string => typeof id === "string" && id.trim().length > 0);
-    observed.push({
-      family,
-      recordInput: {
-        id: randomUUID(),
-        sourceId: shared.id,
+    for (const key of pending) {
+      const claim = await input.store.claimWeeklyCycle({
+        sourceId,
         registeredSourceId: input.registeredSourceId,
-        familyId: family.familyId,
-        canonicalUrl: parsed.family.productUrl.startsWith("https://") ? parsed.family.productUrl : family.productUrl,
         cycleKey,
-        acquiredAt: input.now,
-        categoryKeys: scope.categoryKeys,
-        coverageStatus: "complete",
-        colorIds,
-        priceAmount: parsed.family.price,
-        currency: parsed.family.currency,
-        variantRows: parsed.variants,
-        popularity,
-        prior: priorByFamily.get(family.familyId) ?? null,
-        finalizedAt: input.now,
-        createdAt: input.now,
-      },
-    });
-  }
+        categoryKeys: [key],
+        ownerId,
+        now: input.now,
+        leaseExpiresAt: leaseFor(),
+      });
+      if (claim.outcome === "finalized") {
+        covered.push({ key, status: claim.record.coverageStatus });
+        continue;
+      }
+      if (claim.outcome === "busy") {
+        busyKeys.push(key);
+        continue;
+      }
+      if (claim.outcome === "exhausted") {
+        const closed = await closeExhausted(claim.record);
+        exhaustedKeys.push(key);
+        exhaustedStatuses.push(closed.coverageStatus);
+        exhaustedProducts.push(...(await productsFor([key])));
+        continue;
+      }
 
-  const coverageStatus: Exclude<WeeklyCoverageStatus, "open" | "missed"> =
-    !listingComplete || failures.length > 0 ? (observed.length > 0 ? "partial" : "failed") : "complete";
-  const products: WeeklyProductRecord[] = observed.map((entry) =>
-    weeklyProductFromObserved({ ...entry.recordInput, coverageStatus }),
-  );
-  for (const family of failures) {
-    products.push(
-      weeklyProductFromFailed({
-        id: randomUUID(),
-        sourceId: shared.id,
-        registeredSourceId: input.registeredSourceId,
-        familyId: family.familyId,
-        canonicalUrl: family.productUrl,
-        cycleKey,
-        categoryKeys: scope.categoryKeys,
-        coverageStatus: coverageStatus === "failed" ? "failed" : "partial",
-        createdAt: input.now,
-        finalizedAt: input.now,
-      }),
-    );
-  }
-  if (coverageStatus === "complete") {
-    const priorIds = priorRows
-      .filter((record) => record.observationOutcome === "observed" || record.observationOutcome === "conflict")
-      .map((record) => record.familyId);
-    for (const familyId of missingFamilyIds({
-      coverageStatus,
-      priorFamilyIds: priorIds,
-      currentFamilyIds: [...families.keys()],
-    })) {
-      const prior = priorByFamily.get(familyId);
-      if (!prior) continue;
-      products.push(
-        buildMissingProductRecord({
-          id: randomUUID(),
-          sourceId: shared.id,
+      heldKey = key;
+      const categoryUrl = urls.get(key);
+      const keptRows = (await productsFor([key])).filter((record) => record.finalizedAt != null);
+      const keptByFamily = new Map(keptRows.map((record) => [record.familyId, record]));
+      const sharedByFamily = new Map<string, WeeklyProductRecord>();
+      for (const record of (await input.store.listWeeklyProductIndicators(sourceId, cycleKey))
+        .map(asProduct)
+        .filter((row): row is WeeklyProductRecord => row != null && row.finalizedAt != null)) {
+        if (record.categoryKeys[0] === key) continue;
+        if (record.observationOutcome !== "observed" && record.observationOutcome !== "conflict") continue;
+        if (!sharedByFamily.has(record.familyId)) sharedByFamily.set(record.familyId, record);
+      }
+
+      const families = new Map<string, ListedFamily>();
+      let listingComplete = categoryUrl != null;
+      const walks: Awaited<ReturnType<typeof readSolusquarePopularityListing>>[] = [];
+      if (categoryUrl) {
+        const listed = await enumerateCategory({
+          adapter,
+          categoryUrl,
+          categoryKey: key,
+          registrableDomain: defined.registrableDomain,
+          fetchPage,
+          timeoutMs,
+          signal: input.signal,
+        });
+        if (!listed.complete) listingComplete = false;
+        for (const family of listed.families) {
+          if (!families.has(family.familyId)) families.set(family.familyId, family);
+        }
+        walks.push(
+          await readSolusquarePopularityListing({
+            categoryUrl,
+            scopeKey: key,
+            registrableDomain: defined.registrableDomain,
+            fetchPage,
+            timeoutMs,
+            signal: input.signal,
+            acquiredAt: input.now,
+          }),
+        );
+      }
+      popularityScopesComplete += walks.filter((walk) => walk.complete && walk.sortValidated).length;
+      popularityScopes += walks.length;
+
+      const priorRows = (await input.store.listWeeklyProductIndicators(sourceId, previousCycleKey(input.now)))
+        .map(asProduct)
+        .filter((record): record is WeeklyProductRecord => record != null && record.categoryKeys[0] === key);
+      const priorByFamily = new Map(priorRows.map((record) => [record.familyId, record]));
+      const failures: ListedFamily[] = [];
+      const observed: Array<{ recordInput: Parameters<typeof weeklyProductFromObserved>[0] }> = [];
+
+      for (const family of families.values()) {
+        if (keptByFamily.get(family.familyId)?.finalizedAt) continue;
+        const sharedPage = sharedByFamily.get(family.familyId);
+        let canonicalUrl = family.productUrl;
+        let colorIds: string[] | null = null;
+        let priceAmount: string | number | null = null;
+        let currency: string | null = null;
+        let variantRows: SolusquareVariantReading[] | null = null;
+        if (sharedPage) {
+          canonicalUrl = sharedPage.canonicalUrl.startsWith("https://") ? sharedPage.canonicalUrl : family.productUrl;
+          colorIds = sharedPage.payload.colors?.ids ?? null;
+          priceAmount = sharedPage.payload.price?.amount ?? null;
+          currency = sharedPage.payload.price?.currency ?? null;
+          variantRows = variantRowsFromStored(sharedPage.payload.variants);
+        } else {
+          const page = await fetchPage({
+            url: family.productUrl,
+            registrableDomain: defined.registrableDomain,
+            timeoutMs,
+            signal: input.signal,
+          });
+          const parsed = page.ok && page.bodyText ? parseSolusquareProduct(page.bodyText, page.finalUrl, input.now) : null;
+          const familyId = parsed ? (parsed.htmlProdId ?? parsed.urlProdId) : null;
+          if (!parsed || familyId !== family.familyId) {
+            failures.push(family);
+            continue;
+          }
+          canonicalUrl = parsed.family.productUrl.startsWith("https://") ? parsed.family.productUrl : family.productUrl;
+          colorIds = parsed.family.colorPatternIds.filter((id): id is string => typeof id === "string" && id.trim().length > 0);
+          priceAmount = parsed.family.price;
+          currency = parsed.family.currency;
+          variantRows = parsed.variants;
+        }
+        const popularity: WeeklyPopularityFact[] = [];
+        for (const walk of walks) {
+          const fact = popularityFactForFamily(walk, family.familyId);
+          if (fact) popularity.push(fact);
+        }
+        observed.push({
+          recordInput: {
+            id: randomUUID(),
+            sourceId,
+            registeredSourceId: input.registeredSourceId,
+            familyId: family.familyId,
+            canonicalUrl,
+            cycleKey,
+            acquiredAt: input.now,
+            categoryKeys: [key],
+            coverageStatus: "complete",
+            colorIds,
+            priceAmount,
+            currency,
+            variantRows,
+            popularity,
+            prior: priorByFamily.get(family.familyId) ?? null,
+            finalizedAt: input.now,
+            createdAt: input.now,
+          },
+        });
+      }
+
+      const keptFailed = [...keptByFamily.values()].filter((record) => record.observationOutcome === "failed").length;
+      const keptObserved = [...keptByFamily.values()].filter(
+        (record) => record.observationOutcome === "observed" || record.observationOutcome === "conflict",
+      ).length;
+      const coverageStatus: Exclude<WeeklyCoverageStatus, "open" | "missed"> =
+        !listingComplete || failures.length > 0 || keptFailed > 0
+          ? observed.length + keptObserved > 0
+            ? "partial"
+            : "failed"
+          : "complete";
+      const products: WeeklyProductRecord[] = observed.map((entry) =>
+        weeklyProductFromObserved({ ...entry.recordInput, coverageStatus }),
+      );
+      for (const family of failures) {
+        products.push(
+          weeklyProductFromFailed({
+            id: randomUUID(),
+            sourceId,
+            registeredSourceId: input.registeredSourceId,
+            familyId: family.familyId,
+            canonicalUrl: family.productUrl,
+            cycleKey,
+            categoryKeys: [key],
+            coverageStatus: coverageStatus === "failed" ? "failed" : "partial",
+            createdAt: input.now,
+            finalizedAt: input.now,
+          }),
+        );
+      }
+      if (coverageStatus === "complete") {
+        const priorIds = priorRows
+          .filter((record) => record.observationOutcome === "observed" || record.observationOutcome === "conflict")
+          .map((record) => record.familyId);
+        for (const familyId of missingFamilyIds({
+          coverageStatus,
+          priorFamilyIds: priorIds,
+          currentFamilyIds: [...families.keys()],
+        })) {
+          const prior = priorByFamily.get(familyId);
+          if (!prior || keptByFamily.has(familyId)) continue;
+          products.push(
+            buildMissingProductRecord({
+              id: randomUUID(),
+              sourceId,
+              registeredSourceId: input.registeredSourceId,
+              familyId,
+              canonicalUrl: prior.canonicalUrl,
+              cycleKey,
+              categoryKeys: [key],
+              coverageStatus: "complete",
+              createdAt: input.now,
+              finalizedAt: input.now,
+            }),
+          );
+        }
+      }
+
+      const fresh = products.filter((record) => !keptByFamily.has(record.familyId));
+      for (const record of fresh) {
+        if (payloadBytes(record) > WEEKLY_PAYLOAD_MAX_BYTES) {
+          throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+        }
+        assertWeeklyRecord(record);
+      }
+      for (const record of fresh) {
+        try {
+          await input.store.saveWeeklyIndicator(record);
+        } catch (error) {
+          if (!(error instanceof MonitorOperationError) || error.code !== "CONSTRAINT_VIOLATION") throw error;
+          const kept = (await productsFor([key])).find(
+            (row) => row.familyId === record.familyId && row.finalizedAt != null,
+          );
+          if (!kept) throw error;
+        }
+      }
+      await renewOwnership();
+      const manifest = await input.store.saveWeeklyIndicator(
+        buildWeeklyManifest({
+          id: claim.record.id,
+          sourceId,
           registeredSourceId: input.registeredSourceId,
-          familyId,
-          canonicalUrl: prior.canonicalUrl,
           cycleKey,
-          categoryKeys: scope.categoryKeys,
-          coverageStatus: "complete",
-          createdAt: input.now,
+          coverageStatus,
+          categoryKeys: [key],
+          acquiredAt: observed.length + keptObserved > 0 ? input.now : null,
           finalizedAt: input.now,
+          createdAt: claim.record.createdAt,
         }),
       );
+      heldKey = null;
+      acquiredKeys.push(key);
+      acquiredStatuses.push(manifest.record.coverageStatus);
+      acquiredProducts.push(...keptByFamily.values(), ...fresh);
     }
-  }
 
-  for (const record of products) {
-    if (payloadBytes(record) > WEEKLY_PAYLOAD_MAX_BYTES) {
-      throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+    if (acquiredKeys.length === 0) {
+      if (busyKeys.length > 0) {
+        return empty("skipped", "ownership_held", busyKeys, sourceId, "open", [], true);
+      }
+      if (exhaustedKeys.length > 0) {
+        return empty(
+          "skipped",
+          "retry_exhausted",
+          exhaustedKeys,
+          sourceId,
+          mergeCoverage(exhaustedStatuses),
+          exhaustedProducts,
+        );
+      }
+      const keys = covered.map((item) => item.key);
+      return empty(
+        "reused",
+        "reused_v2",
+        keys,
+        sourceId,
+        mergeCoverage(covered.map((item) => item.status)),
+        await productsFor(keys),
+      );
     }
-    assertWeeklyRecord(record);
+    return summarize(
+      {
+        action: "acquired",
+        reason: "selected_categories",
+        sourceId,
+        registeredSourceId: input.registeredSourceId,
+        cycleKey,
+        categoryKeys: acquiredKeys,
+        requests,
+        popularityScopesComplete,
+        popularityScopes,
+        coverageStatus: mergeCoverage(acquiredStatuses),
+        retryable: busyKeys.length > 0,
+      },
+      acquiredProducts,
+    );
+  } catch (error) {
+    const key = heldKey;
+    heldKey = null;
+    if (key) {
+      await input.store.releaseWeeklyCycle({
+        sourceId,
+        cycleKey,
+        categoryKey: key,
+        ownerId,
+        now: input.now,
+      });
+    }
+    throw error;
   }
-  for (const record of products) {
-    await input.store.saveWeeklyIndicator(record);
-  }
-  const manifest = await input.store.saveWeeklyIndicator(
-    buildWeeklyManifest({
-      id: randomUUID(),
-      sourceId: shared.id,
-      registeredSourceId: input.registeredSourceId,
-      cycleKey,
-      coverageStatus,
-      categoryKeys: scope.categoryKeys,
-      acquiredAt: observed.length > 0 ? input.now : null,
-      finalizedAt: input.now,
-      createdAt: input.now,
-    }),
-  );
-
-  return summarize(
-    {
-      action: "acquired",
-      reason: "selected_categories",
-      sourceId: shared.id,
-      registeredSourceId: input.registeredSourceId,
-      cycleKey,
-      categoryKeys: manifest.record.categoryKeys,
-      requests,
-      popularityScopesComplete,
-      popularityScopes: walks.length,
-      coverageStatus: manifest.record.coverageStatus,
-    },
-    products.filter(asProduct),
-  );
 }

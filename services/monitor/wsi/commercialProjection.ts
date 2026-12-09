@@ -255,21 +255,53 @@ function projectCycle(
   group: WeeklyCycleGroup,
 ): { familyId: string; reading: CommercialReading }[] {
   const allowed = new Set(group.allowedCategoryKeys);
-  const priorByFamily = new Map<string, WeeklyProductRecord>();
-  for (const row of priorRows) {
-    const product = asProduct(row);
-    if (product) priorByFamily.set(product.familyId, product);
-  }
+  const priorGroups = productsByFamily(priorRows, allowed);
   const readings: { familyId: string; reading: CommercialReading }[] = [];
-  const seen = new Set<string>();
-  for (const row of rows) {
-    const product = asProduct(row);
-    if (!product || seen.has(product.familyId)) continue;
-    seen.add(product.familyId);
-    const reading = projectOne(product, priorByFamily.get(product.familyId) ?? null, group, allowed);
-    if (reading) readings.push({ familyId: product.familyId, reading });
+  for (const [familyId, products] of productsByFamily(rows, allowed)) {
+    const current = combineCategoryPopularity(products) ?? products[0]!;
+    const prior = combineCategoryPopularity(priorGroups.get(familyId) ?? []);
+    const reading = projectOne(current, prior, group, allowed);
+    if (reading) readings.push({ familyId, reading });
   }
   return readings;
+}
+
+function productsByFamily(
+  rows: readonly WeeklyIndicatorRecord[],
+  allowed: ReadonlySet<string>,
+): Map<string, WeeklyProductRecord[]> {
+  const grouped = new Map<string, WeeklyProductRecord[]>();
+  for (const row of rows) {
+    const product = asProduct(row);
+    if (!product || !attributable(product, allowed)) continue;
+    const current = grouped.get(product.familyId);
+    if (current) current.push(product);
+    else grouped.set(product.familyId, [product]);
+  }
+  return grouped;
+}
+
+function combineCategoryPopularity(products: readonly WeeklyProductRecord[]): WeeklyProductRecord | null {
+  const primary =
+    products.find(
+      (product) => product.observationOutcome === "observed" || product.observationOutcome === "conflict",
+    ) ??
+    products[0] ??
+    null;
+  if (!primary || products.length < 2) return primary;
+  const facts: NonNullable<WeeklyProductRecord["payload"]["popularity"]> = [];
+  const seen = new Set<string>();
+  for (const product of products) {
+    for (const fact of product.payload.popularity ?? []) {
+      if (seen.has(fact.scopeKey)) continue;
+      seen.add(fact.scopeKey);
+      facts.push(fact);
+    }
+  }
+  return {
+    ...primary,
+    payload: { ...primary.payload, popularity: facts.length > 0 ? facts : null },
+  };
 }
 
 /** Server join key only. Family identity is not part of the customer reading. */

@@ -33,6 +33,9 @@ import type {
   MonitorSharedDiscoveryStatus,
 } from "@/services/monitor/monitorTypes";
 import type {
+  WeeklyCycleClaim,
+  WeeklyCycleClaimInput,
+  WeeklyCycleReleaseInput,
   WeeklyDemandMonitor,
   WeeklyIndicatorRecord,
   WeeklyIndicatorWriteResult,
@@ -247,7 +250,18 @@ export interface MonitorStore {
    * A different finalized payload is rejected. This does not write a V1 public observation.
    */
   saveWeeklyIndicator(record: WeeklyIndicatorRecord): Promise<WeeklyIndicatorWriteResult>;
-  getWeeklyManifest(sourceId: string, cycleKey: string): Promise<WeeklyIndicatorRecord | null>;
+  /**
+   * Atomically owns one open manifest for a source, category, and ISO week.
+   * A live holder of that category is left unchanged. A finalized manifest is not rewritten.
+   */
+  claimWeeklyCycle(input: WeeklyCycleClaimInput): Promise<WeeklyCycleClaim>;
+  /** Drops this execution's lease for that category. A finalized row and another owner are left unchanged. */
+  releaseWeeklyCycle(input: WeeklyCycleReleaseInput): Promise<void>;
+  getWeeklyManifest(
+    sourceId: string,
+    cycleKey: string,
+    categoryKey?: string,
+  ): Promise<WeeklyIndicatorRecord | null>;
   listWeeklyProductIndicators(sourceId: string, cycleKey: string): Promise<WeeklyIndicatorRecord[]>;
   /** Saved monitor configurations and the organization plan. Eligibility is applied by the caller. */
   listWeeklyDemandMonitors(): Promise<WeeklyDemandMonitor[]>;
