@@ -1,0 +1,64 @@
+{
+  "release": "monitor-4-privacy-policy",
+  "gate": "M4.8G",
+  "freezeTimestampUtc": "2026-12-09T11:34:44Z",
+  "parentSha": "4addcebd4076ef1092a1511a3b8b0c0baa797dec",
+  "parentBuildId": "dE7dWTmapdzGqtpnSRyXq",
+  "sessionWorktree": "/Users/laurentcohen/Athena/athena-v3-monitor-4",
+  "pushed": false,
+  "databaseChanged": false,
+  "environmentChanged": false,
+  "extensionChanged": false,
+  "workersChanged": false,
+  "scope": "Browser Assistant privacy policy and the public-route runtime required to serve it without a session.",
+  "excluded": [
+    "Commercial extension source, bundles, and store assets",
+    "Both distribution ZIPs",
+    "Monitor behavior, database migrations, environment files, and worker bundles",
+    "Prototype and test-only files are not transferred to production"
+  ],
+  "webRuntimeFiles": [
+    {
+      "path": "app/browser-assistant/privacy/page.tsx",
+      "bytes": 4048,
+      "sha256": "5f2610848573858840b7f5ec61e4bd034a22ac410d0dec6417b9a84144e384c2"
+    },
+    {
+      "path": "lib/browserAssistant/privacyPolicyCopy.ts",
+      "bytes": 48264,
+      "sha256": "044195b559d5b1010fffab62f3923b4cf5bf840186eaf6a491507ddb3c6d1e85"
+    },
+    {
+      "path": "lib/supabase/publicPaths.ts",
+      "bytes": 575,
+      "sha256": "e2dc3795fac62804038bb8bff9f439836abcb685d30767c77ee90fa4d8846d4a"
+    },
+    {
+      "path": "lib/supabase/middleware.ts",
+      "bytes": 4694,
+      "sha256": "539418cee7c389b6ad62aaab5e90be38a1ddb875b1963b884a428c224018838f"
+    }
+  ],
+  "validationFilesNotTransferred": [
+    {
+      "path": "tests/browserAssistant/privacyPolicyAccess.test.ts",
+      "bytes": 3279,
+      "sha256": "44e427585fc8fefce64f82375c6fb0212da92b877a51b7c63d30b05b1f12754e"
+    },
+    {
+      "path": "tests/licensee/v2Lic1CrossRoleMarkerRedirect.test.ts",
+      "bytes": 11597,
+      "sha256": "aca03b76c6c3eef8efd9502789037f9403f4b3d881ce37c1854bd3c293503f3a"
+    }
+  ],
+  "deployment": {
+    "productionRoot": "/home/master/applications/esusfxktea/public_html",
+    "publicUrl": "https://athena-v2.getoblic.com/browser-assistant/privacy/",
+    "restartProcess": "athena-v2",
+    "protectedProcesses": [
+      "athena-v2-worker",
+      "athena-v2-monitor-worker"
+    ],
+    "rebuildInsideLiveApplication": false
+  }
+}

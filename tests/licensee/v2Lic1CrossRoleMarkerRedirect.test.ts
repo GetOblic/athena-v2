@@ -7,6 +7,7 @@ import {
   resolvePrivilegedUxMarkerGate,
   type PrivilegedUxMarkerGateInput,
 } from "../../lib/supabase/privilegedUxMarkerGates";
+import { isPublicAthenaPath } from "../../lib/supabase/publicPaths";
 import { LICENSEE_MASTER_MARKER_COOKIE } from "../../services/licensee/licenseeCookieNames";
 import { licenseeMasterMarkerCookieClearOptions } from "../../services/licensee/licenseeMasterMarkerCookie";
 import { SUPER_ADMIN_MARKER_COOKIE } from "../../services/superAdmin/superAdminCookieNames";
@@ -31,15 +32,7 @@ function classifyPath(path: string) {
   return {
     path,
     isApiPath,
-    isPublicPath:
-      path === "/login" ||
-      path === "/licensee/login" ||
-      path === "/super/login" ||
-      path.startsWith("/auth/callback") ||
-      path.startsWith("/api/ingestion") ||
-      path.startsWith("/api/licensee/origin") ||
-      path.startsWith("/_next") ||
-      path === "/favicon.ico",
+    isPublicPath: isPublicAthenaPath(path),
     isLicenseePath: path === "/licensee" || path.startsWith("/licensee/"),
     isSuperPath: path === "/super" || path.startsWith("/super/"),
   };

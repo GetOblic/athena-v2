@@ -1,6 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { resolvePrivilegedUxMarkerGate } from "@/lib/supabase/privilegedUxMarkerGates";
+import { isPublicAthenaPath } from "@/lib/supabase/publicPaths";
 import {
   LICENSEE_MASTER_MARKER_COOKIE,
   LICENSEE_ORIGIN_COOKIE,
@@ -50,15 +51,7 @@ export async function updateSession(request: NextRequest) {
 
   const isApiPath = path.startsWith("/api/");
 
-  const isPublicPath =
-    path === "/login" ||
-    path === "/licensee/login" ||
-    path === "/super/login" ||
-    path.startsWith("/auth/callback") ||
-    path.startsWith("/api/ingestion") ||
-    path.startsWith("/api/licensee/origin") ||
-    path.startsWith("/_next") ||
-    path === "/favicon.ico";
+  const isPublicPath = isPublicAthenaPath(path);
 
   const isLicenseePath = path === "/licensee" || path.startsWith("/licensee/");
   const isSuperPath = path === "/super" || path.startsWith("/super/");
