@@ -6,6 +6,10 @@
 
 import { NextResponse } from "next/server";
 
+import { alsoWorthWatching, athenaPicksShortlist, validatedPopularity, type PickEntry } from "@/lib/monitor/athenaPicks";
+import { localCommercialQaReadings } from "@/lib/monitor/commercialFixtures";
+import { commercialJoinKey, type CommercialReading } from "@/lib/monitor/commercialIntelligence";
+import { humanCategoryLabel, resolveHistoricalCategoryLabel } from "@/lib/monitor/monitorDashboard";
 import {
   isCustomerHistoryFilter,
   isHistoricalIntelligenceEvent,
@@ -40,7 +44,6 @@ import {
   type CurrentOpportunitySet,
 } from "@/services/monitor/intelligenceScore";
 import { selectableCategoryName } from "@/lib/monitor/categoryLabel";
-import { resolveHistoricalCategoryLabel } from "@/lib/monitor/monitorDashboard";
 import { executionEligibleForComparison, opportunityBaselineJob } from "@/lib/monitor/monitorNavigation";
 import { categoryKeyFromUrl } from "@/services/monitor/monitorWebsiteIdentity";
 import { MonitorOperationError } from "@/services/monitor/monitorErrors";
@@ -56,6 +59,7 @@ import {
   type HistoricalEvolutionProduct,
 } from "@/services/monitor/historicalIntelligence";
 import {
+  monitorResultPrice,
   resolveMonitorResultSourceIds,
   type MonitorObservationFact,
 } from "@/services/monitor/monitorResultPage";
@@ -595,6 +599,75 @@ async function historicalContext(
   });
 }
 
+export async function readCommercialObservations(
+  service: MonitorService,
+  monitorId: string,
+  options?: { fixtures?: boolean },
+) {
+  const context = await service.authorizeOperator();
+  const fixtures = options?.fixtures === true && process.env.NODE_ENV !== "production";
+  let readings: CommercialReading[] = [];
+  try {
+    readings = await service.readCommercialObservations(context.organizationId, monitorId);
+  } catch (error) {
+    if (!fixtures || !(error instanceof MonitorOperationError) || error.code !== "PERSISTENCE_FAILED") {
+      throw error;
+    }
+  }
+  if (readings.length > 0 || !fixtures) return { readings, networkRequests: 0 as const };
+  const monitor = await service.getMonitor(context.organizationId, monitorId);
+  const toscane = monitor.configuration.sources.some((source) => source.sourceId === "toscane");
+  if (!toscane) return { readings: [], networkRequests: 0 as const };
+  return { readings: [...localCommercialQaReadings(true)], networkRequests: 0 as const };
+}
+
+function familyKey(sourceId: string, familyId: string): string {
+  return `${sourceId}\u0000${familyId}`;
+}
+
+function commercialInScope(
+  reading: CommercialReading,
+  website: string | null,
+  category: string | null,
+  maxPrice: number | null,
+): boolean {
+  if (website && reading.sourceId !== website && reading.retailer !== website) return false;
+  if (category) {
+    const label = humanCategoryLabel(category);
+    const positions = validatedPopularity(reading);
+    if (!positions.some((row) => row.category === label || row.category === category)) return false;
+  }
+  if (maxPrice != null) {
+    const price = monitorResultPrice(reading.price.amount);
+    if (price == null || price > maxPrice) return false;
+  }
+  return true;
+}
+
+function scorePickEntry(
+  item: { fact: MonitorObservationFact; score: CustomerIntelligenceScore },
+  reading: CommercialReading | null,
+  changes: readonly HistoricalIntelligenceEvent[],
+): PickEntry {
+  return {
+    result: {
+      observationId: item.fact.id,
+      sourceId: item.fact.sourceId,
+      retailer: retailerName(item.fact.sourceId),
+      productName: item.fact.familyId,
+      category: item.fact.category,
+      priceAmount: item.fact.priceAmount,
+      currency: item.fact.currency,
+      observedAt: item.fact.observedAt,
+      productUrl: reading?.productUrl ?? null,
+      imageUrl: null,
+      score: item.score,
+      changes: [...changes],
+    },
+    reading,
+  };
+}
+
 export async function readResults(service: MonitorService, jobId: string, params: URLSearchParams) {
   const context = await service.authorizeOperator();
   const baseline = params.get("baselineJobId");
@@ -612,6 +685,8 @@ export async function readResults(service: MonitorService, jobId: string, params
       total: window.total,
       pageCount: window.pageCount,
       results: [] as CustomerIntelligenceResult[],
+      picks: [] as PickEntry[],
+      watching: [] as CommercialReading[],
       distribution: EMPTY_SCORE_DISTRIBUTION,
       facets: { sources: [], categories: [] } satisfies IntelligenceResultFacets,
     };
@@ -650,22 +725,94 @@ export async function readResults(service: MonitorService, jobId: string, params
     exactScore: query.exactScore,
     sort: query.sort,
   });
+  const scoreOrdered =
+    query.sort === "score"
+      ? ordered
+      : selectIntelligenceFacts({
+          ...businessQuery,
+          level: query.level,
+          exactScore: query.exactScore,
+          sort: "score",
+        });
+  const familyReadings = await service.readCommercialFamilyReadings(context.organizationId, job.monitorId);
+  const readingByFamily = new Map(
+    familyReadings.map((item) => [familyKey(item.reading.sourceId, item.familyId), item.reading]),
+  );
+  const qualifiedFamilies = new Set(
+    selectIntelligenceFacts({
+      facts,
+      website: null,
+      category: null,
+      maxPrice: null,
+      observedAfter: null,
+      change: null,
+      changesByObservationId,
+      assignedCategorySources: businessQuery.assignedCategorySources,
+      level: "all",
+      exactScore: null,
+      sort: "score",
+    }).map((item) => familyKey(item.fact.sourceId, item.fact.familyId)),
+  );
+  const qualifiedKeys = new Set<string>();
+  for (const item of familyReadings) {
+    if (!qualifiedFamilies.has(familyKey(item.reading.sourceId, item.familyId))) continue;
+    const key = commercialJoinKey(item.reading.sourceId, item.reading.productUrl);
+    if (key) qualifiedKeys.add(key);
+  }
+  const pickSelection = athenaPicksShortlist(
+    scoreOrdered.map((item) =>
+      scorePickEntry(
+        item,
+        readingByFamily.get(familyKey(item.fact.sourceId, item.fact.familyId)) ?? null,
+        changesByObservationId.get(item.fact.id) ?? [],
+      ),
+    ),
+  );
+  const watching = alsoWorthWatching(
+    familyReadings.flatMap((item) => {
+      if (qualifiedFamilies.has(familyKey(item.reading.sourceId, item.familyId))) return [];
+      if (!commercialInScope(item.reading, query.website, query.category, query.maxPrice)) return [];
+      return [item.reading];
+    }),
+    qualifiedKeys,
+  );
   const window = pageMonitorCards(ordered, query.page);
   const ids = window.items.map((item) => item.fact.id);
-  const full = ids.length
-    ? await service.getMonitorObservationsByIds({
-        organizationId: context.organizationId,
-        jobId: job.id,
-        observationIds: ids,
-      })
-    : [];
-  const byId = new Map(full.map((observation) => [observation.id, observation]));
+  const pickIds = pickSelection.map((entry) => entry.result.observationId);
+  const extraPickIds = pickIds.filter((id) => !ids.includes(id));
+  const [full, pickObservations] = await Promise.all([
+    ids.length
+      ? service.getMonitorObservationsByIds({
+          organizationId: context.organizationId,
+          jobId: job.id,
+          observationIds: ids,
+        })
+      : Promise.resolve([]),
+    extraPickIds.length
+      ? service.getMonitorObservationsByIds({
+          organizationId: context.organizationId,
+          jobId: job.id,
+          observationIds: extraPickIds,
+        })
+      : Promise.resolve([]),
+  ]);
+  const byId = new Map([...full, ...pickObservations].map((observation) => [observation.id, observation]));
   const scoreById = new Map(window.items.map((item) => [item.fact.id, item.score]));
   const results = ids.flatMap((id) => {
     const observation = byId.get(id);
     const score = scoreById.get(id);
     if (!observation || !score) return [];
     return [projectIntelligenceResult(observation, score, changesByObservationId.get(id) ?? [])];
+  });
+  const picks = pickSelection.flatMap((entry) => {
+    const observation = byId.get(entry.result.observationId);
+    if (!observation) return [];
+    return [
+      {
+        result: projectIntelligenceResult(observation, entry.result.score, entry.result.changes),
+        reading: entry.reading,
+      },
+    ];
   });
   return {
     job: {
@@ -679,6 +826,8 @@ export async function readResults(service: MonitorService, jobId: string, params
     total: window.total,
     pageCount: window.pageCount,
     results,
+    picks,
+    watching,
     distribution,
     facets,
   };

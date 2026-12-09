@@ -33,6 +33,14 @@ import {
   readMonitorRpcRow,
 } from "@/services/monitor/monitorRecords";
 import {
+  assertWeeklyRecord,
+  decideWeeklyWrite,
+  type WeeklyDemandMonitor,
+  type WeeklyIndicatorRecord,
+  type WeeklyManifestPayload,
+  type WeeklyProductPayload,
+} from "@/services/monitor/wsi/weeklyIndicator";
+import {
   MONITOR_RESULT_FACT_LIMIT,
   type MonitorObservationFact,
   type MonitorObservationPageQuery,
@@ -79,6 +87,14 @@ type SupabaseLike = {
 
 function raise(error: { code?: string; message?: string }): never {
   throw classifyMonitorDatabaseError(error);
+}
+
+const WEEKLY_INDICATORS_TABLE = "athena_monitor_weekly_indicators";
+
+/** The unapplied weekly migration is absent evidence, not a V1 read failure. */
+function isMissingWeeklyIndicatorsRelation(error: { code?: string; message?: string } | null): boolean {
+  if (!error || (error.code !== "PGRST205" && error.code !== "42P01")) return false;
+  return (error.message ?? "").includes(WEEKLY_INDICATORS_TABLE);
 }
 
 const RECONCILE_RPC = "reconcile_athena_monitor_source_categories";
@@ -931,6 +947,87 @@ export async function createSupabaseMonitorStore(client?: SupabaseLike): Promise
       const next = readMonitorRpcRow(updated.data);
       return next ? mapMonitorJob(next) : null;
     },
+
+    async saveWeeklyIndicator(record) {
+      assertWeeklyRecord(record);
+      const existing = await readWeeklyIndicator(supabase, record);
+      const decision = decideWeeklyWrite(existing, record);
+      if (decision.action === "reject") {
+        throw new MonitorOperationError("CONSTRAINT_VIOLATION", "A finalized weekly record already exists.");
+      }
+      if (decision.action === "keep" && existing) {
+        return { record: existing, created: false, replaced: false };
+      }
+      if (decision.action === "update" && existing) {
+        const next = { ...record, id: existing.id, createdAt: existing.createdAt, updatedAt: new Date().toISOString() };
+        const updated = await supabase
+          .from("athena_monitor_weekly_indicators")
+          .update(weeklyIndicatorToRow(next))
+          .eq("id", existing.id)
+          .eq("source_id", existing.sourceId)
+          .is("finalized_at", null)
+          .select("*")
+          .maybeSingle();
+        if (updated.error) raise(updated.error);
+        const row = readMonitorRpcRow(updated.data);
+        if (!row) {
+          throw new MonitorOperationError("CONSTRAINT_VIOLATION", "A finalized weekly record already exists.");
+        }
+        return { record: mapWeeklyIndicator(row), created: false, replaced: true };
+      }
+      const inserted = await supabase
+        .from("athena_monitor_weekly_indicators")
+        .insert(weeklyIndicatorToRow(record))
+        .select("*")
+        .maybeSingle();
+      if (inserted.error?.code === "23505") {
+        const raced = await readWeeklyIndicator(supabase, record);
+        const retry = decideWeeklyWrite(raced, record);
+        if (retry.action === "keep" && raced) return { record: raced, created: false, replaced: false };
+        throw new MonitorOperationError("CONSTRAINT_VIOLATION", "A finalized weekly record already exists.");
+      }
+      if (inserted.error) raise(inserted.error);
+      const row = readMonitorRpcRow(inserted.data);
+      if (!row) throw new MonitorOperationError("PERSISTENCE_FAILED");
+      return { record: mapWeeklyIndicator(row), created: true, replaced: false };
+    },
+
+    async getWeeklyManifest(sourceId, cycleKey) {
+      const result = await supabase
+        .from("athena_monitor_weekly_indicators")
+        .select("*")
+        .eq("source_id", sourceId)
+        .eq("cycle_key", cycleKey)
+        .eq("record_kind", "manifest")
+        .maybeSingle();
+      if (result.error) raise(result.error);
+      const row = readMonitorRpcRow(result.data);
+      return row ? mapWeeklyIndicator(row) : null;
+    },
+
+    async listWeeklyProductIndicators(sourceId, cycleKey) {
+      const result = await supabase
+        .from(WEEKLY_INDICATORS_TABLE)
+        .select("*")
+        .eq("source_id", sourceId)
+        .eq("cycle_key", cycleKey)
+        .eq("record_kind", "product")
+        .order("family_id", { ascending: true });
+      if (isMissingWeeklyIndicatorsRelation(result.error)) return [];
+      if (result.error) raise(result.error);
+      const rows = Array.isArray(result.data) ? (result.data as Record<string, unknown>[]) : [];
+      return rows.map((row) => mapWeeklyIndicator(row));
+    },
+
+    async listWeeklyDemandMonitors() {
+      const rows = await listRows(
+        supabase
+          .from("athena_monitors")
+          .select("id, organization_id, name, configuration_version, configuration, last_successful_job_id, last_successful_at, created_by, created_at, updated_at, organizations(athena_plan)")
+          .order("id", { ascending: true }),
+      );
+      return rows.map((row) => mapWeeklyDemand(row));
+    },
   };
 }
 
@@ -1294,4 +1391,114 @@ function discoveryCoverageToRow(coverage: SharedDiscoveryCoverage): Record<strin
     family_count: coverage.familyCount,
     created_at: coverage.createdAt,
   };
+}
+
+function weeklyIndicatorToRow(record: WeeklyIndicatorRecord): Record<string, unknown> {
+  return {
+    id: record.id,
+    source_id: record.sourceId,
+    registered_source_id: record.registeredSourceId,
+    record_kind: record.recordKind,
+    family_id: record.familyId,
+    canonical_url: record.canonicalUrl,
+    cycle_key: record.cycleKey,
+    scheduled_window_start: record.scheduledWindowStart,
+    scheduled_window_end: record.scheduledWindowEnd,
+    acquired_at: record.acquiredAt,
+    reused_at: record.reusedAt,
+    observation_outcome: record.observationOutcome,
+    coverage_status: record.coverageStatus,
+    category_keys: record.categoryKeys,
+    payload: record.payload,
+    finalized_at: record.finalizedAt,
+    created_at: record.createdAt,
+    updated_at: record.updatedAt,
+  };
+}
+
+function mapWeeklyIndicator(row: Record<string, unknown>): WeeklyIndicatorRecord {
+  const kind = row.record_kind;
+  const payload = row.payload;
+  if ((kind !== "product" && kind !== "manifest") || !payload || typeof payload !== "object" || Array.isArray(payload)) {
+    throw new MonitorOperationError("PERSISTENCE_FAILED", "The request could not be saved.");
+  }
+  const categoryKeys = Array.isArray(row.category_keys)
+    ? row.category_keys.filter((item): item is string => typeof item === "string")
+    : [];
+  const base = {
+    id: String(row.id),
+    sourceId: String(row.source_id),
+    registeredSourceId: String(row.registered_source_id),
+    cycleKey: String(row.cycle_key),
+    scheduledWindowStart: typeof row.scheduled_window_start === "string" ? row.scheduled_window_start : null,
+    scheduledWindowEnd: typeof row.scheduled_window_end === "string" ? row.scheduled_window_end : null,
+    acquiredAt: typeof row.acquired_at === "string" ? row.acquired_at : null,
+    reusedAt: typeof row.reused_at === "string" ? row.reused_at : null,
+    categoryKeys,
+    finalizedAt: typeof row.finalized_at === "string" ? row.finalized_at : null,
+    createdAt: String(row.created_at ?? ""),
+    updatedAt: String(row.updated_at ?? ""),
+  };
+  if (kind === "manifest") {
+    return {
+      ...base,
+      recordKind: "manifest",
+      familyId: null,
+      canonicalUrl: null,
+      observationOutcome: null,
+      coverageStatus: row.coverage_status as WeeklyIndicatorRecord["coverageStatus"],
+      payload: payload as WeeklyManifestPayload,
+    };
+  }
+  return {
+    ...base,
+    recordKind: "product",
+    familyId: String(row.family_id),
+    canonicalUrl: String(row.canonical_url),
+    observationOutcome: row.observation_outcome as Extract<
+      WeeklyIndicatorRecord,
+      { recordKind: "product" }
+    >["observationOutcome"],
+    coverageStatus: row.coverage_status as Extract<
+      WeeklyIndicatorRecord,
+      { recordKind: "product" }
+    >["coverageStatus"],
+    payload: payload as WeeklyProductPayload,
+  };
+}
+
+function mapWeeklyDemand(row: Record<string, unknown>): WeeklyDemandMonitor {
+  const monitor = mapSavedMonitor(row);
+  const joined = row.organizations;
+  let plan = "";
+  if (joined && typeof joined === "object" && !Array.isArray(joined)) {
+    const value = (joined as { athena_plan?: unknown }).athena_plan;
+    plan = typeof value === "string" ? value : "";
+  } else if (Array.isArray(joined) && joined[0] && typeof joined[0] === "object") {
+    const value = (joined[0] as { athena_plan?: unknown }).athena_plan;
+    plan = typeof value === "string" ? value : "";
+  }
+  return {
+    organizationId: monitor.organizationId,
+    monitorId: monitor.id,
+    plan,
+    configuration: monitor.configuration,
+  };
+}
+
+async function readWeeklyIndicator(
+  supabase: SupabaseLike,
+  record: WeeklyIndicatorRecord,
+): Promise<WeeklyIndicatorRecord | null> {
+  let query = supabase
+    .from("athena_monitor_weekly_indicators")
+    .select("*")
+    .eq("source_id", record.sourceId)
+    .eq("cycle_key", record.cycleKey)
+    .eq("record_kind", record.recordKind);
+  query = record.familyId == null ? query.is("family_id", null) : query.eq("family_id", record.familyId);
+  const result = await query.maybeSingle();
+  if (result.error) raise(result.error);
+  const row = readMonitorRpcRow(result.data);
+  return row ? mapWeeklyIndicator(row) : null;
 }

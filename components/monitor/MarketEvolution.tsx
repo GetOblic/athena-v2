@@ -2,7 +2,10 @@
 
 import { useState } from "react";
 
+import { CommercialIndicators } from "@/components/monitor/CommercialIndicators";
 import { ScoreIndicator } from "@/components/monitor/IntelligenceProductCard";
+import { commercialReadingCategory } from "@/lib/monitor/commercialFixtures";
+import { commercialJoinKey, type CommercialReading } from "@/lib/monitor/commercialIntelligence";
 import {
   HISTORICAL_INTELLIGENCE_EVENTS,
   type CustomerEvolutionProduct,
@@ -76,6 +79,7 @@ export function MarketEvolution({
   onEvent,
   onScore,
   onPage,
+  commercialReadings = [],
 }: {
   copy: TenantMessages["monitor"];
   locale: string;
@@ -87,9 +91,20 @@ export function MarketEvolution({
   onEvent: (value: string) => void;
   onScore: (value: string) => void;
   onPage: (page: number) => void;
+  commercialReadings?: readonly CommercialReading[];
 }) {
   const view = copy.evolution;
   const counts = evolution.counts;
+  const attached = new Set(
+    evolution.products.flatMap((product) => {
+      const key = commercialJoinKey(product.sourceId, product.productUrl);
+      return key ? [key] : [];
+    }),
+  );
+  const unmatchedCommercial = commercialReadings.filter((reading) => {
+    const key = commercialJoinKey(reading.sourceId, reading.productUrl);
+    return key != null && !attached.has(key);
+  });
   const summary = [
     [view.rising, counts.risingSignals],
     [view.declining, counts.decliningSignals],
@@ -172,12 +187,21 @@ export function MarketEvolution({
           </select>
         </label>
       </div>
-      {evolution.products.length === 0 ? (
+      {evolution.products.length === 0 && unmatchedCommercial.length === 0 ? (
         <p className="mt-5 text-sm text-white/60">{view.empty}</p>
       ) : (
         <div className="mt-5 grid grid-cols-1 gap-4 xl:grid-cols-2">
           {evolution.products.map((product) => (
-            <EvolutionProduct key={product.key} product={product} copy={copy} />
+            <EvolutionProduct key={product.key} product={product} copy={copy} locale={locale} commercialReadings={commercialReadings} />
+          ))}
+          {unmatchedCommercial.map((reading) => (
+            <EvolutionProduct
+              key={commercialJoinKey(reading.sourceId, reading.productUrl) ?? reading.productUrl}
+              product={commercialEvolutionProduct(reading)}
+              copy={copy}
+              locale={locale}
+              commercialReadings={commercialReadings}
+            />
           ))}
         </div>
       )}
@@ -214,28 +238,42 @@ function EvolutionPortrait({ src, alt, unavailable }: { src: string | null; alt:
 function EvolutionProduct({
   product,
   copy,
+  locale,
+  commercialReadings,
 }: {
   product: CustomerEvolutionProduct;
   copy: TenantMessages["monitor"];
+  locale: string;
+  commercialReadings: readonly CommercialReading[];
 }) {
+  const weekly =
+    commercialReadings.find(
+      (reading) => commercialJoinKey(reading.sourceId, reading.productUrl) === commercialJoinKey(product.sourceId, product.productUrl),
+    ) ?? null;
   const view = copy.evolution;
   const price = product.laterPriceAmount ?? product.earlierPriceAmount;
   const priceLabel =
     product.earlierPriceAmount && product.laterPriceAmount && product.earlierPriceAmount !== product.laterPriceAmount
       ? `${product.earlierPriceAmount} → ${product.laterPriceAmount} ${product.currency ?? ""}`.trim()
       : [price, product.currency].filter(Boolean).join(" ");
+  const weeklyPriceShown = Boolean(weekly?.price.amount);
+  const headerRepeatsWeeklyPrice =
+    weeklyPriceShown &&
+    (product.laterPriceAmount == null || product.laterPriceAmount === weekly?.price.amount) &&
+    (product.earlierPriceAmount == null || weekly?.price.priorAmount == null || product.earlierPriceAmount === weekly?.price.priorAmount);
   const category = product.category ? humanCategoryLabel(product.category) : "—";
+  const scored = product.earlierScore != null || product.laterScore != null;
   return (
-    <article data-evolution-product={product.key} className="rounded-[24px] border border-white/10 p-4">
+    <article data-evolution-product={product.key} data-v1-score={scored ? "present" : "absent"} className="rounded-[24px] border border-white/10 p-4">
       <div className="flex items-start gap-3">
         <EvolutionPortrait src={product.imageUrl} alt={product.productName} unavailable={copy.states.imageUnavailable} />
         <div className="min-w-0 flex-1">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="text-xs font-medium uppercase tracking-[0.12em] text-[#ff6600]">{product.retailer}</p>
-          <h3 className="mt-1 text-base font-semibold text-white">{product.productName}</h3>
-          <p className="text-sm text-white/70">{category}</p>
-          <p className="text-sm text-white/85">{priceLabel || "—"}</p>
+          <h3 className="mt-1 text-base font-semibold text-white hyphens-none break-normal">{product.productName}</h3>
+          <p className="text-sm text-white/70 hyphens-none break-normal">{category}</p>
+          {headerRepeatsWeeklyPrice ? null : <p className="text-sm text-white/85 hyphens-none break-normal">{priceLabel || "—"}</p>}
         </div>
         {product.direction ? (
           <span
@@ -251,18 +289,58 @@ function EvolutionProduct({
         <ScoreSlot score={product.earlierScore} label={view.previousScore} empty={view.noScore} copy={copy.intelligence.resultsView} />
         <ScoreSlot score={product.laterScore} label={view.currentScore} empty={view.noScore} copy={copy.intelligence.resultsView} />
       </div>
-      <ul className="mt-3 flex flex-wrap gap-2 text-xs text-white/70">
-        {product.events.map((item) => (
-          <li key={item} className="rounded-full border border-white/10 px-2 py-1">{copy.changes[item]}</li>
-        ))}
-      </ul>
+      {product.events.length > 0 ? (
+        <ul className="mt-3 flex flex-wrap gap-2 text-xs text-white/70">
+          {product.events.map((item) => (
+            <li key={item} className="rounded-full border border-white/10 px-2 py-1">{copy.changes[item]}</li>
+          ))}
+        </ul>
+      ) : null}
+        </div>
+      </div>
+      {weekly ? (
+        <div
+          className="mt-3"
+          data-weekly-change
+          data-weekly-initial={weekly.cycle === "initial" ? "true" : "false"}
+          data-weekly-comparable={weeklyComparable(weekly) ? "true" : "false"}
+        >
+          <CommercialIndicators reading={weekly} copy={copy.commercial} locale={locale} layout="row" />
+        </div>
+      ) : null}
       {product.productUrl ? (
         <a className="mt-3 inline-flex text-sm font-medium text-[#ff6600]" href={product.productUrl} target="_blank" rel="noreferrer">
           {copy.results.openProduct}
         </a>
       ) : null}
-        </div>
-      </div>
     </article>
   );
+}
+
+function weeklyComparable(reading: CommercialReading): boolean {
+  if (reading.cycle !== "compared" || reading.evidence === "missing" || reading.evidence === "failed") return false;
+  if (reading.assortment.status === "changed" || reading.assortment.status === "unchanged" || reading.assortment.status === "incomparable") {
+    return true;
+  }
+  if (reading.price.status === "comparable") return true;
+  return reading.popularity.some((item) => item.comparable && item.priorPosition != null && item.position != null && item.denominator != null);
+}
+
+function commercialEvolutionProduct(reading: CommercialReading): CustomerEvolutionProduct {
+  return {
+    key: commercialJoinKey(reading.sourceId, reading.productUrl) ?? reading.productUrl,
+    sourceId: reading.sourceId,
+    retailer: reading.retailer,
+    productName: humanCategoryLabel(reading.productUrl),
+    category: commercialReadingCategory(reading),
+    earlierPriceAmount: reading.price.priorAmount,
+    laterPriceAmount: reading.price.amount,
+    currency: reading.price.currency,
+    productUrl: reading.productUrl,
+    imageUrl: null,
+    earlierScore: null,
+    laterScore: null,
+    events: [],
+    direction: null,
+  };
 }

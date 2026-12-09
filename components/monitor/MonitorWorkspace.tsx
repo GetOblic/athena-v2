@@ -36,6 +36,8 @@ import {
   type CollectionReadinessReason,
 } from "@/lib/monitor/companionCollection";
 import { assessMonitorName } from "@/lib/monitor/monitorNameGuidance";
+import type { PickEntry } from "@/lib/monitor/athenaPicks";
+import type { CommercialReading } from "@/lib/monitor/commercialIntelligence";
 import type { CustomerEvolutionSummary } from "@/lib/monitor/historicalIntelligence";
 import {
   EMPTY_SCORE_DISTRIBUTION,
@@ -87,6 +89,7 @@ import {
   networkLocation,
   overviewLocation,
   parseMonitorLocation,
+  preserveWorkspaceCommercialQa,
   serializeMonitorLocation,
   workspaceLocation,
   workspaceMonitorId,
@@ -176,6 +179,20 @@ function withGuidedSelection(current: CreationDraft, next: GuidedCreationSelecti
     sourceIds: next.sourceIds,
     scopes,
   };
+}
+
+function developmentCommercialQa(): boolean {
+  if (process.env.NODE_ENV === "production") return false;
+  try {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("commercialQa") === "1") {
+      sessionStorage.setItem("athena-monitor-commercial-qa", "1");
+      return true;
+    }
+    return sessionStorage.getItem("athena-monitor-commercial-qa") === "1";
+  } catch {
+    return false;
+  }
 }
 
 function creationContextKey(location: MonitorLocation): string | null {
@@ -329,6 +346,9 @@ export function MonitorWorkspace({
   const [resultsFailureKey, setResultsFailureKey] = useState<string | null>(null);
   const [evolutionSummary, setEvolutionSummary] = useState<CustomerEvolutionSummary | null>(null);
   const [marketEvolution, setMarketEvolution] = useState<CustomerMarketEvolution | null>(null);
+  const [commercialReadings, setCommercialReadings] = useState<CommercialReading[]>([]);
+  const [analysisPicks, setAnalysisPicks] = useState<PickEntry[]>([]);
+  const [analysisWatching, setAnalysisWatching] = useState<CommercialReading[]>([]);
   const [evolutionEvent, setEvolutionEvent] = useState("");
   const [evolutionScore, setEvolutionScore] = useState("");
   const [evolutionPage, setEvolutionPage] = useState(1);
@@ -378,6 +398,34 @@ export function MonitorWorkspace({
   monitorsRef.current = monitors;
   jobsRef.current = jobs;
   const selectedMonitorId = workspaceMonitorId(location);
+
+  useEffect(() => {
+    if (!selectedMonitorId) {
+      setCommercialReadings([]);
+      return;
+    }
+    const monitorId = selectedMonitorId;
+    let cancelled = false;
+    setCommercialReadings([]);
+    void (async () => {
+      try {
+        const fixtures = developmentCommercialQa() ? "?fixtures=1" : "";
+        const response = await fetch(`/api/monitor/${monitorId}/commercial${fixtures}`, { cache: "no-store" });
+        const payload = await readPayload(response);
+        if (cancelled) return;
+        if (!response.ok || payload.ok !== true || payload.networkRequests !== 0 || !Array.isArray(payload.readings)) {
+          setCommercialReadings([]);
+          return;
+        }
+        setCommercialReadings(payload.readings as CommercialReading[]);
+      } catch {
+        if (!cancelled) setCommercialReadings([]);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedMonitorId]);
 
   const activeJobs = useMemo(
     () => jobs.filter((job) => job.status === "queued" || job.status === "processing"),
@@ -585,6 +633,8 @@ export function MonitorWorkspace({
     setMaxPrice("");
     setExactScore(null);
     setResults([]);
+    setAnalysisPicks([]);
+    setAnalysisWatching([]);
     setResultTotal(0);
     setBoundResultsJobId(null);
     setResultsFailureKey(null);
@@ -596,7 +646,12 @@ export function MonitorWorkspace({
   function go(next: MonitorLocation, mode: "push" | "replace" | "none" = "push") {
     setLocation(next);
     if (typeof window === "undefined" || mode === "none") return;
-    const url = `${window.location.pathname}${serializeMonitorLocation(next)}`;
+    const search = preserveWorkspaceCommercialQa(
+      window.location.search,
+      next,
+      process.env.NODE_ENV !== "production" && developmentCommercialQa(),
+    );
+    const url = `${window.location.pathname}${search}`;
     if (mode === "replace") window.history.replaceState(null, "", url);
     else window.history.pushState(null, "", url);
   }
@@ -1157,6 +1212,8 @@ export function MonitorWorkspace({
       setError(null);
       setSelectedJobId(jobId);
       setResults((payload.results as CustomerIntelligenceResult[]) ?? []);
+      setAnalysisPicks(Array.isArray(payload.picks) ? (payload.picks as PickEntry[]) : []);
+      setAnalysisWatching(Array.isArray(payload.watching) ? (payload.watching as CommercialReading[]) : []);
       setEvolutionSummary((payload.evolution as CustomerEvolutionSummary | null) ?? null);
       setPage(Number(payload.page ?? 1));
       setPageCount(Number(payload.pageCount ?? 1));
@@ -1209,6 +1266,8 @@ export function MonitorWorkspace({
       resultsRequest.current += 1;
       setSelectedJobId(null);
       setResults([]);
+      setAnalysisPicks([]);
+      setAnalysisWatching([]);
       setResultTotal(0);
       setBoundResultsJobId(null);
       setDistribution(EMPTY_SCORE_DISTRIBUTION);
@@ -1996,6 +2055,7 @@ export function MonitorWorkspace({
                   onReset={resetResultFilters}
                   onPage={(nextPage) => void openAppliedPage(nextPage)}
                   selection="unanalyzed"
+                  commercialReadings={commercialReadings}
                 />
               ) : null}
               {intelligenceView !== "loading" && intelligenceView !== "failed" && showLatestResults ? (
@@ -2058,6 +2118,9 @@ export function MonitorWorkspace({
                     onPage={(nextPage) => void openAppliedPage(nextPage)}
                     historicalComparisonAvailable={evolutionSummary?.historicalComparisonAvailable === true}
                     selection="ready"
+                    commercialReadings={commercialReadings}
+                    analysisPicks={analysisPicks}
+                    analysisWatching={analysisWatching}
                   />
                 </>
               ) : null}
@@ -2115,6 +2178,7 @@ export function MonitorWorkspace({
                   score={evolutionScore}
                   page={evolutionPage}
                   pageCount={evolutionPageCount}
+                  commercialReadings={commercialReadings}
                   onEvent={(value) => {
                     setEvolutionEvent(value);
                     void loadEvolution(1, { event: value });

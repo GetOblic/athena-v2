@@ -4,16 +4,45 @@ import type { ExtractedFamily } from "@/services/monitor/extractedFamily";
 import { jsonLdBrand, jsonLdPrice, jsonLdString, readJsonLd } from "@/services/monitor/extractionJsonLd";
 import { cleanText, uniqueStrings } from "@/services/monitor/extractionText";
 
+/**
+ * One size row that carries a source option id.
+ * `explicitUnavailable` is null when the row has no class marker.
+ * `hidden` is selection state and is not an availability value.
+ * The sheet stock integer is not read.
+ */
+export type SolusquareVariantReading = {
+  optionId: string;
+  ref: string | null;
+  colorId: string;
+  explicitUnavailable: boolean | null;
+  hidden: boolean;
+};
+
 export type SolusquareParse = {
   family: ExtractedFamily;
   htmlProdId: string | null;
   urlProdId: string | null;
   colorUrls: string[];
+  variants: SolusquareVariantReading[];
 };
 
 export function prodIdFromSolusquareUrl(rawUrl: string): string | null {
   const match = new URL(rawUrl).pathname.match(/-p-(\d+)-coul-\d+\.htm$/i);
   return match?.[1] ?? null;
+}
+
+export function familyColorFromSolusquareProductUrl(
+  rawUrl: string,
+): { familyId: string; colorId: string } | null {
+  let pathname = "";
+  try {
+    pathname = new URL(rawUrl).pathname;
+  } catch {
+    return null;
+  }
+  const match = pathname.match(/-p-(\d+)-coul-(\d+)\.htm$/i);
+  if (!match?.[1] || !match?.[2]) return null;
+  return { familyId: match[1], colorId: match[2] };
 }
 
 function paramsField(params: string, key: string): string | null {
@@ -63,8 +92,23 @@ export function parseSolusquareProduct(
   });
 
   const sizeLabels: string[] = [];
+  const variantRows: SolusquareVariantReading[] = [];
   $("li[data-cid], li[data-cID]").each((_, element) => {
-    sizeLabels.push($(element).text());
+    const node = $(element);
+    sizeLabels.push(node.text());
+    const params = node.attr("data-params") ?? "";
+    const optionId = cleanText(paramsField(params, "optionID"), 40);
+    const colorId = cleanText(node.attr("data-cid") ?? node.attr("data-cID"), 40);
+    if (!optionId || !colorId) return;
+    const classAttr = node.attr("class");
+    const tokens = new Set((classAttr ?? "").toLowerCase().split(/\s+/).filter(Boolean));
+    variantRows.push({
+      optionId,
+      ref: cleanText(paramsField(params, "ref"), 80),
+      colorId,
+      explicitUnavailable: classAttr == null ? null : tokens.has("no_stock"),
+      hidden: tokens.has("hidden"),
+    });
   });
 
   const canonicalHref = $("link[rel='canonical']").attr("href");
@@ -126,5 +170,6 @@ export function parseSolusquareProduct(
     htmlProdId,
     urlProdId,
     colorUrls: [...new Set(colorUrls)],
+    variants: variantRows,
   };
 }

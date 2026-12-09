@@ -1,0 +1,1010 @@
+/**
+ * Weekly indicator records for five Fashion readings.
+ * Color and pattern breadth, assortment evolution, variant availability,
+ * popularity position, and price evolution.
+ * Registry definitions stay DEFINED. This module does not score, and it does
+ * not collect deferred signals. A weekly cycle does not insert a V1 public row.
+ */
+
+import { absoluteCardPosition } from "@/services/monitor/wsi/fashionEvidence";
+import { interpretVariantAvailability } from "@/services/monitor/wsi/fashionEvidence";
+import { MonitorOperationError } from "@/services/monitor/monitorErrors";
+import { getMonitorSource } from "@/services/monitor/monitorSources";
+import type { MonitorSelection } from "@/services/monitor/monitorTypes";
+import { categoryKeyFromUrl } from "@/services/monitor/monitorWebsiteIdentity";
+import type { SolusquareVariantReading } from "@/services/monitor/solusquareProduct";
+
+export const WEEKLY_INDICATOR_VERSION = 1 as const;
+export const WEEKLY_PAYLOAD_MAX_BYTES = 12288;
+
+export const WEEKLY_COVERAGE_STATUSES = ["open", "complete", "partial", "failed", "missed"] as const;
+export type WeeklyCoverageStatus = (typeof WEEKLY_COVERAGE_STATUSES)[number];
+
+export const WEEKLY_OBSERVATION_OUTCOMES = ["observed", "cached", "missing", "failed", "conflict"] as const;
+export type WeeklyObservationOutcome = (typeof WEEKLY_OBSERVATION_OUTCOMES)[number];
+
+export const WEEKLY_VARIANT_STATES = ["AVAILABLE", "UNAVAILABLE", "UNKNOWN", "CONFLICTING"] as const;
+export type WeeklyVariantState = (typeof WEEKLY_VARIANT_STATES)[number];
+
+export const POPULARITY_GRANULARITY = "color_card" as const;
+
+const FORBIDDEN_PAYLOAD_KEYS = new Set([
+  "html",
+  "rawhtml",
+  "raw_html",
+  "stock",
+  "description",
+  "composition",
+  "organizationid",
+  "organization_id",
+  "imagebinary",
+  "imagebytes",
+  "script",
+]);
+
+export type WeeklyVariantFact = {
+  optionId: string;
+  ref: string | null;
+  colorId: string;
+  state: WeeklyVariantState;
+  values?: WeeklyVariantState[];
+};
+
+export type WeeklyPopularityFact = {
+  scopeKey: string;
+  position: number | null;
+  denominator: number | null;
+  granularity: typeof POPULARITY_GRANULARITY;
+  sortValidated: boolean;
+  complete: boolean;
+  acquiredAt: string;
+  representsUniqueFamilyRank: false;
+  representsVerifiedSales: false;
+};
+
+export type WeeklyColorFact = {
+  ids: string[];
+  count: number;
+  acquiredAt: string;
+  origin: "observed" | "cached";
+};
+
+export type WeeklyAssortmentFact = {
+  comparable: boolean;
+  priorCycleKey: string | null;
+  variantIds: string[] | null;
+  added: string[] | null;
+  removed: string[] | null;
+  unchanged: true | null;
+};
+
+export type WeeklyPriceFact = {
+  amount: string | null;
+  currency: string | null;
+  acquiredAt: string | null;
+  origin: "observed" | "cached" | null;
+  priorAmount: string | null;
+  priorAcquiredAt: string | null;
+  comparable: boolean;
+  direction: "reduced" | "increased" | null;
+};
+
+export type WeeklyProductPayload = {
+  v: typeof WEEKLY_INDICATOR_VERSION;
+  kind: "product";
+  observation: WeeklyObservationOutcome;
+  acquiredAt: string | null;
+  reusedAt: string | null;
+  coverage: {
+    status: Exclude<WeeklyCoverageStatus, "open">;
+    categoryKeys: string[];
+  };
+  colors: WeeklyColorFact | null;
+  assortment: WeeklyAssortmentFact;
+  variants: WeeklyVariantFact[] | null;
+  popularity: WeeklyPopularityFact[] | null;
+  price: WeeklyPriceFact | null;
+};
+
+export type WeeklyManifestPayload = {
+  v: typeof WEEKLY_INDICATOR_VERSION;
+  kind: "manifest";
+  status: WeeklyCoverageStatus;
+  categoryKeys: string[];
+  scheduledWindowStart: string | null;
+  scheduledWindowEnd: string | null;
+  acquiredAt: string | null;
+  scopeComplete: boolean;
+};
+
+type WeeklyRecordBase = {
+  id: string;
+  sourceId: string;
+  registeredSourceId: string;
+  cycleKey: string;
+  scheduledWindowStart: string | null;
+  scheduledWindowEnd: string | null;
+  acquiredAt: string | null;
+  reusedAt: string | null;
+  categoryKeys: string[];
+  finalizedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type WeeklyManifestRecord = WeeklyRecordBase & {
+  recordKind: "manifest";
+  familyId: null;
+  canonicalUrl: null;
+  observationOutcome: null;
+  coverageStatus: WeeklyCoverageStatus;
+  payload: WeeklyManifestPayload;
+};
+
+export type WeeklyProductRecord = WeeklyRecordBase & {
+  recordKind: "product";
+  familyId: string;
+  canonicalUrl: string;
+  observationOutcome: WeeklyObservationOutcome;
+  coverageStatus: Exclude<WeeklyCoverageStatus, "open">;
+  payload: WeeklyProductPayload;
+};
+
+export type WeeklyIndicatorRecord = WeeklyManifestRecord | WeeklyProductRecord;
+
+export type WeeklyIndicatorWriteResult = {
+  record: WeeklyIndicatorRecord;
+  created: boolean;
+  replaced: boolean;
+};
+
+export type WeeklyDemandMonitor = {
+  organizationId: string;
+  monitorId: string;
+  plan: string;
+  configuration: {
+    sources: readonly { sourceId: string; selection: MonitorSelection }[];
+  };
+};
+
+export type PopularityWalkCards = {
+  scopeKey: string;
+  acquiredAt: string;
+  sortValidated: boolean;
+  complete: boolean;
+  denominator: number | null;
+  pages: readonly { pageNumber: number; cardCount: number }[];
+  cards: readonly {
+    familyId: string;
+    colorId: string;
+    pageNumber: number;
+    withinPagePosition: number;
+  }[];
+};
+
+const CYCLE_KEY = /^[0-9]{4}-W(?:0[1-9]|[1-4][0-9]|5[0-3])$/;
+const MONEY = /^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/;
+
+export function isoWeekCycleKey(instant: string): string {
+  const date = new Date(instant);
+  if (Number.isNaN(date.getTime())) {
+    throw new MonitorOperationError("INVALID_CONFIGURATION", "Cycle instant is invalid.");
+  }
+  const utc = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
+  const weekday = utc.getUTCDay() || 7;
+  utc.setUTCDate(utc.getUTCDate() + 4 - weekday);
+  const yearStart = new Date(Date.UTC(utc.getUTCFullYear(), 0, 1));
+  const week = Math.ceil(((utc.getTime() - yearStart.getTime()) / 86400000 + 1) / 7);
+  return `${utc.getUTCFullYear()}-W${String(week).padStart(2, "0")}`;
+}
+
+export function sourceEligibleForWeeklyAcquisition(input: {
+  registeredSourceId: string;
+  accessStatus: "feasible" | "blocked" | "cooldown" | null;
+}): boolean {
+  const defined = getMonitorSource(input.registeredSourceId);
+  if (!defined || defined.productionAccess !== "feasible") return false;
+  if (input.accessStatus != null && input.accessStatus !== "feasible") return false;
+  return true;
+}
+
+function categoryKeysOf(selection: MonitorSelection): string[] {
+  if (selection.mode !== "categories") return [];
+  const keys = new Set<string>();
+  for (const url of selection.categoryUrls) {
+    try {
+      keys.add(categoryKeyFromUrl(url));
+    } catch {
+      // An invalid category URL is not expanded into a catalog walk.
+    }
+  }
+  return [...keys];
+}
+
+export function weeklyAcquisitionScope(input: {
+  registeredSourceId: string;
+  sourceActive: boolean;
+  customers: readonly {
+    plan: string;
+    active: boolean;
+    sources: readonly { sourceId: string; selection: MonitorSelection }[];
+  }[];
+}): { acquire: boolean; reason: "inactive_source" | "no_eligible_demand" | "selected_categories"; categoryKeys: string[] } {
+  if (!input.sourceActive) {
+    return { acquire: false, reason: "inactive_source", categoryKeys: [] };
+  }
+  const keys = new Set<string>();
+  for (const customer of input.customers) {
+    if (!customer.active || customer.plan !== "full") continue;
+    for (const source of customer.sources) {
+      if (source.sourceId !== input.registeredSourceId) continue;
+      for (const key of categoryKeysOf(source.selection)) keys.add(key);
+    }
+  }
+  const categoryKeys = [...keys].sort();
+  if (categoryKeys.length === 0) {
+    return { acquire: false, reason: "no_eligible_demand", categoryKeys: [] };
+  }
+  return { acquire: true, reason: "selected_categories", categoryKeys };
+}
+
+export function weeklyScopeFromDemandMonitors(input: {
+  registeredSourceId: string;
+  sourceActive: boolean;
+  monitors: readonly WeeklyDemandMonitor[];
+}): ReturnType<typeof weeklyAcquisitionScope> {
+  return weeklyAcquisitionScope({
+    registeredSourceId: input.registeredSourceId,
+    sourceActive: input.sourceActive,
+    customers: input.monitors.map((monitor) => ({
+      plan: monitor.plan,
+      active: true,
+      sources: monitor.configuration.sources,
+    })),
+  });
+}
+
+export function moneyAmount(value: string | number | null | undefined): string | null {
+  if (value == null) return null;
+  const text = typeof value === "number" ? value.toFixed(2) : value.trim();
+  return MONEY.test(text) ? text : null;
+}
+
+function sortedCopy(values: readonly string[]): string[] {
+  return [...values].sort();
+}
+
+function sameSet(left: readonly string[], right: readonly string[]): boolean {
+  if (left.length !== right.length) return false;
+  const a = sortedCopy(left);
+  const b = sortedCopy(right);
+  return a.every((value, index) => value === b[index]);
+}
+
+export function resolveSolusquareVariants(
+  rows: readonly SolusquareVariantReading[],
+): WeeklyVariantFact[] {
+  const groups = new Map<string, SolusquareVariantReading[]>();
+  for (const row of rows) {
+    const key = `${row.colorId}\u0000${row.optionId}`;
+    const current = groups.get(key);
+    if (current) current.push(row);
+    else groups.set(key, [row]);
+  }
+  const facts: WeeklyVariantFact[] = [];
+  for (const group of groups.values()) {
+    const first = group[0];
+    if (!first) continue;
+    const explicit = new Set<WeeklyVariantState>();
+    let unknown = false;
+    for (const row of group) {
+      const category = interpretVariantAvailability({
+        rowPresent: true,
+        explicitUnavailable: row.explicitUnavailable,
+        hidden: row.hidden,
+      });
+      if (category === "AVAILABLE" || category === "UNAVAILABLE") explicit.add(category);
+      else unknown = true;
+    }
+    let state: WeeklyVariantState = "UNKNOWN";
+    let values: WeeklyVariantState[] | undefined;
+    if (explicit.size > 1) {
+      state = "CONFLICTING";
+      values = [...explicit].sort();
+    } else if (unknown) {
+      state = "UNKNOWN";
+    } else if (explicit.has("UNAVAILABLE")) {
+      state = "UNAVAILABLE";
+    } else if (explicit.has("AVAILABLE")) {
+      state = "AVAILABLE";
+    }
+    const refs = new Set(group.map((row) => row.ref).filter((ref): ref is string => Boolean(ref)));
+    facts.push({
+      optionId: first.optionId,
+      ref: refs.size === 1 ? ([...refs][0] ?? null) : null,
+      colorId: first.colorId,
+      state,
+      ...(values ? { values } : {}),
+    });
+  }
+  facts.sort((left, right) =>
+    `${left.colorId}:${left.optionId}`.localeCompare(`${right.colorId}:${right.optionId}`),
+  );
+  return facts;
+}
+
+export function variantIdentity(fact: Pick<WeeklyVariantFact, "colorId" | "optionId">): string {
+  return `${fact.colorId}:${fact.optionId}`;
+}
+
+function incomparableAssortment(variantIds: string[] | null): WeeklyAssortmentFact {
+  return {
+    comparable: false,
+    priorCycleKey: null,
+    variantIds,
+    added: null,
+    removed: null,
+    unchanged: null,
+  };
+}
+
+export function compareAssortment(input: {
+  currentIds: readonly string[] | null;
+  currentCategoryKeys: readonly string[];
+  currentComplete: boolean;
+  prior: WeeklyProductRecord | null;
+}): WeeklyAssortmentFact {
+  const currentIds = input.currentIds == null ? null : sortedCopy(input.currentIds);
+  if (!input.currentComplete || currentIds == null || input.prior == null) {
+    return incomparableAssortment(currentIds);
+  }
+  if (input.prior.coverageStatus !== "complete" || input.prior.observationOutcome === "failed") {
+    return incomparableAssortment(currentIds);
+  }
+  if (input.prior.observationOutcome === "missing" || input.prior.observationOutcome === "cached") {
+    return incomparableAssortment(currentIds);
+  }
+  const priorIds = input.prior.payload.assortment.variantIds;
+  if (priorIds == null || !sameSet(input.currentCategoryKeys, input.prior.categoryKeys)) {
+    return incomparableAssortment(currentIds);
+  }
+  const priorSet = new Set(priorIds);
+  const currentSet = new Set(currentIds);
+  const added = currentIds.filter((id) => !priorSet.has(id));
+  const removed = sortedCopy(priorIds).filter((id) => !currentSet.has(id));
+  return {
+    comparable: true,
+    priorCycleKey: input.prior.cycleKey,
+    variantIds: currentIds,
+    added,
+    removed,
+    unchanged: added.length === 0 && removed.length === 0 ? true : null,
+  };
+}
+
+export function comparePrice(input: {
+  amount: string | null;
+  currency: string | null;
+  acquiredAt: string | null;
+  origin: "observed" | "cached" | null;
+  currentCategoryKeys: readonly string[];
+  currentComplete: boolean;
+  prior: WeeklyProductRecord | null;
+}): WeeklyPriceFact {
+  const base: WeeklyPriceFact = {
+    amount: input.amount,
+    currency: input.currency,
+    acquiredAt: input.acquiredAt,
+    origin: input.origin,
+    priorAmount: null,
+    priorAcquiredAt: null,
+    comparable: false,
+    direction: null,
+  };
+  if (input.origin !== "observed" || !input.currentComplete || input.prior == null) return base;
+  const priorPrice = input.prior.payload.price;
+  if (
+    input.prior.coverageStatus !== "complete" ||
+    input.prior.observationOutcome !== "observed" ||
+    priorPrice == null ||
+    priorPrice.origin !== "observed" ||
+    priorPrice.amount == null ||
+    input.amount == null ||
+    !sameSet(input.currentCategoryKeys, input.prior.categoryKeys)
+  ) {
+    return base;
+  }
+  const current = Number(input.amount);
+  const previous = Number(priorPrice.amount);
+  if (!Number.isFinite(current) || !Number.isFinite(previous)) return base;
+  return {
+    ...base,
+    priorAmount: priorPrice.amount,
+    priorAcquiredAt: priorPrice.acquiredAt,
+    comparable: true,
+    direction: current < previous ? "reduced" : current > previous ? "increased" : null,
+  };
+}
+
+export function popularityFactForFamily(
+  walk: PopularityWalkCards,
+  familyId: string,
+): WeeklyPopularityFact | null {
+  const mine = walk.cards.filter((card) => card.familyId === familyId);
+  if (mine.length === 0) return null;
+  const usable = walk.complete && walk.sortValidated && walk.denominator != null;
+  let position: number | null = null;
+  if (usable) {
+    const counts = new Map<number, number>();
+    for (const page of walk.pages) counts.set(page.pageNumber, page.cardCount);
+    const orderedPages = [...counts.keys()].sort((left, right) => left - right);
+    const absolutes: number[] = [];
+    for (const card of mine) {
+      const priorPages = orderedPages.filter((page) => page < card.pageNumber);
+      if (priorPages.length !== card.pageNumber - 1) {
+        position = null;
+        absolutes.length = 0;
+        break;
+      }
+      const resolved = absoluteCardPosition({
+        pageNumber: card.pageNumber,
+        withinPagePosition: card.withinPagePosition,
+        priorPageCardCounts: card.pageNumber === 1 ? null : priorPages.map((page) => counts.get(page) ?? 0),
+      });
+      if (resolved.kind !== "absolute_card_position") {
+        absolutes.length = 0;
+        break;
+      }
+      absolutes.push(resolved.position);
+    }
+    if (absolutes.length > 0) position = Math.min(...absolutes);
+  }
+  return {
+    scopeKey: walk.scopeKey,
+    position: usable ? position : null,
+    denominator: usable ? walk.denominator : null,
+    granularity: POPULARITY_GRANULARITY,
+    sortValidated: walk.sortValidated,
+    complete: usable && position != null,
+    acquiredAt: walk.acquiredAt,
+    representsUniqueFamilyRank: false,
+    representsVerifiedSales: false,
+  };
+}
+
+export function comparePopularityScopes(
+  prior: readonly WeeklyPopularityFact[] | null,
+  current: readonly WeeklyPopularityFact[] | null,
+): Array<{
+  scopeKey: string;
+  comparable: boolean;
+  priorPosition: number | null;
+  position: number | null;
+  denominator: number | null;
+}> {
+  const keys = new Set<string>();
+  for (const fact of prior ?? []) keys.add(fact.scopeKey);
+  for (const fact of current ?? []) keys.add(fact.scopeKey);
+  return [...keys].sort().map((scopeKey) => {
+    const earlier = (prior ?? []).find((fact) => fact.scopeKey === scopeKey) ?? null;
+    const later = (current ?? []).find((fact) => fact.scopeKey === scopeKey) ?? null;
+    const comparable = Boolean(
+      earlier &&
+        later &&
+        earlier.complete &&
+        later.complete &&
+        earlier.sortValidated &&
+        later.sortValidated &&
+        earlier.position != null &&
+        later.position != null &&
+        earlier.denominator != null &&
+        later.denominator != null &&
+        earlier.representsVerifiedSales === false &&
+        later.representsVerifiedSales === false,
+    );
+    return {
+      scopeKey,
+      comparable,
+      priorPosition: comparable ? earlier?.position ?? null : null,
+      position: comparable ? later?.position ?? null : null,
+      denominator: comparable ? later?.denominator ?? null : null,
+    };
+  });
+}
+
+function colorFact(
+  ids: readonly string[] | null,
+  acquiredAt: string,
+  origin: "observed" | "cached",
+): WeeklyColorFact | null {
+  if (ids == null) return null;
+  const distinct = [...new Set(ids.filter((id) => id.trim().length > 0))].sort();
+  return { ids: distinct, count: distinct.length, acquiredAt, origin };
+}
+
+function stampProduct(input: {
+  id: string;
+  sourceId: string;
+  registeredSourceId: string;
+  familyId: string;
+  canonicalUrl: string;
+  cycleKey: string;
+  scheduledWindowStart: string | null;
+  scheduledWindowEnd: string | null;
+  acquiredAt: string | null;
+  reusedAt: string | null;
+  observationOutcome: WeeklyObservationOutcome;
+  coverageStatus: Exclude<WeeklyCoverageStatus, "open">;
+  categoryKeys: readonly string[];
+  payload: WeeklyProductPayload;
+  finalizedAt: string | null;
+  createdAt: string;
+}): WeeklyProductRecord {
+  const categoryKeys = sortedCopy(input.categoryKeys);
+  return {
+    id: input.id,
+    sourceId: input.sourceId,
+    registeredSourceId: input.registeredSourceId,
+    recordKind: "product",
+    familyId: input.familyId,
+    canonicalUrl: input.canonicalUrl,
+    cycleKey: input.cycleKey,
+    scheduledWindowStart: input.scheduledWindowStart,
+    scheduledWindowEnd: input.scheduledWindowEnd,
+    acquiredAt: input.acquiredAt,
+    reusedAt: input.reusedAt,
+    observationOutcome: input.observationOutcome,
+    coverageStatus: input.coverageStatus,
+    categoryKeys,
+    payload: {
+      ...input.payload,
+      coverage: { status: input.coverageStatus, categoryKeys },
+    },
+    finalizedAt: input.finalizedAt,
+    createdAt: input.createdAt,
+    updatedAt: input.createdAt,
+  };
+}
+
+export function weeklyProductFromObserved(input: {
+  id: string;
+  sourceId: string;
+  registeredSourceId: string;
+  familyId: string;
+  canonicalUrl: string;
+  cycleKey: string;
+  acquiredAt: string;
+  categoryKeys: readonly string[];
+  coverageStatus: Exclude<WeeklyCoverageStatus, "open" | "missed">;
+  colorIds: readonly string[] | null;
+  priceAmount: string | number | null;
+  currency: string | null;
+  variantRows: readonly SolusquareVariantReading[] | null;
+  popularity: readonly WeeklyPopularityFact[] | null;
+  prior: WeeklyProductRecord | null;
+  scheduledWindowStart?: string | null;
+  scheduledWindowEnd?: string | null;
+  finalizedAt?: string | null;
+  createdAt: string;
+}): WeeklyProductRecord {
+  const variants = input.variantRows == null ? null : resolveSolusquareVariants(input.variantRows);
+  const variantIds = variants == null || variants.length === 0 ? null : variants.map(variantIdentity);
+  const conflicting = variants?.some((variant) => variant.state === "CONFLICTING") === true;
+  const complete = input.coverageStatus === "complete";
+  const payload: WeeklyProductPayload = {
+    v: WEEKLY_INDICATOR_VERSION,
+    kind: "product",
+    observation: conflicting ? "conflict" : "observed",
+    acquiredAt: input.acquiredAt,
+    reusedAt: null,
+    coverage: { status: input.coverageStatus, categoryKeys: sortedCopy(input.categoryKeys) },
+    colors: colorFact(input.colorIds, input.acquiredAt, "observed"),
+    assortment: compareAssortment({
+      currentIds: variantIds,
+      currentCategoryKeys: input.categoryKeys,
+      currentComplete: complete,
+      prior: input.prior,
+    }),
+    variants,
+    popularity: input.popularity == null || input.popularity.length === 0 ? null : [...input.popularity],
+    price: comparePrice({
+      amount: moneyAmount(input.priceAmount),
+      currency: input.currency,
+      acquiredAt: input.acquiredAt,
+      origin: "observed",
+      currentCategoryKeys: input.categoryKeys,
+      currentComplete: complete,
+      prior: input.prior,
+    }),
+  };
+  return stampProduct({
+    ...input,
+    scheduledWindowStart: input.scheduledWindowStart ?? null,
+    scheduledWindowEnd: input.scheduledWindowEnd ?? null,
+    reusedAt: null,
+    observationOutcome: payload.observation,
+    payload,
+    finalizedAt: input.finalizedAt ?? null,
+  });
+}
+
+export function weeklyProductFromCachedV1(input: {
+  id: string;
+  sourceId: string;
+  registeredSourceId: string;
+  familyId: string;
+  canonicalUrl: string;
+  cycleKey: string;
+  observedAt: string;
+  reusedAt: string;
+  categoryKeys: readonly string[];
+  coverageStatus: Exclude<WeeklyCoverageStatus, "open" | "missed">;
+  colorIds: readonly string[] | null;
+  priceAmount: string | null;
+  currency: string | null;
+  popularity?: readonly WeeklyPopularityFact[] | null;
+  scheduledWindowStart?: string | null;
+  scheduledWindowEnd?: string | null;
+  finalizedAt?: string | null;
+  createdAt: string;
+}): WeeklyProductRecord {
+  const payload: WeeklyProductPayload = {
+    v: WEEKLY_INDICATOR_VERSION,
+    kind: "product",
+    observation: "cached",
+    acquiredAt: input.observedAt,
+    reusedAt: input.reusedAt,
+    coverage: { status: input.coverageStatus, categoryKeys: sortedCopy(input.categoryKeys) },
+    colors: colorFact(input.colorIds, input.observedAt, "cached"),
+    assortment: incomparableAssortment(null),
+    variants: null,
+    popularity:
+      input.popularity == null || input.popularity.length === 0 ? null : [...input.popularity],
+    price: {
+      amount: moneyAmount(input.priceAmount),
+      currency: input.currency,
+      acquiredAt: input.observedAt,
+      origin: input.priceAmount == null ? null : "cached",
+      priorAmount: null,
+      priorAcquiredAt: null,
+      comparable: false,
+      direction: null,
+    },
+  };
+  return stampProduct({
+    id: input.id,
+    sourceId: input.sourceId,
+    registeredSourceId: input.registeredSourceId,
+    familyId: input.familyId,
+    canonicalUrl: input.canonicalUrl,
+    cycleKey: input.cycleKey,
+    scheduledWindowStart: input.scheduledWindowStart ?? null,
+    scheduledWindowEnd: input.scheduledWindowEnd ?? null,
+    acquiredAt: input.observedAt,
+    reusedAt: input.reusedAt,
+    observationOutcome: "cached",
+    coverageStatus: input.coverageStatus,
+    categoryKeys: input.categoryKeys,
+    payload,
+    finalizedAt: input.finalizedAt ?? null,
+    createdAt: input.createdAt,
+  });
+}
+
+export function weeklyProductFromFailed(input: {
+  id: string;
+  sourceId: string;
+  registeredSourceId: string;
+  familyId: string;
+  canonicalUrl: string;
+  cycleKey: string;
+  categoryKeys: readonly string[];
+  coverageStatus: Exclude<WeeklyCoverageStatus, "open" | "missed" | "complete">;
+  createdAt: string;
+  finalizedAt?: string | null;
+}): WeeklyProductRecord {
+  const payload: WeeklyProductPayload = {
+    v: WEEKLY_INDICATOR_VERSION,
+    kind: "product",
+    observation: "failed",
+    acquiredAt: null,
+    reusedAt: null,
+    coverage: { status: input.coverageStatus, categoryKeys: sortedCopy(input.categoryKeys) },
+    colors: null,
+    assortment: incomparableAssortment(null),
+    variants: null,
+    popularity: null,
+    price: null,
+  };
+  return stampProduct({
+    ...input,
+    scheduledWindowStart: null,
+    scheduledWindowEnd: null,
+    acquiredAt: null,
+    reusedAt: null,
+    observationOutcome: "failed",
+    coverageStatus: input.coverageStatus,
+    payload,
+    finalizedAt: input.finalizedAt ?? null,
+  });
+}
+
+export function buildMissingProductRecord(input: {
+  id: string;
+  sourceId: string;
+  registeredSourceId: string;
+  familyId: string;
+  canonicalUrl: string;
+  cycleKey: string;
+  categoryKeys: readonly string[];
+  coverageStatus: WeeklyCoverageStatus;
+  createdAt: string;
+  finalizedAt?: string | null;
+}): WeeklyProductRecord {
+  if (input.coverageStatus !== "complete") {
+    throw new MonitorOperationError(
+      "INVALID_CONFIGURATION",
+      "Incomplete scope cannot establish disappearance.",
+    );
+  }
+  const payload: WeeklyProductPayload = {
+    v: WEEKLY_INDICATOR_VERSION,
+    kind: "product",
+    observation: "missing",
+    acquiredAt: null,
+    reusedAt: null,
+    coverage: { status: "complete", categoryKeys: sortedCopy(input.categoryKeys) },
+    colors: null,
+    assortment: incomparableAssortment(null),
+    variants: null,
+    popularity: null,
+    price: null,
+  };
+  return stampProduct({
+    ...input,
+    canonicalUrl: input.canonicalUrl,
+    scheduledWindowStart: null,
+    scheduledWindowEnd: null,
+    acquiredAt: null,
+    reusedAt: null,
+    observationOutcome: "missing",
+    coverageStatus: "complete",
+    payload,
+    finalizedAt: input.finalizedAt ?? null,
+  });
+}
+
+export function missingFamilyIds(input: {
+  coverageStatus: WeeklyCoverageStatus;
+  priorFamilyIds: readonly string[];
+  currentFamilyIds: readonly string[];
+}): string[] {
+  if (input.coverageStatus !== "complete") return [];
+  const current = new Set(input.currentFamilyIds);
+  return input.priorFamilyIds.filter((id) => !current.has(id));
+}
+
+export function buildWeeklyManifest(input: {
+  id: string;
+  sourceId: string;
+  registeredSourceId: string;
+  cycleKey: string;
+  coverageStatus: WeeklyCoverageStatus;
+  categoryKeys: readonly string[];
+  scheduledWindowStart?: string | null;
+  scheduledWindowEnd?: string | null;
+  acquiredAt?: string | null;
+  finalizedAt?: string | null;
+  createdAt: string;
+}): WeeklyManifestRecord {
+  const categoryKeys = sortedCopy(input.categoryKeys);
+  const finalizedAt =
+    input.coverageStatus === "open" ? null : (input.finalizedAt ?? input.createdAt);
+  const payload: WeeklyManifestPayload = {
+    v: WEEKLY_INDICATOR_VERSION,
+    kind: "manifest",
+    status: input.coverageStatus,
+    categoryKeys,
+    scheduledWindowStart: input.scheduledWindowStart ?? null,
+    scheduledWindowEnd: input.scheduledWindowEnd ?? null,
+    acquiredAt: input.acquiredAt ?? null,
+    scopeComplete: input.coverageStatus === "complete",
+  };
+  return {
+    id: input.id,
+    sourceId: input.sourceId,
+    registeredSourceId: input.registeredSourceId,
+    recordKind: "manifest",
+    familyId: null,
+    canonicalUrl: null,
+    cycleKey: input.cycleKey,
+    scheduledWindowStart: input.scheduledWindowStart ?? null,
+    scheduledWindowEnd: input.scheduledWindowEnd ?? null,
+    acquiredAt: input.acquiredAt ?? null,
+    reusedAt: null,
+    observationOutcome: null,
+    coverageStatus: input.coverageStatus,
+    categoryKeys,
+    payload,
+    finalizedAt,
+    createdAt: input.createdAt,
+    updatedAt: input.createdAt,
+  };
+}
+
+export function weeklyPersistencePlan(records: readonly WeeklyIndicatorRecord[]): {
+  weeklyRecords: readonly WeeklyIndicatorRecord[];
+  publicObservationInserts: readonly [];
+} {
+  return { weeklyRecords: records, publicObservationInserts: [] };
+}
+
+function rejectPayloadKeys(value: unknown): void {
+  if (Array.isArray(value)) {
+    for (const item of value) rejectPayloadKeys(item);
+    return;
+  }
+  if (value == null || typeof value !== "object") {
+    if (typeof value === "string" && value.includes("<")) {
+      throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+    }
+    return;
+  }
+  for (const [key, nested] of Object.entries(value)) {
+    if (FORBIDDEN_PAYLOAD_KEYS.has(key.toLowerCase())) {
+      throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+    }
+    rejectPayloadKeys(nested);
+  }
+}
+
+export function assertWeeklyRecord(record: WeeklyIndicatorRecord): void {
+  if (!CYCLE_KEY.test(record.cycleKey)) {
+    throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+  }
+  if (record.categoryKeys.length > 32) {
+    throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+  }
+  const encoded = JSON.stringify(record.payload);
+  if (Buffer.byteLength(encoded) > WEEKLY_PAYLOAD_MAX_BYTES || encoded.includes("<")) {
+    throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+  }
+  rejectPayloadKeys(record.payload);
+  if (record.recordKind === "manifest") {
+    if (record.familyId !== null || record.observationOutcome !== null) {
+      throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+    }
+    if (record.payload.kind !== "manifest" || record.payload.status !== record.coverageStatus) {
+      throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+    }
+    if (record.coverageStatus === "open" && record.finalizedAt != null) {
+      throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+    }
+    if (record.coverageStatus !== "open" && record.finalizedAt == null) {
+      throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+    }
+    if (record.payload.scopeComplete !== (record.coverageStatus === "complete")) {
+      throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+    }
+    return;
+  }
+  if (record.payload.kind !== "product" || record.payload.observation !== record.observationOutcome) {
+    throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+  }
+  if (record.payload.acquiredAt !== record.acquiredAt) {
+    throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+  }
+  const { assortment, variants, popularity, price, colors } = record.payload;
+  if (record.coverageStatus !== "complete") {
+    if (
+      assortment.comparable ||
+      assortment.added != null ||
+      assortment.removed != null ||
+      assortment.unchanged != null ||
+      record.observationOutcome === "missing" ||
+      price?.comparable ||
+      price?.direction != null ||
+      price?.priorAmount != null
+    ) {
+      throw new MonitorOperationError(
+        "CONSTRAINT_VIOLATION",
+        "Incomplete scope cannot establish disappearance or an unchanged state.",
+      );
+    }
+  }
+  if (record.observationOutcome === "cached") {
+    if (variants != null) {
+      throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Cached V1 data cannot invent variant states.");
+    }
+    if (assortment.comparable || assortment.unchanged != null) {
+      throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Cached V1 data cannot invent an unchanged assortment.");
+    }
+    if (colors && colors.origin !== "cached") {
+      throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+    }
+    if (colors && colors.acquiredAt !== record.acquiredAt) {
+      throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+    }
+  }
+  if (variants) {
+    for (const variant of variants) {
+      if (!WEEKLY_VARIANT_STATES.includes(variant.state)) {
+        throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+      }
+      if (variant.state === "CONFLICTING" && (!variant.values || variant.values.length < 2)) {
+        throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+      }
+    }
+  }
+  if (record.observationOutcome === "conflict") {
+    if (!variants?.some((variant) => variant.state === "CONFLICTING")) {
+      throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+    }
+  }
+  if (popularity) {
+    for (const fact of popularity) {
+      if (fact.granularity !== "color_card" || fact.representsVerifiedSales !== false) {
+        throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+      }
+      if (fact.complete && (fact.position == null || fact.denominator == null || !fact.sortValidated)) {
+        throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+      }
+      if (!fact.complete && fact.position != null) {
+        throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+      }
+    }
+  }
+}
+
+function stableStringify(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map((item) => stableStringify(item)).join(",")}]`;
+  if (value != null && typeof value === "object") {
+    const entries = Object.entries(value as Record<string, unknown>).sort(([left], [right]) =>
+      left.localeCompare(right),
+    );
+    return `{${entries.map(([key, nested]) => `${JSON.stringify(key)}:${stableStringify(nested)}`).join(",")}}`;
+  }
+  return JSON.stringify(value);
+}
+
+function contentIdentity(record: WeeklyIndicatorRecord): string {
+  return stableStringify({
+    sourceId: record.sourceId,
+    registeredSourceId: record.registeredSourceId,
+    recordKind: record.recordKind,
+    familyId: record.familyId,
+    canonicalUrl: record.canonicalUrl,
+    cycleKey: record.cycleKey,
+    scheduledWindowStart: record.scheduledWindowStart,
+    scheduledWindowEnd: record.scheduledWindowEnd,
+    acquiredAt: record.acquiredAt,
+    reusedAt: record.reusedAt,
+    observationOutcome: record.observationOutcome,
+    coverageStatus: record.coverageStatus,
+    categoryKeys: sortedCopy(record.categoryKeys),
+    payload: record.payload,
+    finalized: record.finalizedAt != null,
+  });
+}
+
+export function decideWeeklyWrite(
+  existing: WeeklyIndicatorRecord | null,
+  incoming: WeeklyIndicatorRecord,
+): { action: "insert" } | { action: "update"; id: string } | { action: "keep"; id: string } | { action: "reject" } {
+  if (
+    existing &&
+    (existing.sourceId !== incoming.sourceId ||
+      existing.cycleKey !== incoming.cycleKey ||
+      existing.recordKind !== incoming.recordKind ||
+      existing.familyId !== incoming.familyId)
+  ) {
+    return { action: "reject" };
+  }
+  if (!existing) return { action: "insert" };
+  if (existing.finalizedAt != null) {
+    return contentIdentity(existing) === contentIdentity(incoming)
+      ? { action: "keep", id: existing.id }
+      : { action: "reject" };
+  }
+  return { action: "update", id: existing.id };
+}

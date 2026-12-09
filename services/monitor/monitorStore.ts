@@ -32,6 +32,11 @@ import type {
   MonitorSharedAccessStatus,
   MonitorSharedDiscoveryStatus,
 } from "@/services/monitor/monitorTypes";
+import type {
+  WeeklyDemandMonitor,
+  WeeklyIndicatorRecord,
+  WeeklyIndicatorWriteResult,
+} from "@/services/monitor/wsi/weeklyIndicator";
 
 export type MonitorHeartbeatWrite = {
   jobId: string;
@@ -236,4 +241,14 @@ export interface MonitorStore {
   }): Promise<MonitorJob | null>;
   /** Puts a companion job back on its own hold if a server claim touched it. */
   restoreBrowserCompanionHold(jobId: string, claimExpiresAt: string): Promise<MonitorJob | null>;
+  /**
+   * Inserts an open weekly row, or replaces one that is not finalized.
+   * A finalized row is returned unchanged when the retry matches it.
+   * A different finalized payload is rejected. This does not write a V1 public observation.
+   */
+  saveWeeklyIndicator(record: WeeklyIndicatorRecord): Promise<WeeklyIndicatorWriteResult>;
+  getWeeklyManifest(sourceId: string, cycleKey: string): Promise<WeeklyIndicatorRecord | null>;
+  listWeeklyProductIndicators(sourceId: string, cycleKey: string): Promise<WeeklyIndicatorRecord[]>;
+  /** Saved monitor configurations and the organization plan. Eligibility is applied by the caller. */
+  listWeeklyDemandMonitors(): Promise<WeeklyDemandMonitor[]>;
 }

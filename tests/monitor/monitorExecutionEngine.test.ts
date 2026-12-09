@@ -867,6 +867,22 @@ describe("solusquare forward pagination", () => {
     assert.equal(listed.done, true);
   });
 
+  it("follows a rewritten slug when the category id is unchanged", async () => {
+    const rewritten = "https://www.toscane-boutique.fr/fr/la-collection/pantalons-grandes-tailles-c-42-page-2.htm";
+    const listed = await enumerateCategory({
+      pages: (url) => {
+        if (url === PANTS) {
+          return { body: `<link rel="next" href="${rewritten}" />${familyAnchor("21")}` };
+        }
+        if (url === rewritten) return { body: `<a href="${PANTS}">1</a>${familyAnchor("22")}` };
+        return null;
+      },
+    });
+    assert.deepEqual(listed.urls, [PANTS, rewritten]);
+    assert.deepEqual(listed.familyIds, ["21", "22"]);
+    assert.equal(listed.done, true);
+  });
+
   it("does not loop when an explicit next link points backward", async () => {
     const listed = await enumerateCategory({
       pages: (url) => {

@@ -87,6 +87,13 @@ import {
 } from "@/services/monitor/monitorRuntime";
 import { createMemoryMonitorStore } from "@/services/monitor/monitorMemoryStore";
 import { getMonitorSource } from "@/services/monitor/monitorSources";
+import {
+  categoryKeysForSelection,
+  familyReadingsFromWeeklyCycles,
+  readingsFromWeeklyCycles,
+  weeklyCycleKeys,
+  type WeeklyCycleGroup,
+} from "@/services/monitor/wsi/commercialProjection";
 import type { MonitorStore } from "@/services/monitor/monitorStore";
 import {
   MONITOR_CONFIGURATION_VERSION,
@@ -240,6 +247,35 @@ export function createMonitorService(deps: {
 
   async function requireFull(organizationId: string): Promise<void> {
     await assertFullAthenaMonitorAccess(organizationId, resolvePlan);
+  }
+
+  async function loadCommercialGroups(organizationId: string, monitorId: string): Promise<WeeklyCycleGroup[]> {
+    const id = assertUuid(organizationId);
+    await requireFull(id);
+    const monitor = await store.getMonitor(id, assertUuid(monitorId));
+    if (!monitor) throw new MonitorOperationError("NOT_FOUND");
+    const cycles = weeklyCycleKeys(now().toISOString());
+    const groups: WeeklyCycleGroup[] = [];
+    for (const source of monitor.configuration.sources) {
+      const allowedCategoryKeys = categoryKeysForSelection(source.selection);
+      if (allowedCategoryKeys.length === 0) continue;
+      const shared = await store.getSharedSourceByRegisteredId(source.sourceId);
+      if (!shared) continue;
+      const [current, previous, earlier] = await Promise.all([
+        store.listWeeklyProductIndicators(shared.id, cycles.current),
+        store.listWeeklyProductIndicators(shared.id, cycles.previous),
+        store.listWeeklyProductIndicators(shared.id, cycles.earlier),
+      ]);
+      groups.push({
+        registeredSourceId: source.sourceId,
+        retailer: getMonitorSource(source.sourceId)?.displayName ?? source.sourceId,
+        allowedCategoryKeys,
+        current,
+        previous,
+        earlier,
+      });
+    }
+    return groups;
   }
 
   async function cancelOpenBrowserCompanionJob(
@@ -1247,6 +1283,20 @@ export function createMonitorService(deps: {
           ),
         })),
       };
+    },
+
+    /**
+     * Weekly commercial readings for one monitor.
+     * Full-account and organization checks match other customer reads.
+     * Selected categories gate the rows. The V1 score threshold is not applied.
+     */
+    async readCommercialObservations(organizationId: string, monitorId: string) {
+      return readingsFromWeeklyCycles(await loadCommercialGroups(organizationId, monitorId));
+    },
+
+    /** Family ids stay on the server so picks can join V1 facts without a public identifier. */
+    async readCommercialFamilyReadings(organizationId: string, monitorId: string) {
+      return familyReadingsFromWeeklyCycles(await loadCommercialGroups(organizationId, monitorId));
     },
   };
 }

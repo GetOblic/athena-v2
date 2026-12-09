@@ -26,6 +26,7 @@ import {
   overviewLocation,
   parseMonitorLocation,
   preferredExpandedTaskId,
+  preserveWorkspaceCommercialQa,
   serializeMonitorLocation,
   workspaceLocation,
   type FloatingTaskInput,
@@ -142,6 +143,21 @@ describe("contextual monitor navigation", () => {
     assert.equal(monitorSwitchClearsScopedState("monitor-a", "monitor-b"), true);
     assert.equal(monitorSwitchClearsScopedState(null, "monitor-b"), false);
     assert.deepEqual(parseMonitorLocation("?surface=create&edit=monitor-a"), createLocation("monitor-a"));
+    const current = "?surface=workspace&monitor=monitor-a&commercialQa=1";
+    const evolutionSearch = preserveWorkspaceCommercialQa(current, evolution, true);
+    assert.match(evolutionSearch, /section=evolution/);
+    assert.match(evolutionSearch, /commercialQa=1/);
+    const historySearch = preserveWorkspaceCommercialQa(evolutionSearch, history, true);
+    assert.match(historySearch, /section=history/);
+    assert.match(historySearch, /commercialQa=1/);
+    const latestSearch = preserveWorkspaceCommercialQa("?surface=workspace&monitor=monitor-a", latest, true);
+    assert.match(latestSearch, /commercialQa=1/);
+    assert.doesNotMatch(latestSearch, /section=/);
+    assert.equal(preserveWorkspaceCommercialQa(current, overviewLocation(), true), "");
+    assert.equal(
+      preserveWorkspaceCommercialQa(current, evolution, false),
+      "?surface=workspace&monitor=monitor-a&section=evolution",
+    );
   });
 
   it("restores network-origin creation from the address and returns there on cancel", () => {

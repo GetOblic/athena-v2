@@ -19,7 +19,11 @@ import type {
 import { hostMatchesRegistrableDomain, isHardDeniedMonitorUrl } from "@/services/monitor/monitorSources";
 import { categoryKeyFromUrl } from "@/services/monitor/monitorWebsiteIdentity";
 import { MONITOR_ADAPTER_VERSION } from "@/services/monitor/monitorTypes";
-import { parseSolusquareProduct, prodIdFromSolusquareUrl } from "@/services/monitor/solusquareProduct";
+import {
+  familyColorFromSolusquareProductUrl,
+  parseSolusquareProduct,
+  prodIdFromSolusquareUrl,
+} from "@/services/monitor/solusquareProduct";
 
 const SOLUSQUARE_CATEGORY = /-c-\d+\.htm$/i;
 const SOLUSQUARE_PAGE = /-page-\d+\.htm$/i;
@@ -182,8 +186,13 @@ function listingLocation(raw: string, baseUrl: string, registrableDomain: string
   return { href: absolute, key: `${host}|${stem}|${page}`, host, stem, page };
 }
 
+function listingCategoryId(stem: string): string | null {
+  return stem.match(/-c-(\d+)$/i)?.[1] ?? null;
+}
+
 function sameListing(candidate: ListingLocation, origin: ListingLocation): boolean {
-  return candidate.host === origin.host && candidate.stem === origin.stem;
+  const categoryId = listingCategoryId(origin.stem);
+  return candidate.host === origin.host && categoryId != null && listingCategoryId(candidate.stem) === categoryId;
 }
 
 /**
@@ -433,6 +442,176 @@ function splitSizeAndLength(labels: readonly string[]): { sizes: string[] | null
     sizes: sizes.length > 0 ? sizes : null,
     lengths: lengths.length > 0 ? lengths : null,
   };
+}
+
+export const SOLUSQUARE_POPULARITY_SORT = "ventes" as const;
+
+export type SolusquareSortSelection = {
+  selectedValue: string | null;
+  hiddenValue: string | null;
+};
+
+export type SolusquarePopularityCard = {
+  familyId: string;
+  colorId: string;
+  pageNumber: number;
+  withinPagePosition: number;
+};
+
+export type SolusquarePopularityPage = {
+  pageNumber: number;
+  cardCount: number;
+};
+
+/**
+ * Popularity listing for one selected category.
+ * Rank is a color-card position in the merchant sequence.
+ * It is not a unique-family rank and it is not a sales count.
+ */
+export type SolusquarePopularityWalk = {
+  requestedSort: typeof SOLUSQUARE_POPULARITY_SORT;
+  scopeKey: string;
+  acquiredAt: string;
+  sortValidated: boolean;
+  complete: boolean;
+  pages: SolusquarePopularityPage[];
+  cards: SolusquarePopularityCard[];
+  denominator: number | null;
+  granularity: "color_card";
+  representsUniqueFamilyRank: false;
+  representsVerifiedSales: false;
+  errorCode: string | null;
+};
+
+export function withSolusquareListingSort(rawUrl: string, sortId: typeof SOLUSQUARE_POPULARITY_SORT): string {
+  const url = new URL(rawUrl);
+  url.hash = "";
+  url.searchParams.set("tri", sortId);
+  return url.toString();
+}
+
+export function readSolusquareSortSelection(html: string): SolusquareSortSelection {
+  const $ = cheerio.load(html);
+  const selected = $("#tri li.selected").first().attr("data-value") ?? "";
+  const hidden = $("input[name='tri']").first().attr("value") ?? "";
+  return {
+    selectedValue: selected.trim() || null,
+    hiddenValue: hidden.trim() || null,
+  };
+}
+
+export function popularitySortHolds(finalUrl: string, selection: SolusquareSortSelection): boolean {
+  if (selection.selectedValue && selection.selectedValue !== SOLUSQUARE_POPULARITY_SORT) return false;
+  if (selection.hiddenValue && selection.hiddenValue !== SOLUSQUARE_POPULARITY_SORT) return false;
+  if (
+    selection.selectedValue === SOLUSQUARE_POPULARITY_SORT ||
+    selection.hiddenValue === SOLUSQUARE_POPULARITY_SORT
+  ) {
+    return true;
+  }
+  try {
+    return new URL(finalUrl).searchParams.get("tri") === SOLUSQUARE_POPULARITY_SORT;
+  } catch {
+    return false;
+  }
+}
+
+export async function readSolusquarePopularityListing(input: {
+  categoryUrl: string;
+  scopeKey: string;
+  registrableDomain: string;
+  fetchPage: MonitorPageFetch;
+  timeoutMs: number;
+  signal?: AbortSignal;
+  acquiredAt: string;
+}): Promise<SolusquarePopularityWalk> {
+  const base = (): SolusquarePopularityWalk => ({
+    requestedSort: SOLUSQUARE_POPULARITY_SORT,
+    scopeKey: input.scopeKey,
+    acquiredAt: input.acquiredAt,
+    sortValidated: false,
+    complete: false,
+    pages: [],
+    cards: [],
+    denominator: null,
+    granularity: "color_card",
+    representsUniqueFamilyRank: false,
+    representsVerifiedSales: false,
+    errorCode: null,
+  });
+  const start = withSolusquareListingSort(input.categoryUrl, SOLUSQUARE_POPULARITY_SORT);
+  const origin = listingLocation(start, start, input.registrableDomain);
+  if (!origin) return { ...base(), errorCode: "INVALID_LISTING" };
+  let url: string | null = start;
+  const visited = new Set<string>();
+  const cards: SolusquarePopularityCard[] = [];
+  const pages: SolusquarePopularityPage[] = [];
+  const seenCards = new Set<string>();
+  let loops = 0;
+  while (url && loops < MAX_LISTING_PAGES) {
+    if (input.signal?.aborted) return { ...base(), pages, cards, errorCode: "ABORTED" };
+    const requested = listingLocation(url, origin.href, input.registrableDomain);
+    if (!requested || !sameListing(requested, origin) || visited.has(requested.key)) {
+      return { ...base(), pages, cards, errorCode: PAGINATION_LOOP };
+    }
+    visited.add(requested.key);
+    const page = await input.fetchPage({
+      url: requested.href,
+      registrableDomain: input.registrableDomain,
+      timeoutMs: input.timeoutMs,
+      signal: input.signal,
+    });
+    if (!page.ok || !page.bodyText) {
+      return {
+        ...base(),
+        pages,
+        cards,
+        sortValidated: pages.length > 0,
+        errorCode: page.errorCode ?? "FETCH_FAILED",
+      };
+    }
+    const landed = listingLocation(page.finalUrl, page.finalUrl, input.registrableDomain);
+    if (!landed || !sameListing(landed, origin) || landed.page < requested.page) {
+      return { ...base(), pages, cards, errorCode: PAGINATION_LOOP };
+    }
+    if (!popularitySortHolds(page.finalUrl, readSolusquareSortSelection(page.bodyText))) {
+      return { ...base(), pages, errorCode: "SORT_NOT_PRESERVED" };
+    }
+    let within = 0;
+    for (const link of productLinks(page.bodyText, landed.href)) {
+      const identity = familyColorFromSolusquareProductUrl(link);
+      if (!identity) continue;
+      const key = `${identity.familyId}:${identity.colorId}`;
+      if (seenCards.has(key)) continue;
+      seenCards.add(key);
+      within += 1;
+      cards.push({
+        familyId: identity.familyId,
+        colorId: identity.colorId,
+        pageNumber: landed.page,
+        withinPagePosition: within,
+      });
+    }
+    pages.push({ pageNumber: landed.page, cardCount: within });
+    const decision = decideNextListing(page.bodyText, landed.href, input.registrableDomain, origin);
+    if (decision.kind === "complete") {
+      return {
+        ...base(),
+        sortValidated: true,
+        complete: true,
+        pages,
+        cards,
+        denominator: cards.length,
+        errorCode: null,
+      };
+    }
+    if (decision.kind !== "forward" || decision.page <= landed.page || visited.has(decision.key)) {
+      return { ...base(), pages, cards, sortValidated: true, errorCode: PAGINATION_LOOP };
+    }
+    url = withSolusquareListingSort(decision.url, SOLUSQUARE_POPULARITY_SORT);
+    loops += 1;
+  }
+  return { ...base(), pages, cards, sortValidated: true, errorCode: "LISTING_BOUND" };
 }
 
 export const solusquareProductionAdapter: MonitorProductionAdapter = {

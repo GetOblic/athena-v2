@@ -1,0 +1,295 @@
+/**
+ * Projects stored weekly rows into customer commercial readings.
+ * Selected-category isolation happens here. Score thresholds are not an input.
+ * This module does not fetch pages.
+ */
+
+import { humanCategoryLabel } from "@/lib/monitor/monitorDashboard";
+import {
+  assertPublicCommercialReading,
+  publicHttpsUrl,
+  type CommercialAssortmentChange,
+  type CommercialAvailability,
+  type CommercialBreadth,
+  type CommercialEvidence,
+  type CommercialPopularityPosition,
+  type CommercialPriceChange,
+  type CommercialReading,
+} from "@/lib/monitor/commercialIntelligence";
+import type { MonitorSelection } from "@/services/monitor/monitorTypes";
+import { categoryKeyFromUrl } from "@/services/monitor/monitorWebsiteIdentity";
+import { isoWeekCycleKey, type WeeklyIndicatorRecord, type WeeklyProductRecord, type WeeklyVariantState } from "@/services/monitor/wsi/weeklyIndicator";
+
+export type WeeklyCycleGroup = {
+  registeredSourceId: string;
+  retailer: string;
+  allowedCategoryKeys: readonly string[];
+  current: readonly WeeklyIndicatorRecord[];
+  previous: readonly WeeklyIndicatorRecord[];
+  earlier: readonly WeeklyIndicatorRecord[];
+};
+
+export function categoryKeysForSelection(selection: MonitorSelection): string[] {
+  if (selection.mode !== "categories") return [];
+  const keys = new Set<string>();
+  for (const url of selection.categoryUrls) {
+    try {
+      keys.add(categoryKeyFromUrl(url));
+    } catch {
+      // An invalid category URL is not expanded into another category.
+    }
+  }
+  return [...keys].sort();
+}
+
+export function weeklyCycleKeys(instant: string): { current: string; previous: string; earlier: string } {
+  return {
+    current: isoWeekCycleKey(instant),
+    previous: isoWeekCycleKey(shiftDays(instant, 7)),
+    earlier: isoWeekCycleKey(shiftDays(instant, 14)),
+  };
+}
+
+function shiftDays(instant: string, days: number): string {
+  const date = new Date(instant);
+  date.setUTCDate(date.getUTCDate() - days);
+  return date.toISOString();
+}
+
+function asProduct(record: WeeklyIndicatorRecord): WeeklyProductRecord | null {
+  return record.recordKind === "product" ? record : null;
+}
+
+function attributable(record: WeeklyProductRecord, allowed: ReadonlySet<string>): boolean {
+  if (!record.categoryKeys.some((key) => allowed.has(key))) return false;
+  const sharesForeignCategory = record.categoryKeys.some((key) => !allowed.has(key));
+  if (!sharesForeignCategory) return true;
+  return (record.payload.popularity ?? []).some((fact) => allowed.has(fact.scopeKey));
+}
+
+function countVariants(record: WeeklyProductRecord): Record<WeeklyVariantState, number> | null {
+  const variants = record.payload.variants;
+  if (!variants || variants.length === 0) return null;
+  const counts: Record<WeeklyVariantState, number> = {
+    AVAILABLE: 0,
+    UNAVAILABLE: 0,
+    UNKNOWN: 0,
+    CONFLICTING: 0,
+  };
+  for (const variant of variants) counts[variant.state] += 1;
+  return counts;
+}
+
+function projectOne(
+  current: WeeklyProductRecord,
+  prior: WeeklyProductRecord | null,
+  group: WeeklyCycleGroup,
+  allowed: ReadonlySet<string>,
+): CommercialReading | null {
+  if (!attributable(current, allowed)) return null;
+  const productUrl = publicHttpsUrl(current.canonicalUrl);
+  if (!productUrl) return null;
+  const usablePrior = prior && attributable(prior, allowed) ? prior : null;
+  const evidence = current.observationOutcome as CommercialEvidence;
+  const observedAt = evidence === "missing" || evidence === "failed" ? null : current.acquiredAt;
+  const reading: CommercialReading = {
+    sourceId: group.registeredSourceId,
+    retailer: group.retailer,
+    productUrl,
+    observedAt,
+    cycle: usablePrior ? "compared" : "initial",
+    evidence,
+    breadth: breadthOf(current),
+    assortment: assortmentOf(current, usablePrior),
+    availability: availabilityOf(current),
+    popularity: popularityOf(current, usablePrior, allowed),
+    price: priceOf(current, usablePrior),
+  };
+  assertPublicCommercialReading(reading);
+  return reading;
+}
+
+function breadthOf(record: WeeklyProductRecord): CommercialBreadth {
+  if (record.observationOutcome === "failed") return { state: "failed", colorCount: null };
+  if (record.observationOutcome === "missing" || record.payload.colors == null) {
+    return { state: "missing", colorCount: null };
+  }
+  return {
+    state: record.payload.colors.origin === "cached" ? "cached" : "observed",
+    colorCount: record.payload.colors.count,
+  };
+}
+
+function assortmentOf(current: WeeklyProductRecord, prior: WeeklyProductRecord | null): CommercialAssortmentChange {
+  if (current.observationOutcome === "failed") return { status: "failed", added: null, removed: null };
+  if (current.observationOutcome === "missing") return { status: "missing", added: null, removed: null };
+  if (!prior) return { status: "initial", added: null, removed: null };
+  const change = current.payload.assortment;
+  if (!change.comparable || change.added == null || change.removed == null) {
+    return { status: "incomparable", added: null, removed: null };
+  }
+  if (change.added.length === 0 && change.removed.length === 0) {
+    return { status: "unchanged", added: 0, removed: 0 };
+  }
+  return { status: "changed", added: change.added.length, removed: change.removed.length };
+}
+
+function availabilityOf(record: WeeklyProductRecord): CommercialAvailability {
+  const empty: CommercialAvailability = {
+    confirmedInventory: false,
+    state: "missing",
+    available: null,
+    unavailable: null,
+    unknown: null,
+    conflicting: null,
+  };
+  if (record.observationOutcome === "failed") return { ...empty, state: "failed" };
+  if (record.observationOutcome === "missing") return empty;
+  const counts = countVariants(record);
+  if (!counts) return { ...empty, state: "not_confirmed" };
+  return {
+    confirmedInventory: false,
+    state: "observed",
+    available: counts.AVAILABLE,
+    unavailable: counts.UNAVAILABLE,
+    unknown: counts.UNKNOWN,
+    conflicting: counts.CONFLICTING,
+  };
+}
+
+function popularityOf(
+  current: WeeklyProductRecord,
+  prior: WeeklyProductRecord | null,
+  allowed: ReadonlySet<string>,
+): CommercialPopularityPosition[] {
+  if (current.observationOutcome === "missing" || current.observationOutcome === "failed") return [];
+  const facts = (current.payload.popularity ?? []).filter((fact) => allowed.has(fact.scopeKey));
+  return facts
+    .map((fact) => {
+      const earlier = (prior?.payload.popularity ?? []).find(
+        (item) => item.scopeKey === fact.scopeKey && allowed.has(item.scopeKey),
+      );
+      const reported =
+        fact.complete &&
+        fact.sortValidated &&
+        fact.position != null &&
+        fact.denominator != null &&
+        fact.representsVerifiedSales === false &&
+        fact.representsUniqueFamilyRank === false &&
+        fact.granularity === "color_card";
+      const earlierReported =
+        earlier != null &&
+        earlier.complete &&
+        earlier.sortValidated &&
+        earlier.position != null &&
+        earlier.denominator != null &&
+        earlier.denominator === fact.denominator &&
+        earlier.representsVerifiedSales === false;
+      return {
+        category: humanCategoryLabel(fact.scopeKey),
+        position: reported ? fact.position : null,
+        denominator: reported ? fact.denominator : null,
+        priorPosition: reported && earlierReported ? earlier.position : null,
+        comparable: Boolean(reported && earlierReported),
+        verifiedSales: false as const,
+        uniqueFamilyRank: false as const,
+        granularity: "color_card" as const,
+        state: reported ? ("reported" as const) : ("incomplete" as const),
+      };
+    })
+    .sort((left, right) => left.category.localeCompare(right.category));
+}
+
+function priceOf(current: WeeklyProductRecord, prior: WeeklyProductRecord | null): CommercialPriceChange {
+  const absent: CommercialPriceChange = {
+    status: "missing",
+    amount: null,
+    currency: null,
+    priorAmount: null,
+    direction: null,
+    origin: null,
+  };
+  if (current.observationOutcome === "failed") return { ...absent, status: "failed" };
+  if (current.observationOutcome === "missing") return absent;
+  const price = current.payload.price;
+  if (!price || price.amount == null) return absent;
+  const origin = price.origin === "cached" || price.origin === "observed" ? price.origin : null;
+  const base: CommercialPriceChange = {
+    status: "initial",
+    amount: price.amount,
+    currency: price.currency,
+    priorAmount: null,
+    direction: null,
+    origin,
+  };
+  if (!prior) return base;
+  const priorPrice = prior.payload.price;
+  const sameCurrency = priorPrice?.currency != null && priorPrice.currency === price.currency;
+  if (
+    !price.comparable ||
+    price.origin !== "observed" ||
+    priorPrice?.origin !== "observed" ||
+    priorPrice.amount == null ||
+    !sameCurrency
+  ) {
+    return { ...base, status: "incomparable" };
+  }
+  const direction =
+    price.direction === "reduced" || price.direction === "increased"
+      ? price.direction
+      : price.amount === priorPrice.amount
+        ? "unchanged"
+        : null;
+  if (direction == null) return { ...base, status: "incomparable" };
+  return {
+    ...base,
+    status: "comparable",
+    priorAmount: priorPrice.amount,
+    direction,
+  };
+}
+
+function projectCycle(
+  rows: readonly WeeklyIndicatorRecord[],
+  priorRows: readonly WeeklyIndicatorRecord[],
+  group: WeeklyCycleGroup,
+): { familyId: string; reading: CommercialReading }[] {
+  const allowed = new Set(group.allowedCategoryKeys);
+  const priorByFamily = new Map<string, WeeklyProductRecord>();
+  for (const row of priorRows) {
+    const product = asProduct(row);
+    if (product) priorByFamily.set(product.familyId, product);
+  }
+  const readings: { familyId: string; reading: CommercialReading }[] = [];
+  const seen = new Set<string>();
+  for (const row of rows) {
+    const product = asProduct(row);
+    if (!product || seen.has(product.familyId)) continue;
+    seen.add(product.familyId);
+    const reading = projectOne(product, priorByFamily.get(product.familyId) ?? null, group, allowed);
+    if (reading) readings.push({ familyId: product.familyId, reading });
+  }
+  return readings;
+}
+
+/** Server join key only. Family identity is not part of the customer reading. */
+export function familyReadingsFromWeeklyCycles(
+  groups: readonly WeeklyCycleGroup[],
+): { familyId: string; reading: CommercialReading }[] {
+  const readings: { familyId: string; reading: CommercialReading }[] = [];
+  for (const group of groups) {
+    if (group.allowedCategoryKeys.length === 0) continue;
+    const current = projectCycle(group.current, group.previous, group);
+    readings.push(...(current.length > 0 ? current : projectCycle(group.previous, group.earlier, group)));
+  }
+  readings.sort(
+    (left, right) =>
+      left.reading.productUrl.localeCompare(right.reading.productUrl) ||
+      left.reading.sourceId.localeCompare(right.reading.sourceId),
+  );
+  return readings;
+}
+
+export function readingsFromWeeklyCycles(groups: readonly WeeklyCycleGroup[]): CommercialReading[] {
+  return familyReadingsFromWeeklyCycles(groups).map((item) => item.reading);
+}

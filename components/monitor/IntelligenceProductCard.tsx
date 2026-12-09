@@ -2,8 +2,10 @@
 
 import { useState } from "react";
 
+import { CommercialIndicators } from "@/components/monitor/CommercialIndicators";
+import type { CommercialReading } from "@/lib/monitor/commercialIntelligence";
 import { humanCategoryLabel } from "@/lib/monitor/monitorDashboard";
-import type { CustomerIntelligenceResult, ScoreClassificationKey } from "@/lib/monitor/intelligenceResult";
+import type { CustomerIntelligenceResult, CustomerIntelligenceScore, ScoreClassificationKey } from "@/lib/monitor/intelligenceResult";
 import type { TenantMessages } from "@/lib/tenantI18n/types";
 import { monitorFocus, monitorMotion } from "@/components/monitor/monitorInteraction";
 
@@ -110,6 +112,11 @@ function ProductPortrait({
   );
 }
 
+export type IntelligenceCardModel = Omit<CustomerIntelligenceResult, "score" | "observedAt"> & {
+  score: CustomerIntelligenceScore | null;
+  observedAt: string | null;
+};
+
 export function IntelligenceProductCard({
   card,
   copy,
@@ -118,35 +125,59 @@ export function IntelligenceProductCard({
   openProduct,
   observedAt,
   changeLabels,
+  commercial = null,
+  commercialCopy,
+  unscoredLabel,
 }: {
-  card: CustomerIntelligenceResult;
+  card: IntelligenceCardModel;
   copy: TenantMessages["monitor"]["intelligence"]["resultsView"];
   locale: string;
   imageUnavailable: string;
   openProduct: string;
   observedAt: string;
   changeLabels: TenantMessages["monitor"]["changes"];
+  commercial?: CommercialReading | null;
+  commercialCopy?: TenantMessages["monitor"]["commercial"];
+  unscoredLabel?: string;
 }) {
   const category = card.category ? humanCategoryLabel(card.category) : "—";
-  const price = [card.priceAmount, card.currency].filter(Boolean).join(" ") || "—";
+  const summaryPrice = [card.priceAmount, card.currency].filter(Boolean).join(" ");
+  const weeklyPrice = [commercial?.price.amount, commercial?.price.currency].filter(Boolean).join(" ");
+  const weeklyShowsPrice = Boolean(commercial?.price.amount);
+  const hideSummaryPrice = weeklyShowsPrice && (summaryPrice.length === 0 || summaryPrice === weeklyPrice);
+  const observedDate = card.observedAt ? new Date(card.observedAt) : null;
+  const observedLabel = observedDate && !Number.isNaN(observedDate.getTime()) ? observedDate.toLocaleString(locale) : null;
   return (
-    <article data-intelligence-card={card.observationId} className="flex h-full flex-col overflow-hidden rounded-[24px] border border-white/10 bg-[var(--athena-card)]">
+    <article
+      id={`intelligence-${card.observationId}`}
+      data-intelligence-card={card.observationId}
+      data-v1-score={card.score ? "present" : "absent"}
+      className="flex h-full flex-col overflow-hidden rounded-[24px] border border-white/10 bg-[var(--athena-card)]"
+    >
       <ProductPortrait src={card.imageUrl} alt={card.productName} unavailable={imageUnavailable} />
       <div className="flex flex-1 flex-col gap-3 p-4">
-        <ScoreIndicator
-          score={card.score.score}
-          maximum={card.score.maximumScore}
-          classification={classificationText(card.score.classificationKey, copy)}
-          label={copy.bestsellerScore}
-        />
+        {card.score ? (
+          <ScoreIndicator
+            score={card.score.score}
+            maximum={card.score.maximumScore}
+            classification={classificationText(card.score.classificationKey, copy)}
+            label={copy.bestsellerScore}
+          />
+        ) : (
+          <p className="text-xs text-white/55" data-v1-score="absent">
+            {unscoredLabel}
+          </p>
+        )}
         <div className="space-y-1 text-sm">
           <p className="text-xs font-medium uppercase tracking-[0.12em] text-[#ff6600]">{card.retailer}</p>
-          <h3 className="text-base font-semibold leading-5 text-white">{card.productName}</h3>
-          <p className="text-white/70">{category}</p>
-          <p className="text-white/85">{price}</p>
-          <p className="text-xs text-white/45">
-            {observedAt}: {new Date(card.observedAt).toLocaleString(locale)}
-          </p>
+          <h3 className="text-base font-semibold leading-5 text-white hyphens-none break-normal">{card.productName}</h3>
+          <p className="text-white/70 hyphens-none break-normal">{category}</p>
+          {hideSummaryPrice ? null : <p className="text-white/85 hyphens-none break-normal">{summaryPrice || "—"}</p>}
+          {observedLabel ? (
+            <p className="text-xs text-white/45">
+              {observedAt}: {observedLabel}
+            </p>
+          ) : null}
         </div>
         {card.changes.length > 0 ? (
           <ul className="text-xs text-white/60">
@@ -154,6 +185,11 @@ export function IntelligenceProductCard({
               <li key={change}>{changeLabels[change]}</li>
             ))}
           </ul>
+        ) : null}
+        {commercial && commercialCopy ? (
+          <div className="rounded-2xl border border-white/10 px-3 py-2">
+            <CommercialIndicators reading={commercial} copy={commercialCopy} locale={locale} />
+          </div>
         ) : null}
         {card.productUrl ? (
           <a

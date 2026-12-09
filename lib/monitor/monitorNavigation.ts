@@ -139,6 +139,26 @@ export function workspaceMonitorId(location: MonitorLocation): string | null {
 }
 
 /**
+ * Development visual QA only.
+ * Workspace tab changes rebuild the query string, so the local fixture flag is copied forward.
+ * Production navigation leaves the flag out.
+ */
+export function preserveWorkspaceCommercialQa(
+  currentSearch: string,
+  next: MonitorLocation,
+  enabled: boolean,
+): string {
+  const serialized = serializeMonitorLocation(next);
+  if (!enabled || next.surface !== "workspace") return serialized;
+  const current = new URLSearchParams(currentSearch.startsWith("?") ? currentSearch.slice(1) : currentSearch);
+  const inWorkspace = current.get("surface") === "workspace" || current.has("monitor");
+  if (!inWorkspace) return serialized;
+  const params = new URLSearchParams(serialized.startsWith("?") ? serialized.slice(1) : serialized);
+  params.set("commercialQa", "1");
+  return `?${params.toString()}`;
+}
+
+/**
  * Comparison and result filters belong to one Monitor.
  * Opening another Monitor drops them. Leaving and returning through history does not.
  */

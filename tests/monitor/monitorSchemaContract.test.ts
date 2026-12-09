@@ -19,6 +19,7 @@ const COMPANION_NAME = "20261201180000_browser_companion.sql";
 const COMPANION_RECOVERY_NAME = "20261202150000_recover_browser_companion_jobs.sql";
 const COVERAGE_REQUEST_NAME = "20261206230000_create_athena_intelligence_coverage_requests.sql";
 const RETAILER_RECOVERY_NAME = "20261207033000_preserve_companion_retailer_coverage.sql";
+const WEEKLY_INDICATOR_NAME = "20261209170000_create_athena_monitor_weekly_indicators.sql";
 const MIGRATION = `supabase/migrations/${MIGRATION_NAME}`;
 const ORIGINAL_MIGRATION_SHA256 = "6a4865a833a5f62f95ba1bb5d5feafc9fb0105dd29ff705341f152c99b8d6529";
 
@@ -36,13 +37,14 @@ describe("Monitor schema source contract — not a PostgreSQL runtime test", () 
     assert.doesNotMatch(sql, /\bdblink\b/i);
     assert.equal(process.env.MONITOR_RUN_POSTGRES, undefined);
     const names = readdirSync(join(ROOT, "supabase/migrations")).filter((name) => name.endsWith(".sql"));
-    assert.equal(names.filter((name) => name.includes("athena_monitor")).length, 2);
+    assert.equal(names.filter((name) => name.includes("athena_monitor")).length, 3);
     assert.deepEqual(names.filter((name) => name > MIGRATION_NAME), [
       RECONCILE_NAME,
       COMPANION_NAME,
       COMPANION_RECOVERY_NAME,
       COVERAGE_REQUEST_NAME,
       RETAILER_RECOVERY_NAME,
+      WEEKLY_INDICATOR_NAME,
     ]);
     assert.equal(
       createHash("sha256").update(readFileSync(join(ROOT, MIGRATION))).digest("hex"),

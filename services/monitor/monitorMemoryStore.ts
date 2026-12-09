@@ -61,6 +61,11 @@ import {
   type SharedMonitorSource,
   type SharedPublicObservation,
 } from "@/services/monitor/monitorTypes";
+import {
+  assertWeeklyRecord,
+  decideWeeklyWrite,
+  type WeeklyIndicatorRecord,
+} from "@/services/monitor/wsi/weeklyIndicator";
 
 function clone<T>(value: T): T {
   return structuredClone(value);
@@ -76,6 +81,7 @@ function stampTerminal(job: MonitorJob, now: string, code: string, message: stri
 
 export function createMemoryMonitorStore(deps?: {
   now?: () => Date;
+  weeklyDemandPlans?: Readonly<Record<string, string>>;
 }): MonitorStore {
   const now = deps?.now ?? (() => new Date());
   const monitors: SavedMonitor[] = [];
@@ -87,6 +93,7 @@ export function createMemoryMonitorStore(deps?: {
   const discoveryCoverage: SharedDiscoveryCoverage[] = [];
   const companionCredentials: CompanionCredentialRecord[] = [];
   const companionSuggestions: CompanionCategorySuggestion[] = [];
+  const weeklyIndicators: WeeklyIndicatorRecord[] = [];
 
   function instant(): string {
     return now().toISOString();
@@ -1013,6 +1020,62 @@ export function createMemoryMonitorStore(deps?: {
       job.heartbeatAt = stamp;
       job.updatedAt = stamp;
       return clone(job);
+    },
+
+    async saveWeeklyIndicator(record) {
+      assertWeeklyRecord(record);
+      const existing =
+        weeklyIndicators.find(
+          (item) =>
+            item.sourceId === record.sourceId &&
+            item.cycleKey === record.cycleKey &&
+            item.recordKind === record.recordKind &&
+            item.familyId === record.familyId,
+        ) ?? null;
+      const decision = decideWeeklyWrite(existing, record);
+      if (decision.action === "reject") {
+        throw new MonitorOperationError("CONSTRAINT_VIOLATION", "A finalized weekly record already exists.");
+      }
+      if (decision.action === "keep" && existing) {
+        return { record: clone(existing), created: false, replaced: false };
+      }
+      if (decision.action === "update" && existing) {
+        const next = clone(record);
+        next.id = existing.id;
+        next.createdAt = existing.createdAt;
+        next.updatedAt = instant();
+        const index = weeklyIndicators.findIndex((item) => item.id === existing.id);
+        weeklyIndicators[index] = next;
+        return { record: clone(next), created: false, replaced: true };
+      }
+      const stored = clone(record);
+      weeklyIndicators.push(stored);
+      return { record: clone(stored), created: true, replaced: false };
+    },
+
+    async getWeeklyManifest(sourceId, cycleKey) {
+      const found = weeklyIndicators.find(
+        (item) => item.recordKind === "manifest" && item.sourceId === sourceId && item.cycleKey === cycleKey,
+      );
+      return found ? clone(found) : null;
+    },
+
+    async listWeeklyProductIndicators(sourceId, cycleKey) {
+      return weeklyIndicators
+        .filter(
+          (item) => item.recordKind === "product" && item.sourceId === sourceId && item.cycleKey === cycleKey,
+        )
+        .sort((left, right) => String(left.familyId).localeCompare(String(right.familyId)))
+        .map((item) => clone(item));
+    },
+
+    async listWeeklyDemandMonitors() {
+      return monitors.map((monitor) => ({
+        organizationId: monitor.organizationId,
+        monitorId: monitor.id,
+        plan: deps?.weeklyDemandPlans?.[monitor.organizationId] ?? "full",
+        configuration: clone(monitor.configuration),
+      }));
     },
   };
   return store;
