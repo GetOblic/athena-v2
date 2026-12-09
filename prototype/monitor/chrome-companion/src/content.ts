@@ -908,9 +908,11 @@ function install(): void {
       }
       busy = true;
       try {
-        if (request?.type === "extract-current") sendResponse(await extractCurrent());
-        else if (request?.type === "collect-sample") sendResponse(await collectSample());
-        else if (request?.type === "collect-assigned") sendResponse(await collectAssigned());
+        if (process.env.COMPANION_DISTRIBUTION !== "commercial" && request?.type === "extract-current") {
+          sendResponse(await extractCurrent());
+        } else if (process.env.COMPANION_DISTRIBUTION !== "commercial" && request?.type === "collect-sample") {
+          sendResponse(await collectSample());
+        } else if (request?.type === "collect-assigned") sendResponse(await collectAssigned());
         else sendResponse({ ok: false, error: "Extraction is unavailable on this page." });
       } catch {
         sendResponse({ ok: false, error: "Extraction is unavailable on this page." });

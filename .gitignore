@@ -52,3 +52,5 @@ scripts/evaluation/breakthrough/reports/**
 .cursorignore
 .vscode/
 supabase/.temp/
+
+/prototype/monitor/chrome-companion/dist/

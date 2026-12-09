@@ -1,0 +1,19 @@
+{
+  "screenshotsRequiringCtoCapture": [
+    {
+      "file": "screenshot-1280x800-popup-connected.png",
+      "size": "1280x800",
+      "capture": "Load the commercial build and capture the popup while it is connected to Athena. The frame must show the real popup: ATHENA mark, dark surface, orange accent, and the Connected status."
+    },
+    {
+      "file": "screenshot-1280x800-popup-collecting.png",
+      "size": "1280x800",
+      "capture": "Capture the same commercial popup during an active collection, including the retailer assignment and progress."
+    },
+    {
+      "file": "screenshot-1280x800-popup-not-connected.png",
+      "size": "1280x800",
+      "capture": "Capture the same commercial popup when it is not connected, including the Not connected status and the connect action."
+    }
+  ]
+}

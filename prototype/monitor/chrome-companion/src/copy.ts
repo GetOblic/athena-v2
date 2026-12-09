@@ -1,3 +1,5 @@
+import { DISTRIBUTION_UPDATE_HOW } from "./distributionProfile";
+
 export const COMPANION_LANGUAGES = ["en", "fr", "es", "it", "de", "pt"] as const;
 
 export type CompanionLanguage = (typeof COMPANION_LANGUAGES)[number];
@@ -53,7 +55,7 @@ export function fillCompanion(template: string, values: Record<string, string | 
   return template.replace(/\{(\w+)\}/g, (_, key: string) => (key in values ? String(values[key]) : ""));
 }
 
-const copy: Record<CompanionLanguage, CompanionCopy> = {
+const copy: Record<CompanionLanguage, Omit<CompanionCopy, "updateHow">> = {
   en: {
     name: "Athena Browser Assistant",
     connect: "Open Athena to connect",
@@ -77,7 +79,6 @@ const copy: Record<CompanionLanguage, CompanionCopy> = {
     partial: "Analysis ended with limited coverage.",
     failed: "Collection stopped before Athena could finish it. Resume from Athena, or view what is already available.",
     updateRequired: "Athena Browser Assistant needs an update before it can collect market intelligence.",
-    updateHow: "Reload the unpacked companion in chrome://extensions, then connect to Athena again.",
     nextRetailer: "Athena continues with the next retailer.",
     continueNext: "Open next retailer",
     retailer: "Retailer",
@@ -123,7 +124,6 @@ const copy: Record<CompanionLanguage, CompanionCopy> = {
     partial: "L'analyse s'est terminée avec une couverture limitée.",
     failed: "La collecte s'est arrêtée avant la confirmation d'Athena. Reprenez depuis Athena, ou consultez ce qui est déjà disponible.",
     updateRequired: "L'assistant navigateur Athena doit être mis à jour avant de collecter l'intelligence de marché.",
-    updateHow: "Rechargez le compagnon décompressé dans chrome://extensions, puis reconnectez-vous à Athena.",
     nextRetailer: "Athena continue avec l'enseigne suivante.",
     continueNext: "Ouvrir l'enseigne suivante",
     retailer: "Enseigne",
@@ -169,7 +169,6 @@ const copy: Record<CompanionLanguage, CompanionCopy> = {
     partial: "El análisis terminó con cobertura limitada.",
     failed: "La recolección se detuvo antes de que Athena pudiera finalizarla. Reanúdela desde Athena, o vea lo que ya está disponible.",
     updateRequired: "El asistente de navegador Athena necesita una actualización antes de recoger inteligencia de mercado.",
-    updateHow: "Vuelva a cargar el acompañante sin empaquetar en chrome://extensions y conéctese de nuevo a Athena.",
     nextRetailer: "Athena continúa con el siguiente minorista.",
     continueNext: "Abrir el siguiente minorista",
     retailer: "Minorista",
@@ -215,7 +214,6 @@ const copy: Record<CompanionLanguage, CompanionCopy> = {
     partial: "L'analisi si è conclusa con una copertura limitata.",
     failed: "La raccolta si è interrotta prima della conferma di Athena. La riprenda da Athena, oppure veda ciò che è già disponibile.",
     updateRequired: "L'assistente browser Athena deve essere aggiornato prima di raccogliere intelligence di mercato.",
-    updateHow: "Ricarichi il compagno non compresso in chrome://extensions, poi si riconnetta ad Athena.",
     nextRetailer: "Athena continua con il rivenditore successivo.",
     continueNext: "Aprire il rivenditore successivo",
     retailer: "Rivenditore",
@@ -261,7 +259,6 @@ const copy: Record<CompanionLanguage, CompanionCopy> = {
     partial: "Die Analyse endete mit begrenzter Abdeckung.",
     failed: "Die Erfassung wurde unterbrochen, bevor Athena sie abschließen konnte. Setzen Sie sie in Athena fort, oder sehen Sie sich an, was bereits verfügbar ist.",
     updateRequired: "Der Athena Browser-Assistent muss aktualisiert werden, bevor Marktintelligenz erfasst werden kann.",
-    updateHow: "Laden Sie den entpackten Companion unter chrome://extensions neu und verbinden Sie sich erneut mit Athena.",
     nextRetailer: "Athena fährt mit dem nächsten Händler fort.",
     continueNext: "Nächsten Händler öffnen",
     retailer: "Händler",
@@ -307,7 +304,6 @@ const copy: Record<CompanionLanguage, CompanionCopy> = {
     partial: "A análise terminou com cobertura limitada.",
     failed: "A recolha parou antes de a Athena a concluir. Retome-a na Athena, ou veja o que já está disponível.",
     updateRequired: "O assistente de navegador Athena precisa de uma atualização antes de recolher inteligência de mercado.",
-    updateHow: "Recarregue o companheiro descompactado em chrome://extensions e ligue-se novamente à Athena.",
     nextRetailer: "A Athena continua com o retalhista seguinte.",
     continueNext: "Abrir o retalhista seguinte",
     retailer: "Retalhista",
@@ -351,5 +347,5 @@ export function companionLanguage(preference: unknown, browserLanguages: readonl
 }
 
 export function companionCopy(language: CompanionLanguage): CompanionCopy {
-  return copy[language];
+  return { ...copy[language], updateHow: DISTRIBUTION_UPDATE_HOW[language] };
 }

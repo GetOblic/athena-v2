@@ -20,7 +20,7 @@ import {
   showsTerminalSummary,
   type CompanionView,
 } from "./interaction";
-import { LANGUAGE_KEY, type CompanionRequest } from "./model";
+import { LANGUAGE_KEY } from "./model";
 import { parseTerminalWatch, TERMINAL_WATCH_KEY, type TerminalWatch } from "./supervision";
 import { registeredRetailerIdForHost } from "./commandProtocol";
 import { detectSfraRetailer, type SfraRetailerConfig } from "./retailers";
@@ -54,11 +54,7 @@ type Assignment = {
 type ExtensionChrome = {
   tabs: {
     query: (query: { active: boolean; currentWindow: boolean }) => Promise<Tab[]>;
-    sendMessage: (tabId: number, message: CompanionRequest) => Promise<unknown>;
     create: (properties: { url: string }) => Promise<unknown>;
-  };
-  scripting: {
-    executeScript: (injection: { target: { tabId: number }; files: string[] }) => Promise<unknown>;
   };
   runtime: {
     sendMessage: (message: unknown) => Promise<unknown>;
@@ -300,11 +296,6 @@ function paint(input: {
     note.hidden = true;
     note.textContent = "";
   }
-}
-
-async function send(tabId: number, message: CompanionRequest): Promise<unknown> {
-  await extensionChrome().scripting.executeScript({ target: { tabId }, files: ["content.js"] });
-  return extensionChrome().tabs.sendMessage(tabId, message);
 }
 
 async function main(): Promise<void> {

@@ -1,11 +1,14 @@
 /**
  * Approved Athena origins for companion pairing and API calls.
- * Production is one exact HTTPS origin. Local development stays on localhost and 127.0.0.1.
+ * Production is one exact HTTPS origin.
+ * The unpacked development build also accepts localhost and 127.0.0.1.
+ * The commercial distribution does not.
  */
+
+import { developmentOrigin } from "./distributionProfile";
 
 export const PRODUCTION_ATHENA_ORIGIN = "https://athena-v2.getoblic.com";
 
-const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1"]);
 const COMPANION_API_PREFIX = "/api/monitor/companion/";
 
 export function approvedAthenaOrigin(value: string): string | null {
@@ -19,10 +22,7 @@ export function approvedAthenaOrigin(value: string): string | null {
   if (url.protocol === "https:" && url.hostname === "athena-v2.getoblic.com" && url.port === "") {
     return PRODUCTION_ATHENA_ORIGIN;
   }
-  if ((url.protocol === "http:" || url.protocol === "https:") && LOCAL_HOSTS.has(url.hostname)) {
-    return url.origin;
-  }
-  return null;
+  return developmentOrigin(url);
 }
 
 export function bridgePairingTarget(pageHref: string, eventOrigin: string, sameWindow: boolean): string | null {

@@ -7,17 +7,20 @@
 import { credentialOverwritePlan } from "../../../../lib/monitor/companionLogout";
 import { COMPANION_PROTOCOL_VERSION, COMPANION_VERSION } from "../../../../lib/monitor/companionCommandProtocol";
 import { approvedAthenaOrigin, PRODUCTION_ATHENA_ORIGIN } from "./athenaOrigin";
+import { DEVELOPMENT_ATHENA_MATCHES } from "./distributionProfile";
 import { COMPANION_ACQUISITION_CONTRACT, COMPANION_SEQUENTIAL_CONTRACT } from "./interaction";
 import { parseSupervision } from "./supervision";
 
 export { COMPANION_PROTOCOL_VERSION, COMPANION_VERSION };
 
-/** Content-script matches. Retailer pages are not included. */
-export const ATHENA_BRIDGE_MATCH_PATTERNS = [
-  "http://localhost/*",
-  "http://127.0.0.1/*",
+/**
+ * Content-script and bridge-injection matches. Retailer pages are not included.
+ * Commercial builds keep only the production Athena origin.
+ */
+export const ATHENA_BRIDGE_MATCH_PATTERNS: readonly string[] = [
+  ...DEVELOPMENT_ATHENA_MATCHES,
   `${PRODUCTION_ATHENA_ORIGIN}/*`,
-] as const;
+];
 
 export const COMPANION_COLLECTION_CONTRACTS = [COMPANION_ACQUISITION_CONTRACT, COMPANION_SEQUENTIAL_CONTRACT] as const;
 
