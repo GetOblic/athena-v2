@@ -186,15 +186,28 @@ describe("Athena Picks ranking", () => {
       cycle: "compared",
       assortment: { status: "changed", added: 1, removed: 0 },
       popularity: [position("Pantalons", 3, 20, "reported", 5)],
+      availability: {
+        confirmedInventory: false,
+        state: "observed",
+        available: 2,
+        unavailable: 1,
+        unknown: 1,
+        conflicting: 1,
+      },
       price: price("reduced", "79.00", "89.00"),
     });
     const text = commercialExplanation(compared, en.monitor.commercial);
-    assert.match(text, /Color-card 5 → 3 of 20/);
-    assert.match(text, /4 colors or patterns/);
+    assert.match(text, /Moved from 5th to 3rd in retailer popularity ranking \(20 color-specific listings\)\./);
+    assert.match(text, /Offered in 4 colors or patterns\./);
     assert.match(text, /1 added, 0 removed/);
-    assert.match(text, /1 unavailable/);
+    assert.match(text, /2 of 5 observed variants available\./);
+    assert.match(text, /1 observed variant has an unknown state\./);
+    assert.match(text, /1 observed variant has conflicting availability\./);
+    assert.doesNotMatch(text, /0 unavailable|0 unknown|0 conflicting|Color-card/);
     assert.match(text, /Reduced from 89\.00 EUR/);
     assert.doesNotMatch(text, /\b(sold|sales|favorable|positive|negative|forecast)\b/i);
+    assert.match(commercialExplanation(compared, fr.monitor.commercial, "fr"), /5e à 3e/);
+    assert.match(commercialExplanation(compared, de.monitor.commercial, "de"), /5\. auf 3\./);
     assert.equal(commercialExplanation(reading("none", { popularity: [], breadth: { state: "missing", colorCount: null }, availability: { confirmedInventory: false, state: "missing", available: null, unavailable: null, unknown: null, conflicting: null }, price: { status: "missing", amount: null, currency: null, priorAmount: null, direction: null, origin: null } }), en.monitor.commercial), "");
     const keys = ["picksTitle", "picksSupport", "picksDetail", "watchingTitle", "watchingSupport"] as const;
     for (const messages of LANGUAGES) {
@@ -252,13 +265,16 @@ describe("Athena Picks ranking", () => {
     assert.match(picks, /href="https:\/\/www\.toscane-boutique\.fr\/fr\/pantalons\/leader"/);
     assert.match(picks, /View intelligence/);
     assert.doesNotMatch(picks, /data-intelligence-card|data-athena-pick="strong"/);
-    const list = html.slice(html.indexOf("data-intelligence-list"));
+    const list = html.slice(html.indexOf("data-intelligence-list"), html.indexOf("data-results-pagination"));
     assert.ok(list.indexOf('data-intelligence-card="wide"') < list.indexOf('data-intelligence-card="tight"'));
     assert.ok(list.indexOf('data-intelligence-card="tight"') < list.indexOf('data-intelligence-card="strong"'));
     assert.doesNotMatch(list, /qa-fixture|watch/);
-    const watching = html.slice(html.indexOf("data-also-worth-watching"), html.indexOf("data-intelligence-list"));
+    assert.ok(html.indexOf("data-intelligence-list") < html.indexOf("data-results-pagination"));
+    assert.ok(html.indexOf("data-results-pagination") < html.indexOf("data-also-worth-watching"));
+    const watching = html.slice(html.indexOf("data-also-worth-watching"));
     assert.match(watching, /data-v1-score="absent"/);
-    assert.match(watching, /Color-card 15 of 40/);
+    assert.match(watching, /15th in retailer popularity ranking \(40 color-specific listings\)/);
+    assert.doesNotMatch(watching, /Color-card|0 unknown|0 conflicting/);
     assert.doesNotMatch(watching, /data-score="5"/);
     const historical = renderToStaticMarkup(
       createElement(IntelligenceResults, { ...viewProps("historical"), results: cards, commercialReadings: readings }),

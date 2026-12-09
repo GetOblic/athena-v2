@@ -8,6 +8,7 @@ import { NextResponse } from "next/server";
 
 import { alsoWorthWatching, athenaPicksShortlist, validatedPopularity, type PickEntry } from "@/lib/monitor/athenaPicks";
 import { localCommercialQaReadings } from "@/lib/monitor/commercialFixtures";
+import { findCommercialReading } from "@/lib/monitor/commercialMatch";
 import { commercialJoinKey, type CommercialReading } from "@/lib/monitor/commercialIntelligence";
 import { humanCategoryLabel, resolveHistoricalCategoryLabel } from "@/lib/monitor/monitorDashboard";
 import {
@@ -625,6 +626,17 @@ function familyKey(sourceId: string, familyId: string): string {
   return `${sourceId}\u0000${familyId}`;
 }
 
+function readingForObservation(
+  observation: { sourceId: string; familyId: string; productUrl: string },
+  readingByFamily: ReadonlyMap<string, CommercialReading>,
+  familyReadings: readonly { reading: CommercialReading }[],
+): CommercialReading | null {
+  return (
+    readingByFamily.get(familyKey(observation.sourceId, observation.familyId)) ??
+    findCommercialReading(familyReadings.map((item) => item.reading), observation)
+  );
+}
+
 function commercialInScope(
   reading: CommercialReading,
   website: string | null,
@@ -802,7 +814,8 @@ export async function readResults(service: MonitorService, jobId: string, params
     const observation = byId.get(id);
     const score = scoreById.get(id);
     if (!observation || !score) return [];
-    return [projectIntelligenceResult(observation, score, changesByObservationId.get(id) ?? [])];
+    const projected = projectIntelligenceResult(observation, score, changesByObservationId.get(id) ?? []);
+    return [{ ...projected, commercial: readingForObservation(observation, readingByFamily, familyReadings) }];
   });
   const picks = pickSelection.flatMap((entry) => {
     const observation = byId.get(entry.result.observationId);

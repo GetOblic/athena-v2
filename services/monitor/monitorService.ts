@@ -88,6 +88,10 @@ import {
 import { createMemoryMonitorStore } from "@/services/monitor/monitorMemoryStore";
 import { getMonitorSource } from "@/services/monitor/monitorSources";
 import {
+  catalogRowsByFamily,
+  categoryNamesFrom,
+} from "@/services/monitor/wsi/commercialCatalog";
+import {
   categoryKeysForSelection,
   familyReadingsFromWeeklyCycles,
   readingsFromWeeklyCycles,
@@ -261,10 +265,12 @@ export function createMonitorService(deps: {
       if (allowedCategoryKeys.length === 0) continue;
       const shared = await store.getSharedSourceByRegisteredId(source.sourceId);
       if (!shared) continue;
-      const [current, previous, earlier] = await Promise.all([
+      const [current, previous, earlier, categories, publications] = await Promise.all([
         store.listWeeklyProductIndicators(shared.id, cycles.current),
         store.listWeeklyProductIndicators(shared.id, cycles.previous),
         store.listWeeklyProductIndicators(shared.id, cycles.earlier),
+        store.listSharedCategories(shared.id),
+        store.listPublicObservations(shared.id),
       ]);
       groups.push({
         registeredSourceId: source.sourceId,
@@ -273,6 +279,8 @@ export function createMonitorService(deps: {
         current,
         previous,
         earlier,
+        categoryNames: categoryNamesFrom(categories),
+        catalogRows: catalogRowsByFamily(publications),
       });
     }
     return groups;

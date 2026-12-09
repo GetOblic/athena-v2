@@ -5,6 +5,7 @@ import { useState } from "react";
 import { CommercialIndicators } from "@/components/monitor/CommercialIndicators";
 import { ScoreIndicator } from "@/components/monitor/IntelligenceProductCard";
 import { commercialReadingCategory } from "@/lib/monitor/commercialFixtures";
+import { findCommercialReading, sameCommercialProduct } from "@/lib/monitor/commercialMatch";
 import { commercialJoinKey, type CommercialReading } from "@/lib/monitor/commercialIntelligence";
 import {
   HISTORICAL_INTELLIGENCE_EVENTS,
@@ -95,16 +96,9 @@ export function MarketEvolution({
 }) {
   const view = copy.evolution;
   const counts = evolution.counts;
-  const attached = new Set(
-    evolution.products.flatMap((product) => {
-      const key = commercialJoinKey(product.sourceId, product.productUrl);
-      return key ? [key] : [];
-    }),
+  const unmatchedCommercial = commercialReadings.filter(
+    (reading) => !evolution.products.some((product) => sameCommercialProduct(reading, product)),
   );
-  const unmatchedCommercial = commercialReadings.filter((reading) => {
-    const key = commercialJoinKey(reading.sourceId, reading.productUrl);
-    return key != null && !attached.has(key);
-  });
   const summary = [
     [view.rising, counts.risingSignals],
     [view.declining, counts.decliningSignals],
@@ -197,7 +191,7 @@ export function MarketEvolution({
           {unmatchedCommercial.map((reading) => (
             <EvolutionProduct
               key={commercialJoinKey(reading.sourceId, reading.productUrl) ?? reading.productUrl}
-              product={commercialEvolutionProduct(reading)}
+              product={commercialEvolutionProduct(reading, copy.commercial.catalogUntitled)}
               copy={copy}
               locale={locale}
               commercialReadings={commercialReadings}
@@ -246,10 +240,7 @@ function EvolutionProduct({
   locale: string;
   commercialReadings: readonly CommercialReading[];
 }) {
-  const weekly =
-    commercialReadings.find(
-      (reading) => commercialJoinKey(reading.sourceId, reading.productUrl) === commercialJoinKey(product.sourceId, product.productUrl),
-    ) ?? null;
+  const weekly = findCommercialReading(commercialReadings, product);
   const view = copy.evolution;
   const price = product.laterPriceAmount ?? product.earlierPriceAmount;
   const priceLabel =
@@ -326,18 +317,18 @@ function weeklyComparable(reading: CommercialReading): boolean {
   return reading.popularity.some((item) => item.comparable && item.priorPosition != null && item.position != null && item.denominator != null);
 }
 
-function commercialEvolutionProduct(reading: CommercialReading): CustomerEvolutionProduct {
+function commercialEvolutionProduct(reading: CommercialReading, untitled: string): CustomerEvolutionProduct {
   return {
     key: commercialJoinKey(reading.sourceId, reading.productUrl) ?? reading.productUrl,
     sourceId: reading.sourceId,
     retailer: reading.retailer,
-    productName: humanCategoryLabel(reading.productUrl),
-    category: commercialReadingCategory(reading),
+    productName: reading.catalog?.productName?.trim() || untitled,
+    category: reading.catalog?.category || commercialReadingCategory(reading),
     earlierPriceAmount: reading.price.priorAmount,
     laterPriceAmount: reading.price.amount,
     currency: reading.price.currency,
     productUrl: reading.productUrl,
-    imageUrl: null,
+    imageUrl: reading.catalog?.imageUrl ?? null,
     earlierScore: null,
     laterScore: null,
     events: [],

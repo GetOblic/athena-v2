@@ -349,6 +349,83 @@ describe("commercial readings", () => {
     assert.notEqual(carried[0]?.observedAt, NOW);
   });
 
+  it("projects stored category names and extraction without inventing a title or photograph", () => {
+    const pants = "fr/la-collection/pantalons-grandes-tailles-c-6.htm";
+    const cycle = isoWeekCycleKey(NOW);
+    const canonical = "https://www.toscane-boutique.fr/fr/pantalons/toscane/tregging-uni-p-9330-coul-2.htm";
+    const current = observed({
+      id: "93939393-9393-4939-8939-939393939393",
+      familyId: "9330",
+      url: canonical,
+      cycleKey: cycle,
+      categoryKeys: [pants],
+      price: "59.95",
+      acquiredAt: NOW,
+      popularity: [popularity(pants, 1, 70, NOW)],
+    });
+    const group = {
+      registeredSourceId: "toscane",
+      retailer: "Toscane",
+      allowedCategoryKeys: [pants],
+      current: [current],
+      previous: [],
+      earlier: [],
+      categoryNames: new Map([[pants, "Pantalons"]]),
+      catalogRows: new Map([
+        [
+          "9330",
+          [
+            {
+              familyId: "9330",
+              productName: "Tregging uni",
+              imageUrl: "http://www.toscane-boutique.fr/images/insecure.jpg",
+              categoryName: "Pantalons",
+              observedAt: PRIOR,
+              canonicalUrl: canonical,
+            },
+            {
+              familyId: "9330",
+              productName: "Tregging uni",
+              imageUrl: "https://www.toscane-boutique.fr/images/9330.jpg",
+              categoryName: "Pantalons",
+              observedAt: NOW,
+              canonicalUrl: canonical,
+            },
+          ],
+        ],
+      ]),
+    };
+    const [reading] = readingsFromWeeklyCycles([group]);
+    assert.equal(reading?.popularity[0]?.category, "Pantalons");
+    assert.notEqual(reading?.popularity[0]?.category, "Pantalons Grandes Tailles");
+    assert.equal(reading?.catalog?.productName, "Tregging uni");
+    assert.equal(reading?.catalog?.imageUrl, "https://www.toscane-boutique.fr/images/9330.jpg");
+    assert.equal(reading?.observedAt, NOW);
+    assert.equal(reading?.cycle, "initial");
+    const insecure = readingsFromWeeklyCycles([
+      {
+        ...group,
+        catalogRows: new Map([
+          [
+            "9330",
+            [
+              {
+                familyId: "9330",
+                productName: "Tregging uni",
+                imageUrl: "http://www.toscane-boutique.fr/images/insecure.jpg",
+                categoryName: "Pantalons",
+                observedAt: NOW,
+                canonicalUrl: canonical,
+              },
+            ],
+          ],
+        ]),
+      },
+    ]);
+    assert.equal(insecure[0]?.catalog?.productName, "Tregging uni");
+    assert.equal(insecure[0]?.catalog?.imageUrl, null);
+  });
+
   it("isolates selected categories and full-account organizations", async () => {
     const clock = createClock(NOW);
     const { service, store } = createFoundation({ clock, plans: { [ORG_A]: "full", [ORG_B]: "full" } });
@@ -573,9 +650,10 @@ describe("commercial presentation", () => {
     assert.match(initial, /QA fixture data/);
     assert.match(initial, /colors or patterns/);
     assert.doesNotMatch(initial, /4 colors or patterns/);
-    assert.match(initial, /1 unavailable/);
-    assert.match(initial, /1 unknown/);
-    assert.match(initial, /1 conflicting/);
+    assert.match(initial, /2 of 5 observed variants available/);
+    assert.match(initial, /1 observed variant has an unknown state/);
+    assert.match(initial, /1 observed variant has conflicting availability/);
+    assert.doesNotMatch(initial, /0 unavailable|0 unknown|0 conflicting|Color-card/);
     assert.match(initial, /Not confirmed inventory/);
     assert.match(initial, /Not verified sales/);
     assert.doesNotMatch(initial, /added|removed/);
@@ -691,6 +769,89 @@ describe("commercial presentation", () => {
     assert.match(unscored, /Robes/);
     assert.match(unscored, /Jupes/);
     assert.doesNotMatch(unscored, /data-score="5"/);
+  });
+
+  it("attaches weekly indicators to a scored card by family when the color page differs", () => {
+    const scored = "https://www.toscane-boutique.fr/fr/pantalons/toscane/tregging-uni-p-9330-coul-12.htm";
+    const weekly = "https://www.toscane-boutique.fr/fr/pantalons/toscane/tregging-uni-p-9330-coul-2.htm";
+    const reading = {
+      ...COMMERCIAL_FIXTURE_INITIAL,
+      qaFixture: undefined,
+      productUrl: weekly,
+      observedAt: "2026-12-09T20:10:38.245Z",
+      catalog: {
+        productName: "Tregging uni",
+        imageUrl: "https://www.toscane-boutique.fr/images/9330.jpg",
+        category: "Pantalons",
+      },
+    };
+    const card = resultsCard(scored);
+    const html = renderToStaticMarkup(
+      createElement(IntelligenceResults, {
+        copy: en.monitor,
+        locale: "en",
+        loading: false,
+        results: [card],
+        total: 1,
+        page: 1,
+        pageCount: 1,
+        level: "all",
+        sort: "score",
+        website: "",
+        category: "",
+        maxPrice: "",
+        change: "",
+        exactScore: null,
+        distribution: { exceptional: 1, strong: 0, emerging: 0 },
+        filterSources: [],
+        filterCategories: [],
+        scope: {
+          monitorName: "Toscane",
+          execution: "latest",
+          retailers: ["Toscane"],
+          categories: ["Pantalons"],
+          wholeCatalog: false,
+          executedAt: "2026-12-09T20:10:38.245Z",
+        },
+        onLevel: () => undefined,
+        onSort: () => undefined,
+        onWebsite: () => undefined,
+        onCategory: () => undefined,
+        onMaxPrice: () => undefined,
+        onChange: () => undefined,
+        onExactScore: () => undefined,
+        onApply: () => undefined,
+        onReset: () => undefined,
+        onPage: () => undefined,
+        selection: "ready",
+        commercialReadings: [reading],
+        analysisPicks: [],
+        analysisWatching: [
+          {
+            ...reading,
+            productUrl: "https://www.toscane-boutique.fr/fr/chemisiers/toscane/chemise-flockee-p-7343-coul-38.htm",
+            catalog: {
+              productName: "Chemise flockée",
+              imageUrl: "https://www.toscane-boutique.fr/images/7343.jpg",
+              category: "Chemisiers & Tuniques",
+            },
+          },
+        ],
+      }),
+    );
+    const scoredCard = html.slice(html.indexOf('data-intelligence-card="obs-coat"'), html.indexOf("data-results-pagination"));
+    assert.match(scoredCard, /data-commercial-indicators/);
+    assert.match(scoredCard, /data-metric-tile="breadth"/);
+    assert.match(scoredCard, /data-metric-tile="popularity"/);
+    assert.match(scoredCard, /data-commercial-observed/);
+    assert.match(scoredCard, /2026/);
+    assert.ok(html.indexOf("data-results-pagination") < html.indexOf("data-also-worth-watching"));
+    const watching = html.slice(html.indexOf("data-also-worth-watching"));
+    assert.match(watching, /Chemise flockée/);
+    assert.match(watching, /https:\/\/www\.toscane-boutique\.fr\/images\/7343\.jpg/);
+    assert.doesNotMatch(watching, /Chemise Flockee/);
+    assert.match(watching, /3rd in retailer popularity ranking \(20 color-specific listings\)/);
+    assert.doesNotMatch(watching, /Color-card|0 unavailable/);
   });
 
   it("adds comparable weekly changes to Market Evolution and leaves the first cycle unmarked", () => {

@@ -3,6 +3,7 @@
 import { BESTSELLER_SCORE_COLOR, IntelligenceProductCard, ScoreIndicator, type IntelligenceCardModel } from "@/components/monitor/IntelligenceProductCard";
 import { alsoWorthWatching, commercialExplanation, type PickEntry } from "@/lib/monitor/athenaPicks";
 import { commercialReadingCategory } from "@/lib/monitor/commercialFixtures";
+import { findCommercialReading, sameCommercialProduct } from "@/lib/monitor/commercialMatch";
 import { commercialJoinKey, type CommercialReading } from "@/lib/monitor/commercialIntelligence";
 import { IntelligenceLoadingPanel } from "@/components/monitor/MonitorPendingNotice";
 import { humanCategoryLabel, type ResultsScopeDescription } from "@/lib/monitor/monitorDashboard";
@@ -26,26 +27,31 @@ const fieldClass = `mt-1 ${monitorFieldClass}`;
 const SCORE_TIERS: readonly ExactScoreTier[] = [5, 4, 3];
 
 function readingFor(
-  card: { sourceId: string; productUrl: string | null },
+  card: { observationId?: string; sourceId: string; productUrl: string | null; commercial?: CommercialReading | null },
   readings: readonly CommercialReading[],
+  picks: readonly PickEntry[] = [],
 ): CommercialReading | null {
-  const key = commercialJoinKey(card.sourceId, card.productUrl);
-  if (!key) return null;
-  return readings.find((reading) => commercialJoinKey(reading.sourceId, reading.productUrl) === key) ?? null;
+  if (card.commercial) return card.commercial;
+  const pick = card.observationId
+    ? picks.find((entry) => entry.result.observationId === card.observationId)
+    : undefined;
+  if (pick?.reading) return pick.reading;
+  return findCommercialReading(readings, card);
 }
 
-function commercialOnlyCard(reading: CommercialReading): IntelligenceCardModel {
+function commercialOnlyCard(reading: CommercialReading, untitled: string): IntelligenceCardModel {
+  const storedName = reading.catalog?.productName?.trim() || "";
   return {
     observationId: `commercial:${reading.productUrl}`,
     sourceId: reading.sourceId,
     retailer: reading.retailer,
-    productName: humanCategoryLabel(reading.productUrl),
-    category: commercialReadingCategory(reading),
+    productName: storedName || untitled,
+    category: reading.catalog?.category || commercialReadingCategory(reading),
     priceAmount: reading.price.amount,
     currency: reading.price.currency,
     observedAt: reading.observedAt,
     productUrl: reading.productUrl,
-    imageUrl: null,
+    imageUrl: reading.catalog?.imageUrl ?? null,
     score: null,
     changes: [],
   };
@@ -127,16 +133,11 @@ export function IntelligenceResults({
   analysisWatching?: readonly CommercialReading[];
 }) {
   const view = copy.intelligence.resultsView;
-  const matchedCommercial = new Set(
-    results.flatMap((card) => {
-      const key = commercialJoinKey(card.sourceId, card.productUrl);
-      return key ? [key] : [];
-    }),
+  const coversProduct = (reading: CommercialReading, card: { sourceId: string; productUrl: string | null }) =>
+    sameCommercialProduct(reading, card);
+  const unmatchedCommercial = commercialReadings.filter(
+    (reading) => !results.some((card) => coversProduct(reading, card)),
   );
-  const unmatchedCommercial = commercialReadings.filter((reading) => {
-    const key = commercialJoinKey(reading.sourceId, reading.productUrl);
-    return key != null && !matchedCommercial.has(key);
-  });
   const latest = scope.execution === "latest";
   const picks = latest
     ? analysisPicks.map((entry) => ({
@@ -147,20 +148,12 @@ export function IntelligenceResults({
   const pickIds = new Set(picks.map((entry) => entry.result.observationId));
   const fixtureReadings = commercialReadings.filter((reading) => {
     if (reading.qaFixture !== true) return false;
-    const key = commercialJoinKey(reading.sourceId, reading.productUrl);
-    return key == null || !matchedCommercial.has(key);
+    return !results.some((card) => coversProduct(reading, card));
   });
   const watching = latest ? alsoWorthWatching([...analysisWatching, ...fixtureReadings]) : [];
-  const watchingKeys = new Set(
-    watching.flatMap((reading) => {
-      const key = commercialJoinKey(reading.sourceId, reading.productUrl);
-      return key ? [key] : [];
-    }),
+  const listedCommercial = unmatchedCommercial.filter(
+    (reading) => !watching.some((item) => sameCommercialProduct(reading, item)),
   );
-  const listedCommercial = unmatchedCommercial.filter((reading) => {
-    const key = commercialJoinKey(reading.sourceId, reading.productUrl);
-    return key == null || !watchingKeys.has(key);
-  });
   const executionLabel = scope.execution === "historical" ? view.scopeHistorical : scope.execution === "latest" ? view.scopeLatest : "";
   const categoryOptions = filterCategories
     .filter((item) => !website || item.sourceId === website)
@@ -266,6 +259,7 @@ export function IntelligenceResults({
                 entry={entry}
                 order={index + 1}
                 copy={copy}
+                locale={locale}
                 onThisPage={results.some((card) => card.observationId === entry.result.observationId)}
               />
             ))}
@@ -400,38 +394,6 @@ export function IntelligenceResults({
           {view.resetFilters}
         </button>
       </div>
-      {watching.length > 0 ? (
-        <section className="mb-4" data-also-worth-watching data-watching-count={watching.length}>
-          <h3 className="text-lg font-semibold text-white">{copy.commercial.watchingTitle}</h3>
-          <p className="mt-1 max-w-3xl text-sm leading-6 text-white/60">{copy.commercial.watchingSupport}</p>
-          <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-            {watching.map((reading, index) => {
-              const explanation = commercialExplanation(reading, copy.commercial);
-              return (
-                <div key={commercialJoinKey(reading.sourceId, reading.productUrl) ?? reading.productUrl} data-watching-order={index + 1}>
-                  {explanation ? (
-                    <p className="mb-2 text-sm leading-5 text-white/70 hyphens-none break-normal" data-pick-explanation>
-                      {explanation}
-                    </p>
-                  ) : null}
-                  <IntelligenceProductCard
-                    card={commercialOnlyCard(reading)}
-                    copy={view}
-                    locale={locale}
-                    imageUnavailable={copy.states.imageUnavailable}
-                    openProduct={copy.results.openProduct}
-                    observedAt={copy.results.observedAt}
-                    changeLabels={copy.changes}
-                    commercial={reading}
-                    commercialCopy={copy.commercial}
-                    unscoredLabel={copy.evolution.noScore}
-                  />
-                </div>
-              );
-            })}
-          </div>
-        </section>
-      ) : null}
       {!loading && results.length === 0 && listedCommercial.length === 0 && picks.length === 0 && watching.length === 0 ? (
         <div data-intelligence-empty className="rounded-[24px] border border-white/10 p-6">
           <h3 className="text-lg font-semibold text-white">{view.emptyTitle}</h3>
@@ -450,11 +412,7 @@ export function IntelligenceResults({
               openProduct={copy.results.openProduct}
               observedAt={copy.results.observedAt}
               changeLabels={copy.changes}
-              commercial={
-                commercialReadings.find(
-                  (reading) => commercialJoinKey(reading.sourceId, reading.productUrl) === commercialJoinKey(card.sourceId, card.productUrl),
-                ) ?? null
-              }
+              commercial={readingFor(card, commercialReadings, picks)}
               commercialCopy={copy.commercial}
               athenaPick={pickIds.has(card.observationId)}
               pickBadge={copy.commercial.pickBadge}
@@ -463,7 +421,7 @@ export function IntelligenceResults({
           {listedCommercial.map((reading) => (
             <IntelligenceProductCard
               key={commercialJoinKey(reading.sourceId, reading.productUrl) ?? reading.productUrl}
-              card={commercialOnlyCard(reading)}
+              card={commercialOnlyCard(reading, copy.commercial.catalogUntitled)}
               copy={view}
               locale={locale}
               imageUnavailable={copy.states.imageUnavailable}
@@ -477,7 +435,7 @@ export function IntelligenceResults({
           ))}
         </div>
       ) : null}
-      <div className="mt-4 flex items-center gap-3 text-sm">
+      <div className="mt-4 flex items-center gap-3 text-sm" data-results-pagination>
         <button type="button" className={secondaryClass} disabled={page <= 1 || loading} onClick={() => onPage(page - 1)}>
           {copy.results.previous}
         </button>
@@ -486,6 +444,42 @@ export function IntelligenceResults({
           {copy.results.next}
         </button>
       </div>
+      {watching.length > 0 ? (
+        <section className="mt-10 border-t border-white/10 pt-8" data-also-worth-watching data-watching-count={watching.length}>
+          <h3 className="text-lg font-semibold text-white">{copy.commercial.watchingTitle}</h3>
+          <p className="mt-2 max-w-3xl text-sm leading-6 text-white/60">{copy.commercial.watchingSupport}</p>
+          <div className="mt-6 grid grid-cols-1 items-start gap-8 sm:grid-cols-2 xl:grid-cols-3">
+            {watching.map((reading, index) => {
+              const explanation = commercialExplanation(reading, copy.commercial, locale);
+              return (
+                <div
+                  key={commercialJoinKey(reading.sourceId, reading.productUrl) ?? reading.productUrl}
+                  className="flex min-w-0 flex-col gap-3 self-start [&_article]:h-auto"
+                  data-watching-order={index + 1}
+                >
+                  {explanation ? (
+                    <p className="text-sm leading-6 text-white/70 hyphens-none break-normal" data-pick-explanation>
+                      {explanation}
+                    </p>
+                  ) : null}
+                  <IntelligenceProductCard
+                    card={commercialOnlyCard(reading, copy.commercial.catalogUntitled)}
+                    copy={view}
+                    locale={locale}
+                    imageUnavailable={copy.states.imageUnavailable}
+                    openProduct={copy.results.openProduct}
+                    observedAt={copy.results.observedAt}
+                    changeLabels={copy.changes}
+                    commercial={reading}
+                    commercialCopy={copy.commercial}
+                    unscoredLabel={copy.evolution.noScore}
+                  />
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      ) : null}
     </section>
   );
 }
@@ -513,14 +507,16 @@ function PickRow({
   entry,
   order,
   copy,
+  locale,
   onThisPage,
 }: {
   entry: PickEntry;
   order: number;
   copy: TenantMessages["monitor"];
+  locale: string;
   onThisPage: boolean;
 }) {
-  const explanation = commercialExplanation(entry.reading, copy.commercial);
+  const explanation = commercialExplanation(entry.reading, copy.commercial, locale);
   const price = [entry.result.priceAmount, entry.result.currency].filter(Boolean).join(" ");
   const detailHref = onThisPage ? `#intelligence-${entry.result.observationId}` : entry.result.productUrl;
   const score = entry.result.score.score;
@@ -553,7 +549,7 @@ function PickRow({
           {price || "—"}
         </p>
         {explanation ? (
-          <p className="truncate text-xs leading-5 text-white/60 hyphens-none break-normal" data-pick-explanation>
+          <p className="text-xs leading-5 text-white/60 hyphens-none break-normal" data-pick-explanation>
             {explanation}
           </p>
         ) : null}

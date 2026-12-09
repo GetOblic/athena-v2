@@ -18,6 +18,7 @@ import {
 } from "@/lib/monitor/commercialIntelligence";
 import type { MonitorSelection } from "@/services/monitor/monitorTypes";
 import { categoryKeyFromUrl } from "@/services/monitor/monitorWebsiteIdentity";
+import { selectCommercialCatalog, type StoredCommercialProduct } from "@/services/monitor/wsi/commercialCatalog";
 import { isoWeekCycleKey, type WeeklyIndicatorRecord, type WeeklyProductRecord, type WeeklyVariantState } from "@/services/monitor/wsi/weeklyIndicator";
 
 export type WeeklyCycleGroup = {
@@ -27,6 +28,10 @@ export type WeeklyCycleGroup = {
   current: readonly WeeklyIndicatorRecord[];
   previous: readonly WeeklyIndicatorRecord[];
   earlier: readonly WeeklyIndicatorRecord[];
+  /** Stored category display names, keyed by category identity. */
+  categoryNames?: ReadonlyMap<string, string>;
+  /** Stored product extraction, keyed by family. Not written back to weekly rows. */
+  catalogRows?: ReadonlyMap<string, readonly StoredCommercialProduct[]>;
 };
 
 export function categoryKeysForSelection(selection: MonitorSelection): string[] {
@@ -102,9 +107,11 @@ function projectOne(
     breadth: breadthOf(current),
     assortment: assortmentOf(current, usablePrior),
     availability: availabilityOf(current),
-    popularity: popularityOf(current, usablePrior, allowed),
+    popularity: popularityOf(current, usablePrior, allowed, group.categoryNames),
     price: priceOf(current, usablePrior),
   };
+  const catalog = selectCommercialCatalog(group.catalogRows?.get(current.familyId) ?? [], current.canonicalUrl);
+  if (catalog) reading.catalog = catalog;
   assertPublicCommercialReading(reading);
   return reading;
 }
@@ -157,10 +164,16 @@ function availabilityOf(record: WeeklyProductRecord): CommercialAvailability {
   };
 }
 
+function categoryPresentation(scopeKey: string, names: ReadonlyMap<string, string> | undefined): string {
+  const named = names?.get(scopeKey)?.trim();
+  return named || humanCategoryLabel(scopeKey);
+}
+
 function popularityOf(
   current: WeeklyProductRecord,
   prior: WeeklyProductRecord | null,
   allowed: ReadonlySet<string>,
+  names: ReadonlyMap<string, string> | undefined,
 ): CommercialPopularityPosition[] {
   if (current.observationOutcome === "missing" || current.observationOutcome === "failed") return [];
   const facts = (current.payload.popularity ?? []).filter((fact) => allowed.has(fact.scopeKey));
@@ -186,7 +199,7 @@ function popularityOf(
         earlier.denominator === fact.denominator &&
         earlier.representsVerifiedSales === false;
       return {
-        category: humanCategoryLabel(fact.scopeKey),
+        category: categoryPresentation(fact.scopeKey, names),
         position: reported ? fact.position : null,
         denominator: reported ? fact.denominator : null,
         priorPosition: reported && earlierReported ? earlier.position : null,

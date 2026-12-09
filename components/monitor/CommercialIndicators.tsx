@@ -2,8 +2,8 @@
 
 import type { ReactNode } from "react";
 
+import { availabilitySentences } from "@/lib/monitor/commercialLanguage";
 import type { CommercialReading } from "@/lib/monitor/commercialIntelligence";
-import { interpolateTenantMessage } from "@/lib/tenantI18n/interpolate";
 import type { TenantMessages } from "@/lib/tenantI18n/types";
 
 type CommercialCopy = TenantMessages["monitor"]["commercial"];
@@ -129,14 +129,10 @@ export function CommercialIndicators({
             : reading.assortment.status === "failed"
               ? copy.evidenceFailed
               : copy.evidenceMissing;
+  const observedAvailability = availabilitySentences(reading, copy).join(" ");
   const availability =
     reading.availability.state === "observed"
-      ? interpolateTenantMessage(copy.availabilityCounts, {
-          available: reading.availability.available ?? 0,
-          unavailable: reading.availability.unavailable ?? 0,
-          unknown: reading.availability.unknown ?? 0,
-          conflicting: reading.availability.conflicting ?? 0,
-        })
+      ? observedAvailability || copy.evidenceMissing
       : reading.availability.state === "not_confirmed"
         ? copy.availabilityNotConfirmed
         : reading.availability.state === "failed"

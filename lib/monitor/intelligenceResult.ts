@@ -3,6 +3,7 @@
  * This module contains no scoring formula and no variation identifiers.
  */
 
+import type { CommercialReading } from "@/lib/monitor/commercialIntelligence";
 import type { HistoricalIntelligenceEvent } from "@/lib/monitor/historicalIntelligence";
 import { interpolateTenantMessage } from "@/lib/tenantI18n/interpolate";
 
@@ -80,6 +81,8 @@ export type CustomerIntelligenceResult = {
   imageUrl: string | null;
   score: CustomerIntelligenceScore;
   changes: HistoricalIntelligenceEvent[];
+  /** Weekly evidence for this family. Null when this product has no compatible V2 reading. */
+  commercial?: CommercialReading | null;
 };
 
 export function formatOpportunityCount(count: number, singular: string, plural: string): string {

@@ -4,10 +4,10 @@
  * Price and availability never change the order.
  */
 
+import { commercialSentenceText, type CommercialLanguageCopy } from "@/lib/monitor/commercialLanguage";
 import { commercialJoinKey, type CommercialPopularityPosition, type CommercialReading } from "@/lib/monitor/commercialIntelligence";
 import { humanCategoryLabel } from "@/lib/monitor/monitorDashboard";
 import type { CustomerIntelligenceResult } from "@/lib/monitor/intelligenceResult";
-import { interpolateTenantMessage } from "@/lib/tenantI18n/interpolate";
 
 /** How many highest-score products the shortlist shows. Not a score or popularity qualification. */
 export const ATHENA_PICKS_SHORTLIST = 3;
@@ -15,17 +15,7 @@ export const ATHENA_PICKS_SHORTLIST = 3;
 /** Leading non-V1 products kept in one comparable popularity category. */
 export const WATCHING_PER_CATEGORY = 3;
 
-export type CommercialExplanationCopy = {
-  popularityPosition: string;
-  popularityMove: string;
-  breadthCount: string;
-  evolutionUnchanged: string;
-  evolutionChanged: string;
-  availabilityCounts: string;
-  priceReduced: string;
-  priceIncreased: string;
-  priceUnchanged: string;
-};
+export type CommercialExplanationCopy = CommercialLanguageCopy;
 
 export type ValidatedPopularity = {
   category: string;
@@ -208,62 +198,10 @@ export function alsoWorthWatching(
   return selected.map((row) => row.reading);
 }
 
-export function commercialExplanation(reading: CommercialReading | null, copy: CommercialExplanationCopy): string {
-  if (!reading) return "";
-  const parts: string[] = [];
-  for (const row of validatedPopularity(reading)) {
-    parts.push(
-      row.priorPosition == null
-        ? interpolateTenantMessage(copy.popularityPosition, {
-            position: String(row.position),
-            denominator: String(row.denominator),
-          })
-        : interpolateTenantMessage(copy.popularityMove, {
-            prior: String(row.priorPosition),
-            position: String(row.position),
-            denominator: String(row.denominator),
-          }),
-    );
-  }
-  if ((reading.breadth.state === "observed" || reading.breadth.state === "cached") && reading.breadth.colorCount != null) {
-    parts.push(interpolateTenantMessage(copy.breadthCount, { count: String(reading.breadth.colorCount) }));
-  }
-  if (reading.assortment.status === "unchanged") parts.push(copy.evolutionUnchanged);
-  else if (reading.assortment.status === "changed" && reading.assortment.added != null && reading.assortment.removed != null) {
-    parts.push(
-      interpolateTenantMessage(copy.evolutionChanged, {
-        added: String(reading.assortment.added),
-        removed: String(reading.assortment.removed),
-      }),
-    );
-  }
-  const availability = reading.availability;
-  if (
-    availability.state === "observed" &&
-    availability.confirmedInventory === false &&
-    availability.available != null &&
-    availability.unavailable != null &&
-    availability.unknown != null &&
-    availability.conflicting != null
-  ) {
-    parts.push(
-      interpolateTenantMessage(copy.availabilityCounts, {
-        available: String(availability.available),
-        unavailable: String(availability.unavailable),
-        unknown: String(availability.unknown),
-        conflicting: String(availability.conflicting),
-      }),
-    );
-  }
-  if (reading.price.status === "comparable" && reading.price.priorAmount && reading.price.direction) {
-    const prior = [reading.price.priorAmount, reading.price.currency].filter(Boolean).join(" ");
-    const template =
-      reading.price.direction === "reduced"
-        ? copy.priceReduced
-        : reading.price.direction === "increased"
-          ? copy.priceIncreased
-          : copy.priceUnchanged;
-    parts.push(interpolateTenantMessage(template, { prior }));
-  }
-  return parts.join(" · ");
+export function commercialExplanation(
+  reading: CommercialReading | null,
+  copy: CommercialExplanationCopy,
+  locale = "en",
+): string {
+  return commercialSentenceText(reading, validatedPopularity(reading), copy, locale);
 }

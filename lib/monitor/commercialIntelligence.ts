@@ -69,6 +69,13 @@ export type CommercialPriceChange = {
   origin: "observed" | "cached" | null;
 };
 
+/** Display fields copied from an existing extracted product. Never stored on a weekly row. */
+export type CommercialCatalog = {
+  productName: string | null;
+  imageUrl: string | null;
+  category: string | null;
+};
+
 export type CommercialReading = {
   sourceId: string;
   retailer: string;
@@ -81,6 +88,8 @@ export type CommercialReading = {
   availability: CommercialAvailability;
   popularity: CommercialPopularityPosition[];
   price: CommercialPriceChange;
+  /** Existing Toscane extraction. Absent when no stored title or photograph exists. */
+  catalog?: CommercialCatalog;
   /** Development visual QA only. Never set on a stored weekly reading. */
   qaFixture?: true;
 };
@@ -104,6 +113,18 @@ export function commercialJoinKey(sourceId: string, productUrl: string | null | 
   const url = publicHttpsUrl(productUrl);
   if (!url) return null;
   return `${sourceId}:${url}`;
+}
+
+/** Keeps a stored https photograph, including its query string. Does not invent a URL. */
+export function httpsCatalogImage(value: string | null | undefined): string | null {
+  if (!value || !value.trim()) return null;
+  try {
+    const url = new URL(value.trim());
+    if (url.protocol !== "https:") return null;
+    return url.toString();
+  } catch {
+    return null;
+  }
 }
 
 export function assertPublicCommercialReading(value: unknown): void {
