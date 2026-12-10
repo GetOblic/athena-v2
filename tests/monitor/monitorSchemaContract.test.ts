@@ -66,6 +66,63 @@ describe("Monitor schema source contract — not a PostgreSQL runtime test", () 
     assert.doesNotMatch(enrichment, /postgres:\/\//i);
   });
 
+  it("locks the open parent job and allows only a browserEvidence variant merge", () => {
+    const enrichment = read(`supabase/migrations/${BROWSER_ENRICHMENT_NAME}`);
+    assert.match(enrichment, /security definer/);
+    assert.match(enrichment, /set search_path = pg_catalog, public, pg_temp/);
+    assert.doesNotMatch(enrichment, /set search_path = public\b/);
+    assert.match(
+      enrichment,
+      /from public\.athena_monitor_jobs[\s\S]*?organization_id = new\.organization_id[\s\S]*?monitor_id = new\.monitor_id[\s\S]*?for update;/,
+    );
+    assert.doesNotMatch(enrichment, /for update skip locked/i);
+    assert.match(enrichment, /old\.observation_payload - 'browserEvidence'/);
+    assert.match(enrichment, /new\.observation_payload - 'browserEvidence'/);
+    assert.match(enrichment, /array\['popularity', 'v', 'variants'\]/);
+    assert.match(enrichment, /jsonb_array_length\(new_evidence -> 'variants'\) > 80/);
+    assert.match(
+      enrichment,
+      /'colorId',\s*'optionId',\s*'lengthId',\s*'state',\s*'values',\s*'observedAt'/,
+    );
+    assert.match(enrichment, /'AVAILABLE',\s*'UNAVAILABLE',\s*'UNKNOWN',\s*'CONFLICTING'/);
+    assert.match(
+      enrichment,
+      /'complete',\s*'denominator',\s*'enumeratedCards',\s*'position',\s*'ruleId',\s*'sortConfirmed'/,
+    );
+    assert.match(enrichment, /new_evidence -> 'popularity' is distinct from old_evidence -> 'popularity'/);
+    assert.match(enrichment, /acquisition_channel = 'browser_companion'/);
+    assert.match(enrichment, /parent_status in \('queued', 'processing'\)/);
+    assert.match(enrichment, /raise exception 'monitor_observation_immutable'/);
+    assert.match(enrichment, /TG_TABLE_NAME = 'athena_monitor_observations'/);
+    for (const column of [
+      "id",
+      "organization_id",
+      "monitor_id",
+      "job_id",
+      "source_id",
+      "family_id",
+      "product_url",
+      "threshold_match",
+      "public_observation_id",
+      "reused",
+      "category_ids",
+      "discovery_coverage_id",
+      "created_at",
+      "acquisition_channel",
+      "parser_version",
+      "acquisition_provenance",
+    ]) {
+      assert.match(
+        enrichment,
+        new RegExp(`new\\.${column} is not distinct from old\\.${column}`),
+      );
+    }
+    assert.doesNotMatch(enrichment, /athena_monitor_public_observations'/);
+    assert.doesNotMatch(enrichment, /\bgrant\s+execute\b/i);
+    assert.doesNotMatch(enrichment, /\bdrop\s+/i);
+    assert.doesNotMatch(enrichment, /\bdelete\s+from\b/i);
+  });
+
   it("keeps finished retailer coverage in the corrective recovery function", () => {
     const sql = read(`supabase/migrations/${RETAILER_RECOVERY_NAME}`);
     assert.match(sql, /create or replace function public\.recover_athena_monitor_jobs\(\)/);
