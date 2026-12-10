@@ -20,6 +20,88 @@ export const COVERAGE_REASON_TOKENS = [
 
 export type CoverageReasonToken = (typeof COVERAGE_REASON_TOKENS)[number];
 
+/**
+ * The clause that closed or rejected the last listing page.
+ * Unique product URLs are a different quantity and stay on enumeratedProductLinks.
+ */
+export const COMPLETION_CLAUSES = [
+  "declared_count",
+  "offset_unknown",
+  "offset_gap",
+  "missing_card_identity",
+  "rendered_count_disagrees",
+  "page_bound",
+  "card_total_disagrees",
+  "link_total_disagrees",
+  "declared_conflict",
+  "next_page",
+  "load_more",
+  "earlier_page",
+  "disabled_pager",
+  "unresolved",
+] as const;
+
+export type CompletionClause = (typeof COMPLETION_CLAUSES)[number];
+
+export const LISTING_IDENTITY_KINDS = ["color_card", "product_link"] as const;
+export type ListingIdentityKind = (typeof LISTING_IDENTITY_KINDS)[number];
+
+/** Terminal page facts. No HTML, no card ids, no product URLs. */
+export type ListingCompletionDiagnostic = {
+  clause: CompletionClause;
+  /** Cards or links the declared total still required on the terminal page. */
+  expectedFinalCount: number | null;
+  /** Cards or links actually read on the terminal page. */
+  actualFinalCount: number | null;
+  declaredTotal: number | null;
+  /** Unique color cards when SFRA paging is present, otherwise unique product links. */
+  uniqueIdentities: number | null;
+  identity: ListingIdentityKind;
+  termination: ListingEvidenceName;
+};
+
+export const POPULARITY_TERMINAL_REASONS = [
+  "not_provided",
+  "sort_absent",
+  "sort_unconfirmed",
+  "access_denied",
+  "request_failed",
+  "repeated_page",
+  "page_bound",
+  "denominator_conflict",
+  "declared_mismatch",
+  "declared_conflict",
+  "incomplete",
+  "declared_count",
+] as const;
+
+export type PopularityTerminalReason = (typeof POPULARITY_TERMINAL_REASONS)[number];
+
+/** Listing-only popularity walk. Positions are not stored here. */
+export type PopularityCoverageDiagnostic = {
+  sortDiscovered: boolean;
+  sortConfirmed: boolean;
+  attempted: boolean;
+  pagesRead: number | null;
+  declaredDenominator: number | null;
+  enumeratedDenominator: number | null;
+  terminalReason: PopularityTerminalReason;
+  ranking: "accepted" | "rejected";
+};
+
+const LISTING_EVIDENCE_NAMES = [
+  "next_page",
+  "load_more",
+  "declared_count",
+  "earlier_page",
+  "disabled_pager",
+  "declared_mismatch",
+  "declared_conflict",
+  "unresolved",
+] as const;
+
+export type ListingEvidenceName = (typeof LISTING_EVIDENCE_NAMES)[number];
+
 export type CategoryCoverageDiagnostic = {
   categoryUrl: string;
   reason: CoverageReasonToken;
@@ -27,6 +109,10 @@ export type CategoryCoverageDiagnostic = {
   pagesRead: number | null;
   declaredListingCount: number | null;
   enumeratedProductLinks: number | null;
+  /** Absent on a 0.4.0 finish. */
+  completion?: ListingCompletionDiagnostic;
+  /** Absent on a 0.4.0 finish. */
+  popularity?: PopularityCoverageDiagnostic;
 };
 
 const NATURAL = new Set(["declared_count", "earlier_page", "disabled_pager", "natural_end"]);
@@ -61,6 +147,86 @@ function boundedCount(value: unknown, max: number): number | null {
   return value;
 }
 
+function optionalCount(value: unknown, max: number): number | null | undefined {
+  if (value == null) return null;
+  return boundedCount(value, max);
+}
+
+function isCompletionClause(value: unknown): value is CompletionClause {
+  return typeof value === "string" && (COMPLETION_CLAUSES as readonly string[]).includes(value);
+}
+
+function isListingEvidenceName(value: unknown): value is ListingEvidenceName {
+  return typeof value === "string" && (LISTING_EVIDENCE_NAMES as readonly string[]).includes(value);
+}
+
+function isPopularityTerminal(value: unknown): value is PopularityTerminalReason {
+  return typeof value === "string" && (POPULARITY_TERMINAL_REASONS as readonly string[]).includes(value);
+}
+
+function parseCompletion(value: unknown): ListingCompletionDiagnostic | undefined {
+  if (value == null) return undefined;
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const record = value as Record<string, unknown>;
+  if (!isCompletionClause(record.clause) || !isListingEvidenceName(record.termination)) return undefined;
+  if (record.identity !== "color_card" && record.identity !== "product_link") return undefined;
+  const expectedFinalCount = optionalCount(record.expectedFinalCount, 100000);
+  const actualFinalCount = optionalCount(record.actualFinalCount, 100000);
+  const declaredTotal = optionalCount(record.declaredTotal, 100000);
+  const uniqueIdentities = optionalCount(record.uniqueIdentities, 100000);
+  if (record.expectedFinalCount != null && expectedFinalCount == null) return undefined;
+  if (record.actualFinalCount != null && actualFinalCount == null) return undefined;
+  if (record.declaredTotal != null && declaredTotal == null) return undefined;
+  if (record.uniqueIdentities != null && uniqueIdentities == null) return undefined;
+  return {
+    clause: record.clause,
+    expectedFinalCount: expectedFinalCount ?? null,
+    actualFinalCount: actualFinalCount ?? null,
+    declaredTotal: declaredTotal ?? null,
+    uniqueIdentities: uniqueIdentities ?? null,
+    identity: record.identity,
+    termination: record.termination,
+  };
+}
+
+function parsePopularity(value: unknown): PopularityCoverageDiagnostic | undefined {
+  if (value == null) return undefined;
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const record = value as Record<string, unknown>;
+  if (!isPopularityTerminal(record.terminalReason)) return undefined;
+  if (record.ranking !== "accepted" && record.ranking !== "rejected") return undefined;
+  if (typeof record.sortDiscovered !== "boolean" || typeof record.sortConfirmed !== "boolean" || typeof record.attempted !== "boolean") {
+    return undefined;
+  }
+  const pagesRead = optionalCount(record.pagesRead, 25);
+  const declaredDenominator = optionalCount(record.declaredDenominator, 100000);
+  const enumeratedDenominator = optionalCount(record.enumeratedDenominator, 100000);
+  if (record.pagesRead != null && pagesRead == null) return undefined;
+  if (record.declaredDenominator != null && declaredDenominator == null) return undefined;
+  if (record.enumeratedDenominator != null && enumeratedDenominator == null) return undefined;
+  return {
+    sortDiscovered: record.sortDiscovered,
+    sortConfirmed: record.sortConfirmed,
+    attempted: record.attempted,
+    pagesRead: pagesRead ?? null,
+    declaredDenominator: declaredDenominator ?? null,
+    enumeratedDenominator: enumeratedDenominator ?? null,
+    terminalReason: record.terminalReason,
+    ranking: record.ranking,
+  };
+}
+
+function withBoundedFacts(diagnostic: CategoryCoverageDiagnostic, report: object): CategoryCoverageDiagnostic {
+  const record = report as { completion?: unknown; popularity?: unknown };
+  const completion = parseCompletion(record.completion);
+  const popularity = parsePopularity(record.popularity);
+  return {
+    ...diagnostic,
+    ...(completion ? { completion } : {}),
+    ...(popularity ? { popularity } : {}),
+  };
+}
+
 function categoryUrlOf(value: unknown): string | null {
   if (typeof value !== "string" || !value.startsWith("https://")) return null;
   if (value.includes("<") || value.length > 300) return null;
@@ -76,6 +242,8 @@ export function parseCategoryCoverageDiagnostic(report: {
   pagesRead?: unknown;
   declaredListingCount?: unknown;
   enumeratedProductLinks?: unknown;
+  completion?: unknown;
+  popularity?: unknown;
 }): CategoryCoverageDiagnostic | null {
   if (!isCoverageReason(report.reason)) return null;
   const categoryUrl = categoryUrlOf(report.categoryUrl);
@@ -84,13 +252,16 @@ export function parseCategoryCoverageDiagnostic(report: {
   if (!categoryUrl || pagesRead == null || enumeratedProductLinks == null) return null;
   const declaredListingCount = boundedCount(report.declaredListingCount, 100000);
   if (report.declaredListingCount != null && declaredListingCount == null) return null;
-  return {
-    categoryUrl,
-    reason: report.reason,
-    pagesRead,
-    declaredListingCount,
-    enumeratedProductLinks,
-  };
+  return withBoundedFacts(
+    {
+      categoryUrl,
+      reason: report.reason,
+      pagesRead,
+      declaredListingCount,
+      enumeratedProductLinks,
+    },
+    report,
+  );
 }
 
 /**
@@ -103,16 +274,21 @@ export function retainFinishCoverageDiagnostic(report: {
   pagesRead?: unknown;
   declaredListingCount?: unknown;
   enumeratedProductLinks?: unknown;
+  completion?: unknown;
+  popularity?: unknown;
 }): CategoryCoverageDiagnostic | null {
   const categoryUrl = categoryUrlOf(report.categoryUrl);
   if (!categoryUrl) return null;
-  return {
-    categoryUrl,
-    reason: isCoverageReason(report.reason) ? report.reason : "unconfirmed",
-    pagesRead: boundedCount(report.pagesRead, 25),
-    declaredListingCount: boundedCount(report.declaredListingCount, 100000),
-    enumeratedProductLinks: boundedCount(report.enumeratedProductLinks, 100000),
-  };
+  return withBoundedFacts(
+    {
+      categoryUrl,
+      reason: isCoverageReason(report.reason) ? report.reason : "unconfirmed",
+      pagesRead: boundedCount(report.pagesRead, 25),
+      declaredListingCount: boundedCount(report.declaredListingCount, 100000),
+      enumeratedProductLinks: boundedCount(report.enumeratedProductLinks, 100000),
+    },
+    report,
+  );
 }
 
 function preferDiagnostic(
@@ -120,12 +296,19 @@ function preferDiagnostic(
   incoming: CategoryCoverageDiagnostic,
 ): CategoryCoverageDiagnostic {
   if (!current) return incoming;
+  const completion = incoming.completion ?? current.completion;
+  const popularity = incoming.popularity ?? current.popularity;
+  const facts = {
+    ...(completion ? { completion } : {}),
+    ...(popularity ? { popularity } : {}),
+  };
   if (incoming.reason === "unconfirmed" && current.reason !== "unconfirmed") {
     return {
       ...current,
       pagesRead: incoming.pagesRead ?? current.pagesRead,
       declaredListingCount: incoming.declaredListingCount ?? current.declaredListingCount,
       enumeratedProductLinks: incoming.enumeratedProductLinks ?? current.enumeratedProductLinks,
+      ...facts,
     };
   }
   return {
@@ -134,6 +317,7 @@ function preferDiagnostic(
     pagesRead: incoming.pagesRead ?? current.pagesRead,
     declaredListingCount: incoming.declaredListingCount ?? current.declaredListingCount,
     enumeratedProductLinks: incoming.enumeratedProductLinks ?? current.enumeratedProductLinks,
+    ...facts,
   };
 }
 
@@ -146,6 +330,8 @@ export function mergeCategoryCoverageDiagnostics(
     pagesRead?: unknown;
     declaredListingCount?: unknown;
     enumeratedProductLinks?: unknown;
+    completion?: unknown;
+    popularity?: unknown;
   }[],
 ): CategoryCoverageDiagnostic[] {
   const byUrl = new Map<string, CategoryCoverageDiagnostic>();

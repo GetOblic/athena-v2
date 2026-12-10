@@ -7,7 +7,14 @@
 
 import * as cheerio from "cheerio";
 
-import { coverageReason, type CoverageReasonToken } from "@/lib/monitor/coverageDiagnostic";
+import {
+  coverageReason,
+  type CompletionClause,
+  type CoverageReasonToken,
+  type ListingCompletionDiagnostic,
+  type ListingEvidenceName,
+  type ListingIdentityKind,
+} from "@/lib/monitor/coverageDiagnostic";
 import { selectableCategoryName } from "@/lib/monitor/categoryLabel";
 import { MONITOR_LIMITS } from "../../limits";
 import { canonicalPublicUrl, classifySfraEntryUrl, isHardDeniedUrl, SFRA_CATEGORY_PATH } from "../../publicPathPolicy";
@@ -231,24 +238,28 @@ export type ListingContinuationContext = {
   enumeratedBefore?: number;
 };
 
-function enumerationMatchesListing(
+/**
+ * Color-card offset is the completion quantity when SFRA paging is present.
+ * A matching unique product-link count is a different quantity and does not close the category.
+ */
+function enumerationClause(
   pageUrl: string,
   declared: number,
   enumeratedLinks: number,
   context: ListingContinuationContext,
   sfra: { cards: number | null; dynSize: number | null; missingIdentity: number },
-): boolean {
+): CompletionClause {
   const offset = listingOffset(pageUrl, context.knownPageSize ?? null);
-  if (offset == null) return false;
-  if (context.enumeratedBefore != null && context.enumeratedBefore !== offset) return false;
+  if (offset == null) return "offset_unknown";
+  if (context.enumeratedBefore != null && context.enumeratedBefore !== offset) return "offset_gap";
   if (sfra.cards != null) {
-    if (sfra.missingIdentity > 0) return false;
-    if (sfra.dynSize != null && sfra.dynSize !== sfra.cards) return false;
-    if (sfra.cards >= MONITOR_LIMITS.maxProductUrls) return false;
-    return offset + sfra.cards === declared;
+    if (sfra.missingIdentity > 0) return "missing_card_identity";
+    if (sfra.dynSize != null && sfra.dynSize !== sfra.cards) return "rendered_count_disagrees";
+    if (sfra.cards >= MONITOR_LIMITS.maxProductUrls) return "page_bound";
+    return offset + sfra.cards === declared ? "declared_count" : "card_total_disagrees";
   }
-  if (enumeratedLinks >= MONITOR_LIMITS.maxProductUrls) return false;
-  return offset + enumeratedLinks === declared;
+  if (enumeratedLinks >= MONITOR_LIMITS.maxProductUrls) return "page_bound";
+  return offset + enumeratedLinks === declared ? "declared_count" : "link_total_disagrees";
 }
 
 /** Product-image carousels are not category pagination or load-more controls. */
@@ -262,15 +273,7 @@ function isProductImageCarouselControl(node: { attr: (name: string) => string | 
   return false;
 }
 
-export type ListingEvidence =
-  | "next_page"
-  | "load_more"
-  | "declared_count"
-  | "earlier_page"
-  | "disabled_pager"
-  | "declared_mismatch"
-  | "declared_conflict"
-  | "unresolved";
+export type ListingEvidence = ListingEvidenceName;
 
 export type ListingContinuation = {
   kind: "next" | "end" | "unresolved";
@@ -282,6 +285,9 @@ export type ListingContinuation = {
   pageSize: number | null;
   /** Color cards when SFRA paging is present, otherwise the product links on this page. */
   pageUnits: number;
+  /** Color-card ids on this response. They are not persisted. */
+  colorIds: readonly string[];
+  completion: Omit<ListingCompletionDiagnostic, "uniqueIdentities"> & { uniqueIdentities: null };
 };
 
 function continuation(
@@ -291,9 +297,32 @@ function continuation(
   enumeratedLinks: number,
   pageSize: number | null,
   pageUnits: number,
+  clause: CompletionClause,
+  identity: ListingIdentityKind,
+  offset: number | null,
+  colorIds: readonly string[],
   url?: string,
 ): ListingContinuation {
-  const base = { kind, declaredCount, enumeratedLinks, evidence, pageSize, pageUnits };
+  const expectedFinalCount =
+    declaredCount != null && offset != null && declaredCount >= offset ? declaredCount - offset : null;
+  const base = {
+    kind,
+    declaredCount,
+    enumeratedLinks,
+    evidence,
+    pageSize,
+    pageUnits,
+    colorIds,
+    completion: {
+      clause,
+      expectedFinalCount,
+      actualFinalCount: pageUnits,
+      declaredTotal: declaredCount,
+      uniqueIdentities: null,
+      identity,
+      termination: evidence,
+    },
+  };
   return url ? { ...base, url } : base;
 }
 
@@ -316,19 +345,23 @@ export function listingContinuation(
     missingIdentity: cards?.missingIdentity ?? 0,
   };
   const pageUnits = sfra.cards ?? enumeratedLinks;
+  const identity: ListingIdentityKind = sfra.cards != null ? "color_card" : "product_link";
+  const colorIds = cards?.identities ?? [];
+  const offset = listingOffset(pageUrl, context.knownPageSize ?? null);
   const finish = (
     kind: ListingContinuation["kind"],
     evidence: ListingEvidence,
+    clause: CompletionClause,
     url?: string,
-  ) => continuation(kind, evidence, declaredCount, enumeratedLinks, pageSize, pageUnits, url);
+  ) => continuation(kind, evidence, declaredCount, enumeratedLinks, pageSize, pageUnits, clause, identity, offset, colorIds, url);
   const nextHref = $("a[rel='next']").attr("href") ?? $("link[rel='next']").attr("href") ?? null;
   if (nextHref && !/Search-UpdateGrid/i.test(nextHref)) {
     try {
       const next = acceptableListingUrl(new URL(nextHref, pageUrl).toString(), pageUrl);
-      if (next && !/Search-UpdateGrid/i.test(next)) return finish("next", "next_page", next);
-      return finish("unresolved", "unresolved");
+      if (next && !/Search-UpdateGrid/i.test(next)) return finish("next", "next_page", "next_page", next);
+      return finish("unresolved", "unresolved", "unresolved");
     } catch {
-      return finish("unresolved", "unresolved");
+      return finish("unresolved", "unresolved", "unresolved");
     }
   }
 
@@ -339,7 +372,7 @@ export function listingContinuation(
     currentStart = Number(current.searchParams.get("start") ?? "0");
     currentPage = Number(current.searchParams.get("page") ?? current.searchParams.get("pageNumber") ?? "1");
   } catch {
-    return finish("unresolved", "unresolved");
+    return finish("unresolved", "unresolved", "unresolved");
   }
 
   const best: { url: string; rank: number; found: boolean } = { url: "", rank: -1, found: false };
@@ -392,16 +425,18 @@ export function listingContinuation(
   $("[aria-current='page']").each((_, element) => {
     if (/^\d+$/.test($(element).text().replace(/\s+/g, ""))) sawCurrentPage = true;
   });
-  if (best.found) return finish("next", "next_page", best.url);
-  if (enabledLoadMore) return finish("unresolved", "load_more");
+  if (best.found) return finish("next", "next_page", "next_page", best.url);
+  if (enabledLoadMore) return finish("unresolved", "load_more", "load_more");
   if (declaredCount != null) {
-    const matched = enumerationMatchesListing(pageUrl, declaredCount, enumeratedLinks, context, sfra);
-    return matched ? finish("end", "declared_count") : finish("unresolved", declared.conflict ? "declared_conflict" : "declared_mismatch");
+    const clause = enumerationClause(pageUrl, declaredCount, enumeratedLinks, context, sfra);
+    return clause === "declared_count"
+      ? finish("end", "declared_count", clause)
+      : finish("unresolved", declared.conflict ? "declared_conflict" : "declared_mismatch", declared.conflict ? "declared_conflict" : clause);
   }
-  if (disabledForward) return finish("unresolved", declared.conflict ? "declared_conflict" : "unresolved");
-  if (sawEarlierPage) return finish("end", "earlier_page");
-  if (disabledTerminator && sawCurrentPage) return finish("end", "disabled_pager");
-  return finish("unresolved", declared.conflict ? "declared_conflict" : "unresolved");
+  if (disabledForward) return finish("unresolved", declared.conflict ? "declared_conflict" : "unresolved", declared.conflict ? "declared_conflict" : "unresolved");
+  if (sawEarlierPage) return finish("end", "earlier_page", "earlier_page");
+  if (disabledTerminator && sawCurrentPage) return finish("end", "disabled_pager", "disabled_pager");
+  return finish("unresolved", declared.conflict ? "declared_conflict" : "unresolved", declared.conflict ? "declared_conflict" : "unresolved");
 }
 
 export type AssignedStop = "completed_category" | "partial_sample" | "interrupted" | "access_denied" | "cancelled";

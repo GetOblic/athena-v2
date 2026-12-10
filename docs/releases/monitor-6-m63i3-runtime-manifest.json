@@ -1,0 +1,187 @@
+{
+  "release": "monitor-6-m63i3",
+  "gate": "M6.3I3",
+  "parentSha": "c223c667cd83299537f543737aeefde43e3f658c",
+  "parentBuildId": "4F-m24lWErBZ_pTaA2R3b",
+  "sessionWorktree": "/Users/laurentcohen/Athena/athena-v3-monitor-6",
+  "pushed": false,
+  "deployed": false,
+  "migrationRequired": false,
+  "migrationExecuted": false,
+  "productionChanged": false,
+  "privateWeeklyWrites": "on",
+  "privateWeeklyWritesEnv": "ATHENA_MONITOR_PRIVATE_WEEKLY_WRITES",
+  "privateWeeklyWritesProcess": "athena-v2",
+  "privateWeeklyWritesAction": "preserve",
+  "toscaneAcquisition": "toscane",
+  "toscaneAcquisitionAction": "preserve",
+  "regressionBaseline": "604/604 PASS. Web TypeScript PASS. Monitor TypeScript PASS. Diff check PASS. Six-language validation PASS. Reused from accepted M6.3I2. The accepted source file list is unchanged, so the full regression suite was not repeated.",
+  "webOnly": true,
+  "mainWorkerChanged": false,
+  "monitorWorkerEntryChanged": false,
+  "monitorWorkerBundleImportsChangedModule": true,
+  "monitorWorkerRebuildRequired": false,
+  "transferWorkerBundle": false,
+  "scope": "Accepted M6.3I2 shared SFRA completion correction. Base64 grid metadata supplies page size for the final-page offset. A category closes only when that offset plus the unique color cards equals the declared total, the rendered count matches those cards, and every card has an identity. Worth Watching treats missing retailer evidence as incomplete, and an evaluated empty Toscane result stays zero. Weekly eligibility is unchanged. Private weekly writes stay on. Toscane acquisition stays toscane. No migration.",
+  "webOnlyReason": "Companion finish is served by the Next.js routes app/api/monitor/companion/finish/route.ts and app/api/monitor/companion/observations/route.ts. Those routes call finishCompanionCollection and ingestCompanionBatch, which parse and merge coverage diagnostics and persist the browser weekly baseline. Worth Watching is rendered by components/monitor/IntelligenceResults.tsx through summarizeWorthWatching. The SFRA page-size and popularity gates run in the Browser Assistant content script, which is not part of either worker. The Monitor worker entry is unchanged. Its executed methods are claimNextMonitorJob, finalizeMonitorJob, and isoWeekCycleKey. claimNextMonitorJob restores a browser companion job to a hold and does not execute it. finalizeMonitorJob stores the progress it is given and does not reparse completion diagnostics. isoWeekCycleKey does not read the new diagnostic fields. isCoverageReason is unchanged. weeklyAcquisition.ts is unchanged. browserWeeklyPersistence.ts has no executable change. A worker rebuild would still rewrite dist/worker/athenaMonitorWorker.js because the worker dynamically imports createMonitorService, and that module imports the changed diagnostic parser. This gate does not rebuild or transfer either worker bundle. The main worker does not import the changed modules. Both production worker processes stay on their current bundles and are not restarted.",
+  "webRuntimeFiles": [
+    {
+      "path": "lib/monitor/coverageDiagnostic.ts",
+      "bytes": 13103,
+      "sha256": "6e7d5d52ae4654710334859355555a19a03424d31f8379fcdc93d3b49869dd46",
+      "role": "Web server ingest. Companion finish keeps the optional completion and popularity facts. A 0.4.0 finish that omits them still parses. Not called by the Monitor worker's claim or finalize path."
+    },
+    {
+      "path": "lib/monitor/worthWatchingSummary.ts",
+      "bytes": 1816,
+      "sha256": "e623688f66c38009ae31ac1ff914f0530b028070d44ad2952efaf754d012d481",
+      "role": "Web client. Missing or incomplete retailer evidence, including a supported browser source with no reported ranking, is incomplete. A reported ranking still evaluates. Toscane with no observed states stays an evaluated zero."
+    },
+    {
+      "path": "services/monitor/wsi/browserWeeklyPersistence.ts",
+      "bytes": 13719,
+      "sha256": "dd5ef22665e62dc05e10f65596b1b758ee1bcf9931a0f969241ffb60c5adf99a",
+      "role": "Web ingest module. Executable persistence is unchanged. Weekly eligibility remains the caller's complete flag. The comment records that collected families are the product rows, UNKNOWN and CONFLICTING stay those states, and a rejected ranking stores no rank."
+    }
+  ],
+  "extensionHeld": {
+    "version": "0.4.1",
+    "protocol": 1,
+    "permissions": ["alarms", "storage", "scripting"],
+    "permissionsChanged": false,
+    "directory": "prototype/monitor/chrome-companion/dist/commercial",
+    "zip": "prototype/monitor/chrome-companion/dist/athena-browser-assistant-0.4.1-commercial.zip",
+    "sha256": "6f832349667d74c994019279bdb4fcd1bb67c4586b72afb35317bd4047194a2a",
+    "transferred": false,
+    "storeSubmission": false,
+    "rebuiltByThisGate": false,
+    "developmentBundle": "prototype/monitor/chrome-companion/content.js",
+    "developmentBundleSha256": "bed742c8bf7234fea43f9c8d480db67bd379c35abc0708d2c1bec0676d2b04a4"
+  },
+  "unchangedGuards": [
+    {
+      "path": "workers/athenaWorker.ts",
+      "bytes": 6759,
+      "sha256": "8fff70428263ed0f77c0ff8182236d98e13f46e774a0444ab8e055124af4fa56"
+    },
+    {
+      "path": "workers/athenaMonitorWorker.ts",
+      "bytes": 15010,
+      "sha256": "65192d5f2db982fab87238f47572f701d2b1f15e8e992244d89f4a550c3b873b"
+    },
+    {
+      "path": "ecosystem.config.cjs",
+      "bytes": 1977,
+      "sha256": "38573fd6c43e46ad8f106791f036decb24885ac56be3d9fd84b23e7bd4d82dd4"
+    },
+    {
+      "path": "ecosystem.monitor-worker.config.cjs",
+      "bytes": 3095,
+      "sha256": "284a5fec1e3efe638da6748b1383e0dbeec676dc7a9a674fd14f83bd61bc9ceb"
+    },
+    {
+      "path": "services/monitor/monitorService.ts",
+      "bytes": 54138,
+      "sha256": "4dcb549c8306a278bd0a47c29ea22a90c44df1b8ff8d08ae3d809219607b2948"
+    },
+    {
+      "path": "services/monitor/monitorCompanionIngest.ts",
+      "bytes": 46081,
+      "sha256": "e4775cf21de3f4aa38a5737d8be37ce172a8ef850b016e3de99b9aa3f91ce1a6"
+    },
+    {
+      "path": "services/monitor/wsi/weeklyAcquisition.ts",
+      "bytes": 27428,
+      "sha256": "c0e2eee4a8a8650b9d6810952aa05989a1c5d9c20d5957e4fb96b2b4cf04fb30"
+    },
+    {
+      "path": "services/monitor/wsi/weeklyAcquisitionGate.ts",
+      "bytes": 1194,
+      "sha256": "0339916f7f6e1d9fdef96cc7dd3fe17d62b0f14039778e2711d942b7006944a4"
+    },
+    {
+      "path": "services/monitor/wsi/weeklyIndicator.ts",
+      "bytes": 42123,
+      "sha256": "407fbc6b61c539b0050a6d90efa7dce5f14f71029e00c48056a7e95c0e7f0f3e"
+    },
+    {
+      "path": "lib/monitor/companionCommandProtocol.ts",
+      "bytes": 659,
+      "sha256": "bd110958f645ed1d7abe247b54165935db377389c59781b55d7a31c92a492f8a"
+    },
+    {
+      "path": "prototype/monitor/chrome-companion/build.mjs",
+      "bytes": 10075,
+      "sha256": "a0d049a2ea15bf21a7f866fe125c982de6cb528177b8869c9d198236574e4d93"
+    },
+    {
+      "path": "prototype/monitor/chrome-companion/manifest.json",
+      "bytes": 1228,
+      "sha256": "1bf221b5c543832a0c6e30fe7f285bdc53b283730713e391f07fb7c87654c9f1"
+    }
+  ],
+  "validationFilesNotTransferred": [
+    {
+      "path": "tests/monitor/m63i2SfraCompletion.test.ts",
+      "bytes": 24837,
+      "sha256": "5b5cf3d490389ceeaca7bd29c17030a5f82d029d8e071aa62b11ee3ea6238809"
+    }
+  ],
+  "extensionSourceNotTransferred": [
+    {
+      "path": "prototype/monitor/adapters/sfra.ts",
+      "bytes": 15616,
+      "sha256": "41106eee8214c5d97b15cf30067d6c7f624f03676872d5ae4ada1c3991997277"
+    },
+    {
+      "path": "prototype/monitor/chrome-companion/src/assignedCollection.ts",
+      "bytes": 18887,
+      "sha256": "55ebbbfb20b20bac036ac68d93b147ce85f2a1690760ac5ad3d5218436aaaa64"
+    },
+    {
+      "path": "prototype/monitor/chrome-companion/src/collectionPlan.ts",
+      "bytes": 19061,
+      "sha256": "5625ff5fd201c15d7c5c0991f04d3862aee3b001586a81f96b33f8b376000c3b"
+    },
+    {
+      "path": "prototype/monitor/chrome-companion/src/content.ts",
+      "bytes": 36339,
+      "sha256": "fc0155c38a9abbb7a38a71ad3f1f519c84ea1a4a58a975674352f1f5d0e5af19"
+    },
+    {
+      "path": "prototype/monitor/chrome-companion/src/popularityListing.ts",
+      "bytes": 8227,
+      "sha256": "3b9dbc6d4fd8de2cfd80001d8522e97c0b0ff618c3f7214eebe98dca9eb93ca2"
+    }
+  ],
+  "excluded": [
+    "Main Athena worker source and bundle",
+    "Monitor worker source and dist/worker/athenaMonitorWorker.js",
+    "Worker restart",
+    "Chrome Web Store submission",
+    "Extension rebuild",
+    "Extension tree transfer to the server",
+    "Tests",
+    "Environment files and PM2 ecosystem application",
+    "Migration and production SQL writes",
+    "Retailer acquisition and AI calls"
+  ],
+  "deployment": {
+    "productionRoot": "/home/master/applications/esusfxktea/public_html",
+    "publicUrl": "https://athena-v2.getoblic.com",
+    "restartProcesses": ["athena-v2"],
+    "preservedProcesses": ["athena-v2-worker", "athena-v2-monitor-worker"],
+    "preservedMonitorWorkerPid": 1191625,
+    "preservedMainWorkerPid": 7179,
+    "rebuildInsideLiveApplication": false,
+    "buildWeb": true,
+    "buildMonitorWorker": false,
+    "buildMainWorker": false,
+    "rsyncDelete": false,
+    "serverGit": false,
+    "executeMigrationsFromApplication": false,
+    "pm2Save": false,
+    "preservePrivateWeeklyWrites": true,
+    "authorized": true
+  }
+}

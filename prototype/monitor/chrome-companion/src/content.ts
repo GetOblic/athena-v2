@@ -1,7 +1,7 @@
 import { popularityRuleForRetailerHost } from "@/services/monitor/wsi/browserSfraCapabilities";
 import { parseSfraProduct, parseSfraSelectedColorVariants } from "../../adapters/sfra";
 import { assignmentStorageKey, commitAssignmentProgress, type AssignmentProgress, type PriorRetailerOutcome } from "./assignmentState";
-import { runAssignedCollection } from "./assignedCollection";
+import { companionCategoryFinish, runAssignedCollection } from "./assignedCollection";
 import { COMPANION_COLLECTION_BOUNDS, assessCategoryDiscovery } from "./collectionPlan";
 import { MONITOR_LIMITS } from "../../limits";
 import { canonicalPublicUrl, classifySfraEntryUrl, isHardDeniedUrl } from "../../publicPathPolicy";
@@ -821,16 +821,7 @@ async function collectAssigned(): Promise<CompanionResult> {
     jobId,
     sourceId,
     result.stop,
-    result.categories.map((report) => ({
-      categoryUrl: report.categoryUrl,
-      pagesRead: report.pagesRead,
-      naturalEnd: report.naturalEnd,
-      safetyBoundHit: report.safetyBoundHit,
-      accessDenied: report.accessDenied,
-      reason: report.coverageReason,
-      declaredListingCount: report.declaredListingCount,
-      enumeratedProductLinks: report.enumeratedProductLinks,
-    })),
+    result.categories.map((report) => companionCategoryFinish(report)),
   );
   await writeDiagnostic({
     jobId,

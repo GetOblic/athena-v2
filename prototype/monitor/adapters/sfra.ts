@@ -316,6 +316,40 @@ export function sfraPagingDynSize($: cheerio.CheerioAPI): number | null {
   return bareListingInteger(node.text());
 }
 
+function safeDecodeURIComponent(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+function isGridReference(value: string): boolean {
+  return /Search-UpdateGrid/i.test(value) || /[?&](?:start|sz)=/i.test(value);
+}
+
+/**
+ * Bonobo and Bréal store the UpdateGrid query in base64 on `a.more[data-url]`.
+ * A plain URL is still accepted. The decoded value is page-size evidence, not a request.
+ */
+export function decodeSfraDataUrl(raw: string): string | null {
+  const text = raw.replace(/&amp;/g, "&").trim();
+  if (!text) return null;
+  const percent = safeDecodeURIComponent(text);
+  if (isGridReference(percent)) return percent;
+  const compact = text.replace(/\s+/g, "");
+  if (!/^[A-Za-z0-9+/_=-]+$/.test(compact) || compact.length < 16) return null;
+  try {
+    const normalized = compact.replace(/-/g, "+").replace(/_/g, "/");
+    const padded = normalized.padEnd(normalized.length + ((4 - (normalized.length % 4)) % 4), "=");
+    const decoded = atob(padded);
+    if (!decoded || decoded.includes("\u0000") || !isGridReference(decoded)) return null;
+    return decoded;
+  } catch {
+    return null;
+  }
+}
+
 /** Decoded grid metadata. The UpdateGrid path is evidence, not a navigation target. */
 export function sfraMoreGridEvidence(
   $: cheerio.CheerioAPI,
@@ -323,8 +357,9 @@ export function sfraMoreGridEvidence(
 ): { start: number | null; size: number | null } {
   const raw = $("a.more[data-url]").first().attr("data-url");
   if (!raw) return { start: null, size: null };
+  const decoded = decodeSfraDataUrl(raw);
+  if (!decoded) return { start: null, size: null };
   try {
-    const decoded = decodeURIComponent(raw.replace(/&amp;/g, "&"));
     const url = new URL(decoded, pageUrl);
     const start = url.searchParams.get("start");
     const size = url.searchParams.get("sz");
@@ -359,8 +394,12 @@ export function sfraGridColorCards($: cheerio.CheerioAPI): { identities: string[
  * The category exposes the rule and the response applies it.
  * A different selected rule, including a recommendation sort, is not confirmation.
  */
-export function sfraPopularityRuleConfirmed(html: string, pageUrl: string, ruleId: string): boolean {
-  if (!ruleId) return false;
+export function sfraPopularityRuleStatus(
+  html: string,
+  pageUrl: string,
+  ruleId: string,
+): { exposed: boolean; confirmed: boolean } {
+  if (!ruleId) return { exposed: false, confirmed: false };
   const $ = cheerio.load(html);
   let exposed = false;
   let selected: string | null = null;
@@ -374,12 +413,16 @@ export function sfraPopularityRuleConfirmed(html: string, pageUrl: string, ruleI
     const pressed = (node.attr("aria-pressed") ?? "").toLowerCase() === "true";
     if (tokens.has("selected") || tokens.has("is-selected") || checked || pressed) selected = id;
   });
-  if (!exposed) return false;
-  if (selected && selected !== ruleId) return false;
-  if (selected === ruleId) return true;
+  if (!exposed) return { exposed: false, confirmed: false };
+  if (selected && selected !== ruleId) return { exposed: true, confirmed: false };
+  if (selected === ruleId) return { exposed: true, confirmed: true };
   try {
-    return new URL(pageUrl).searchParams.get("srule") === ruleId;
+    return { exposed: true, confirmed: new URL(pageUrl).searchParams.get("srule") === ruleId };
   } catch {
-    return false;
+    return { exposed: true, confirmed: false };
   }
+}
+
+export function sfraPopularityRuleConfirmed(html: string, pageUrl: string, ruleId: string): boolean {
+  return sfraPopularityRuleStatus(html, pageUrl, ruleId).confirmed;
 }

@@ -28,7 +28,10 @@ export function summarizeWorthWatching(input: {
   if (unknownOnly || (!canEvaluate && kinds.length > 0)) return { state: "unknown" };
   if (input.loading) return { state: "loading" };
   const states = new Set(input.observedStates ?? []);
-  if (states.has("incomplete") && !states.has("reported")) return { state: "incomplete" };
+  const reported = states.has("reported");
+  const browserSupported = kinds.some((kind) => kind === "supported");
+  const evidenceMissing = states.has("incomplete") || states.has("missing") || (browserSupported && !reported);
+  if (evidenceMissing && !reported) return { state: "incomplete" };
   if (!canEvaluate && states.size === 0) return { state: "unknown" };
   return { state: "evaluated", candidates: 0 };
 }

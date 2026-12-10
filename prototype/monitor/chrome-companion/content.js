@@ -15072,11 +15072,39 @@
     if (!node.length) return null;
     return bareListingInteger(node.text());
   }
+  function safeDecodeURIComponent(value) {
+    try {
+      return decodeURIComponent(value);
+    } catch {
+      return value;
+    }
+  }
+  function isGridReference(value) {
+    return /Search-UpdateGrid/i.test(value) || /[?&](?:start|sz)=/i.test(value);
+  }
+  function decodeSfraDataUrl(raw) {
+    const text5 = raw.replace(/&amp;/g, "&").trim();
+    if (!text5) return null;
+    const percent = safeDecodeURIComponent(text5);
+    if (isGridReference(percent)) return percent;
+    const compact = text5.replace(/\s+/g, "");
+    if (!/^[A-Za-z0-9+/_=-]+$/.test(compact) || compact.length < 16) return null;
+    try {
+      const normalized = compact.replace(/-/g, "+").replace(/_/g, "/");
+      const padded = normalized.padEnd(normalized.length + (4 - normalized.length % 4) % 4, "=");
+      const decoded = atob(padded);
+      if (!decoded || decoded.includes("\0") || !isGridReference(decoded)) return null;
+      return decoded;
+    } catch {
+      return null;
+    }
+  }
   function sfraMoreGridEvidence($2, pageUrl) {
     const raw = $2("a.more[data-url]").first().attr("data-url");
     if (!raw) return { start: null, size: null };
+    const decoded = decodeSfraDataUrl(raw);
+    if (!decoded) return { start: null, size: null };
     try {
-      const decoded = decodeURIComponent(raw.replace(/&amp;/g, "&"));
       const url = new URL(decoded, pageUrl);
       const start = url.searchParams.get("start");
       const size = url.searchParams.get("sz");
@@ -15105,8 +15133,8 @@
     });
     return { identities, missingIdentity };
   }
-  function sfraPopularityRuleConfirmed(html3, pageUrl, ruleId) {
-    if (!ruleId) return false;
+  function sfraPopularityRuleStatus(html3, pageUrl, ruleId) {
+    if (!ruleId) return { exposed: false, confirmed: false };
     const $2 = load(html3);
     let exposed = false;
     let selected = null;
@@ -15120,13 +15148,13 @@
       const pressed = (node.attr("aria-pressed") ?? "").toLowerCase() === "true";
       if (tokens.has("selected") || tokens.has("is-selected") || checked || pressed) selected = id;
     });
-    if (!exposed) return false;
-    if (selected && selected !== ruleId) return false;
-    if (selected === ruleId) return true;
+    if (!exposed) return { exposed: false, confirmed: false };
+    if (selected && selected !== ruleId) return { exposed: true, confirmed: false };
+    if (selected === ruleId) return { exposed: true, confirmed: true };
     try {
-      return new URL(pageUrl).searchParams.get("srule") === ruleId;
+      return { exposed: true, confirmed: new URL(pageUrl).searchParams.get("srule") === ruleId };
     } catch {
-      return false;
+      return { exposed: true, confirmed: false };
     }
   }
 
@@ -15713,18 +15741,18 @@
     const className = node.attr("class") ?? "";
     return node.attr("disabled") != null || (node.attr("aria-disabled") ?? "").toLowerCase() === "true" || /(^|\s)(disabled|is-disabled)(\s|$)/i.test(className);
   }
-  function enumerationMatchesListing(pageUrl, declared, enumeratedLinks, context, sfra) {
+  function enumerationClause(pageUrl, declared, enumeratedLinks, context, sfra) {
     const offset = listingOffset(pageUrl, context.knownPageSize ?? null);
-    if (offset == null) return false;
-    if (context.enumeratedBefore != null && context.enumeratedBefore !== offset) return false;
+    if (offset == null) return "offset_unknown";
+    if (context.enumeratedBefore != null && context.enumeratedBefore !== offset) return "offset_gap";
     if (sfra.cards != null) {
-      if (sfra.missingIdentity > 0) return false;
-      if (sfra.dynSize != null && sfra.dynSize !== sfra.cards) return false;
-      if (sfra.cards >= MONITOR_LIMITS.maxProductUrls) return false;
-      return offset + sfra.cards === declared;
+      if (sfra.missingIdentity > 0) return "missing_card_identity";
+      if (sfra.dynSize != null && sfra.dynSize !== sfra.cards) return "rendered_count_disagrees";
+      if (sfra.cards >= MONITOR_LIMITS.maxProductUrls) return "page_bound";
+      return offset + sfra.cards === declared ? "declared_count" : "card_total_disagrees";
     }
-    if (enumeratedLinks >= MONITOR_LIMITS.maxProductUrls) return false;
-    return offset + enumeratedLinks === declared;
+    if (enumeratedLinks >= MONITOR_LIMITS.maxProductUrls) return "page_bound";
+    return offset + enumeratedLinks === declared ? "declared_count" : "link_total_disagrees";
   }
   function isProductImageCarouselControl(node) {
     const className = node.attr("class") ?? "";
@@ -15735,8 +15763,26 @@
     if (/^#carousel-/i.test(href)) return true;
     return false;
   }
-  function continuation(kind, evidence, declaredCount, enumeratedLinks, pageSize, pageUnits, url) {
-    const base = { kind, declaredCount, enumeratedLinks, evidence, pageSize, pageUnits };
+  function continuation(kind, evidence, declaredCount, enumeratedLinks, pageSize, pageUnits, clause, identity, offset, colorIds, url) {
+    const expectedFinalCount = declaredCount != null && offset != null && declaredCount >= offset ? declaredCount - offset : null;
+    const base = {
+      kind,
+      declaredCount,
+      enumeratedLinks,
+      evidence,
+      pageSize,
+      pageUnits,
+      colorIds,
+      completion: {
+        clause,
+        expectedFinalCount,
+        actualFinalCount: pageUnits,
+        declaredTotal: declaredCount,
+        uniqueIdentities: null,
+        identity,
+        termination: evidence
+      }
+    };
     return url ? { ...base, url } : base;
   }
   function listingContinuation(html3, pageUrl, context = {}) {
@@ -15754,15 +15800,18 @@
       missingIdentity: cards?.missingIdentity ?? 0
     };
     const pageUnits = sfra.cards ?? enumeratedLinks;
-    const finish = (kind, evidence, url) => continuation(kind, evidence, declaredCount, enumeratedLinks, pageSize, pageUnits, url);
+    const identity = sfra.cards != null ? "color_card" : "product_link";
+    const colorIds = cards?.identities ?? [];
+    const offset = listingOffset(pageUrl, context.knownPageSize ?? null);
+    const finish = (kind, evidence, clause, url) => continuation(kind, evidence, declaredCount, enumeratedLinks, pageSize, pageUnits, clause, identity, offset, colorIds, url);
     const nextHref = $2("a[rel='next']").attr("href") ?? $2("link[rel='next']").attr("href") ?? null;
     if (nextHref && !/Search-UpdateGrid/i.test(nextHref)) {
       try {
         const next2 = acceptableListingUrl(new URL(nextHref, pageUrl).toString(), pageUrl);
-        if (next2 && !/Search-UpdateGrid/i.test(next2)) return finish("next", "next_page", next2);
-        return finish("unresolved", "unresolved");
+        if (next2 && !/Search-UpdateGrid/i.test(next2)) return finish("next", "next_page", "next_page", next2);
+        return finish("unresolved", "unresolved", "unresolved");
       } catch {
-        return finish("unresolved", "unresolved");
+        return finish("unresolved", "unresolved", "unresolved");
       }
     }
     let currentStart = 0;
@@ -15772,7 +15821,7 @@
       currentStart = Number(current.searchParams.get("start") ?? "0");
       currentPage = Number(current.searchParams.get("page") ?? current.searchParams.get("pageNumber") ?? "1");
     } catch {
-      return finish("unresolved", "unresolved");
+      return finish("unresolved", "unresolved", "unresolved");
     }
     const best = { url: "", rank: -1, found: false };
     let enabledLoadMore = false;
@@ -15824,20 +15873,21 @@
     $2("[aria-current='page']").each((_, element) => {
       if (/^\d+$/.test($2(element).text().replace(/\s+/g, ""))) sawCurrentPage = true;
     });
-    if (best.found) return finish("next", "next_page", best.url);
-    if (enabledLoadMore) return finish("unresolved", "load_more");
+    if (best.found) return finish("next", "next_page", "next_page", best.url);
+    if (enabledLoadMore) return finish("unresolved", "load_more", "load_more");
     if (declaredCount != null) {
-      const matched = enumerationMatchesListing(pageUrl, declaredCount, enumeratedLinks, context, sfra);
-      return matched ? finish("end", "declared_count") : finish("unresolved", declared.conflict ? "declared_conflict" : "declared_mismatch");
+      const clause = enumerationClause(pageUrl, declaredCount, enumeratedLinks, context, sfra);
+      return clause === "declared_count" ? finish("end", "declared_count", clause) : finish("unresolved", declared.conflict ? "declared_conflict" : "declared_mismatch", declared.conflict ? "declared_conflict" : clause);
     }
-    if (disabledForward) return finish("unresolved", declared.conflict ? "declared_conflict" : "unresolved");
-    if (sawEarlierPage) return finish("end", "earlier_page");
-    if (disabledTerminator && sawCurrentPage) return finish("end", "disabled_pager");
-    return finish("unresolved", declared.conflict ? "declared_conflict" : "unresolved");
+    if (disabledForward) return finish("unresolved", declared.conflict ? "declared_conflict" : "unresolved", declared.conflict ? "declared_conflict" : "unresolved");
+    if (sawEarlierPage) return finish("end", "earlier_page", "earlier_page");
+    if (disabledTerminator && sawCurrentPage) return finish("end", "disabled_pager", "disabled_pager");
+    return finish("unresolved", declared.conflict ? "declared_conflict" : "unresolved", declared.conflict ? "declared_conflict" : "unresolved");
   }
   function classifyAssignedStop(input) {
     if (input.cancelled) return { stop: "cancelled", completeCategoryCoverage: false };
     if (input.accessDenied) return { stop: "access_denied", completeCategoryCoverage: false };
+    if (input.batchRejected) return { stop: "interrupted", completeCategoryCoverage: false };
     if (input.safetyBoundHit || input.unresolvedContinuation || input.unreliableRead || input.extractionFailed) {
       return { stop: "partial_sample", completeCategoryCoverage: false };
     }
@@ -15848,12 +15898,38 @@
   }
 
   // prototype/monitor/chrome-companion/src/popularityListing.ts
+  function diagnostic(input) {
+    return { attempted: true, ...input };
+  }
+  function popularityNotProvided() {
+    return {
+      sortDiscovered: false,
+      sortConfirmed: false,
+      attempted: false,
+      pagesRead: 0,
+      declaredDenominator: null,
+      enumeratedDenominator: null,
+      terminalReason: "not_provided",
+      ranking: "rejected"
+    };
+  }
   async function collectSfraPopularity(input) {
     let start;
     try {
       start = new URL(input.categoryUrl);
     } catch {
-      return null;
+      return {
+        listing: null,
+        diagnostic: diagnostic({
+          sortDiscovered: false,
+          sortConfirmed: false,
+          pagesRead: 0,
+          declaredDenominator: null,
+          enumeratedDenominator: null,
+          terminalReason: "request_failed",
+          ranking: "rejected"
+        })
+      };
     }
     start.searchParams.set("srule", input.ruleId);
     start.searchParams.delete("page");
@@ -15866,25 +15942,93 @@
     let enumeratedBefore = 0;
     let denominator = null;
     let confirmed = false;
+    let discovered = false;
     let pages = 0;
+    let terminal = null;
     while (pageUrl && pages < input.maxPages) {
-      if (seen.has(pageUrl)) return null;
+      if (seen.has(pageUrl)) {
+        return {
+          listing: null,
+          diagnostic: diagnostic({
+            sortDiscovered: discovered,
+            sortConfirmed: false,
+            pagesRead: pages,
+            declaredDenominator: denominator,
+            enumeratedDenominator: enumeratedBefore,
+            terminalReason: "repeated_page",
+            ranking: "rejected"
+          })
+        };
+      }
       seen.add(pageUrl);
       pages += 1;
       let page;
       try {
         page = await input.fetchPage(pageUrl);
       } catch {
-        return null;
+        return {
+          listing: null,
+          diagnostic: diagnostic({
+            sortDiscovered: discovered,
+            sortConfirmed: false,
+            pagesRead: pages,
+            declaredDenominator: denominator,
+            enumeratedDenominator: enumeratedBefore,
+            terminalReason: "request_failed",
+            ranking: "rejected"
+          })
+        };
       }
-      if (input.blocked(page.status, page.html)) return null;
-      if (!sfraPopularityRuleConfirmed(page.html, page.url, input.ruleId)) return null;
+      if (input.blocked(page.status, page.html)) {
+        return {
+          listing: null,
+          diagnostic: diagnostic({
+            sortDiscovered: discovered,
+            sortConfirmed: false,
+            pagesRead: pages,
+            declaredDenominator: denominator,
+            enumeratedDenominator: enumeratedBefore,
+            terminalReason: "access_denied",
+            ranking: "rejected"
+          })
+        };
+      }
+      const rule = sfraPopularityRuleStatus(page.html, page.url, input.ruleId);
+      if (rule.exposed) discovered = true;
+      if (!rule.confirmed) {
+        return {
+          listing: null,
+          diagnostic: diagnostic({
+            sortDiscovered: discovered,
+            sortConfirmed: false,
+            pagesRead: pages,
+            declaredDenominator: denominator,
+            enumeratedDenominator: enumeratedBefore,
+            terminalReason: rule.exposed ? "sort_unconfirmed" : "sort_absent",
+            ranking: "rejected"
+          })
+        };
+      }
       confirmed = true;
       const context = { knownPageSize, enumeratedBefore };
       const continuation2 = listingContinuation(page.html, page.url, context);
+      terminal = continuation2;
       if (continuation2.pageSize != null) knownPageSize = continuation2.pageSize;
       if (denominator == null) denominator = continuation2.declaredCount;
-      else if (continuation2.declaredCount != null && continuation2.declaredCount !== denominator) return null;
+      else if (continuation2.declaredCount != null && continuation2.declaredCount !== denominator) {
+        return {
+          listing: null,
+          diagnostic: diagnostic({
+            sortDiscovered: discovered,
+            sortConfirmed: confirmed,
+            pagesRead: pages,
+            declaredDenominator: denominator,
+            enumeratedDenominator: enumeratedBefore,
+            terminalReason: "denominator_conflict",
+            ranking: "rejected"
+          })
+        };
+      }
       const cards = sfraGridColorCards(load(page.html));
       cards.identities.forEach((pid, index2) => {
         const position = enumeratedBefore + index2 + 1;
@@ -15895,9 +16039,23 @@
         pageUrl = continuation2.url;
         continue;
       }
-      if (continuation2.kind !== "end" || continuation2.evidence !== "declared_count") return null;
+      if (continuation2.kind !== "end" || continuation2.evidence !== "declared_count") {
+        const reason = continuation2.evidence === "declared_mismatch" ? "declared_mismatch" : continuation2.evidence === "declared_conflict" ? "declared_conflict" : "incomplete";
+        return {
+          listing: null,
+          diagnostic: diagnostic({
+            sortDiscovered: discovered,
+            sortConfirmed: confirmed,
+            pagesRead: pages,
+            declaredDenominator: denominator,
+            enumeratedDenominator: enumeratedBefore,
+            terminalReason: reason,
+            ranking: "rejected"
+          })
+        };
+      }
       const complete = confirmed && denominator != null && enumeratedBefore === denominator && positions.size > 0 && positions.size <= denominator;
-      return {
+      const listing = {
         ruleId: input.ruleId,
         sortConfirmed: true,
         complete,
@@ -15905,8 +16063,31 @@
         enumeratedCards: enumeratedBefore,
         positions
       };
+      return {
+        listing: complete ? listing : null,
+        diagnostic: diagnostic({
+          sortDiscovered: discovered,
+          sortConfirmed: true,
+          pagesRead: pages,
+          declaredDenominator: denominator,
+          enumeratedDenominator: enumeratedBefore,
+          terminalReason: complete ? "declared_count" : "incomplete",
+          ranking: complete ? "accepted" : "rejected"
+        })
+      };
     }
-    return null;
+    return {
+      listing: null,
+      diagnostic: diagnostic({
+        sortDiscovered: discovered,
+        sortConfirmed: confirmed,
+        pagesRead: pages,
+        declaredDenominator: denominator,
+        enumeratedDenominator: enumeratedBefore,
+        terminalReason: terminal?.kind === "next" ? "page_bound" : "page_bound",
+        ranking: "rejected"
+      })
+    };
   }
   function bestFamilyCardPosition(positions, familyId) {
     if (!familyId) return null;
@@ -16041,6 +16222,20 @@
   }
 
   // prototype/monitor/chrome-companion/src/assignedCollection.ts
+  function companionCategoryFinish(report) {
+    return {
+      categoryUrl: report.categoryUrl,
+      pagesRead: report.pagesRead,
+      naturalEnd: report.naturalEnd,
+      safetyBoundHit: report.safetyBoundHit,
+      accessDenied: report.accessDenied,
+      reason: report.coverageReason,
+      declaredListingCount: report.declaredListingCount,
+      enumeratedProductLinks: report.enumeratedProductLinks,
+      ...report.completion ? { completion: report.completion } : {},
+      popularity: report.popularity
+    };
+  }
   function absorbColorPage(target, next2) {
     const incoming = (next2.variants ?? []).map((variant) => ({
       ...variant,
@@ -16090,6 +16285,7 @@
     let cancelled = false;
     let unreliableRead = false;
     let extractionFailed = false;
+    let batchRejected = false;
     let pending = [];
     const pendingKeys = /* @__PURE__ */ new Set();
     let pendingCategory = "";
@@ -16097,18 +16293,25 @@
       input.onDiagnostic?.({ kind, url, message });
     };
     const flush = async () => {
-      if (pending.length === 0) return;
+      if (pending.length === 0 || batchRejected) return;
       const batch = pending;
       pending = [];
       pendingKeys.clear();
       const timeoutMs = timeoutWithinDeadline(timeouts.batchMs, deadlineAt, now());
-      await raceTimeout(
-        input.submitBatch(
-          batch.map((item) => item.family),
-          batch[0]?.categoryUrl ?? pendingCategory
-        ),
-        timeoutMs
-      );
+      try {
+        await raceTimeout(
+          input.submitBatch(
+            batch.map((item) => item.family),
+            batch[0]?.categoryUrl ?? pendingCategory
+          ),
+          timeoutMs
+        );
+      } catch (error) {
+        batchRejected = true;
+        const message = error instanceof Error ? error.message : "batch rejected";
+        errors.push({ url: batch[0]?.categoryUrl ?? pendingCategory, message });
+        note("batch-rejected", batch[0]?.categoryUrl ?? pendingCategory, message);
+      }
     };
     const bounded = () => families.length >= bounds.maxFamilies || requests >= bounds.maxRequests || now() >= deadlineAt || now() - started >= bounds.maxDurationMs;
     const readPage = async (url, kind) => {
@@ -16135,7 +16338,7 @@
       }
     };
     for (const categoryUrl of categories) {
-      if (accessDenied || cancelled || safetyBoundHit) break;
+      if (accessDenied || cancelled || safetyBoundHit || batchRejected) break;
       let pageUrl = categoryUrl;
       const seenPages = /* @__PURE__ */ new Set();
       pendingCategory = categoryUrl;
@@ -16151,9 +16354,10 @@
       let paginationSafetyBound = false;
       let requestSafetyBound = false;
       let popularity = null;
+      let popularityDiagnostic = popularityNotProvided();
       if (input.popularityRule && !accessDenied && !cancelled && !safetyBoundHit) {
         let popularityRequests = 0;
-        popularity = await collectSfraPopularity({
+        const walk = await collectSfraPopularity({
           categoryUrl,
           ruleId: input.popularityRule,
           maxPages: bounds.maxListingPagesPerCategory,
@@ -16165,6 +16369,12 @@
             return readPage(url, "listing");
           }
         }).catch(() => null);
+        popularity = walk?.listing ?? null;
+        popularityDiagnostic = walk?.diagnostic ?? {
+          ...popularityNotProvided(),
+          attempted: true,
+          terminalReason: "request_failed"
+        };
         if (popularityRequests > 0 && requests >= bounds.maxRequests) {
           requestSafetyBound = true;
           categoryBound = true;
@@ -16173,11 +16383,14 @@
       }
       let naturalEndEvidence = null;
       let paginationTermination = null;
+      let terminalCompletion = null;
+      const colorIdentities = /* @__PURE__ */ new Set();
+      let sawColorCards = false;
       let extractionFailures = 0;
       let requestTimeouts = 0;
       let collectorStopReason = null;
       let categoryFamilies = 0;
-      while (pageUrl && !accessDenied && !cancelled && !safetyBoundHit) {
+      while (pageUrl && !accessDenied && !cancelled && !safetyBoundHit && !batchRejected) {
         if (seenPages.has(pageUrl) || pagesRead >= bounds.maxListingPagesPerCategory) {
           categoryBound = true;
           paginationSafetyBound = true;
@@ -16319,17 +16532,26 @@
             }
           }
           if (pending.length >= 10) await flush();
+          if (batchRejected) break;
         }
-        if (accessDenied || cancelled || safetyBoundHit) break;
+        if (batchRejected || accessDenied || cancelled || safetyBoundHit) break;
         const continuation2 = listingContinuation(page.html, page.url, {
           knownPageSize,
           enumeratedBefore
         });
         if (continuation2.pageSize != null) knownPageSize = continuation2.pageSize;
         enumeratedBefore += continuation2.pageUnits;
+        if (continuation2.completion.identity === "color_card") {
+          sawColorCards = true;
+          for (const pid of continuation2.colorIds) colorIdentities.add(pid);
+        }
         declaredListingCount2 = continuation2.declaredCount;
         naturalEndEvidence = continuation2.evidence;
         paginationTermination = continuation2.evidence;
+        terminalCompletion = {
+          ...continuation2.completion,
+          uniqueIdentities: sawColorCards ? colorIdentities.size : enumeratedProductLinks
+        };
         if (continuation2.kind === "next" && continuation2.url) {
           pageUrl = continuation2.url;
           continue;
@@ -16343,6 +16565,8 @@
         collectorStopReason ??= "natural_end";
         pageUrl = null;
       }
+      await flush();
+      if (batchRejected) collectorStopReason = "batch_rejected";
       let categoryId = null;
       try {
         categoryId = decodeURIComponent(new URL(categoryUrl).pathname).replace(/^\/+/, "").toLowerCase().slice(0, 200);
@@ -16360,7 +16584,7 @@
         enumeratedProductLinks,
         uniqueFamilies: categoryFamilies,
         naturalEndEvidence,
-        coverageReason: coverageReason({
+        coverageReason: batchRejected ? "unconfirmed" : coverageReason({
           accessDenied: categoryDenied,
           requestTimeouts,
           extractionFailures,
@@ -16374,9 +16598,10 @@
         paginationTermination,
         extractionFailures,
         requestTimeouts,
-        collectorStopReason
+        collectorStopReason,
+        completion: terminalCompletion,
+        popularity: popularityDiagnostic
       });
-      await flush();
     }
     await flush();
     const classified = classifyAssignedStop({
@@ -16387,7 +16612,8 @@
       accessDenied,
       cancelled,
       unreliableRead,
-      extractionFailed
+      extractionFailed,
+      batchRejected
     });
     return {
       stop: classified.stop,
@@ -17667,16 +17893,7 @@
       jobId,
       sourceId,
       result.stop,
-      result.categories.map((report) => ({
-        categoryUrl: report.categoryUrl,
-        pagesRead: report.pagesRead,
-        naturalEnd: report.naturalEnd,
-        safetyBoundHit: report.safetyBoundHit,
-        accessDenied: report.accessDenied,
-        reason: report.coverageReason,
-        declaredListingCount: report.declaredListingCount,
-        enumeratedProductLinks: report.enumeratedProductLinks
-      }))
+      result.categories.map((report) => companionCategoryFinish(report))
     );
     await writeDiagnostic({
       jobId,

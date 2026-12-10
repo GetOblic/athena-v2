@@ -5,7 +5,12 @@
  * A missing next control is partial coverage unless pagination or the listing count verifies the end.
  */
 
-import { coverageReason, type CoverageReasonToken } from "@/lib/monitor/coverageDiagnostic";
+import {
+  coverageReason,
+  type CoverageReasonToken,
+  type ListingCompletionDiagnostic,
+  type PopularityCoverageDiagnostic,
+} from "@/lib/monitor/coverageDiagnostic";
 import { mergeVariantEvidence } from "@/lib/monitor/variantEvidence";
 import { MONITOR_LIMITS } from "../../limits";
 import { accessBlockReason, collectCategoryGridLinks } from "./access";
@@ -16,7 +21,7 @@ import {
   type AssignedStop,
 } from "./collectionPlan";
 import type { FamilyObservation } from "./model";
-import { bestFamilyCardPosition, collectSfraPopularity } from "./popularityListing";
+import { bestFamilyCardPosition, collectSfraPopularity, popularityNotProvided } from "./popularityListing";
 import {
   ACQUISITION_TIMEOUTS_MS,
   isAcquisitionRequestError,
@@ -50,8 +55,38 @@ export type AssignedCollectionResult = {
     extractionFailures: number;
     requestTimeouts: number;
     collectorStopReason: string | null;
+    completion: ListingCompletionDiagnostic | null;
+    popularity: PopularityCoverageDiagnostic;
   }>;
 };
+
+export function companionCategoryFinish(
+  report: AssignedCollectionResult["categories"][number],
+): {
+  categoryUrl: string;
+  pagesRead: number;
+  naturalEnd: boolean;
+  safetyBoundHit: boolean;
+  accessDenied: boolean;
+  reason: CoverageReasonToken;
+  declaredListingCount: number | null;
+  enumeratedProductLinks: number;
+  completion?: ListingCompletionDiagnostic;
+  popularity?: PopularityCoverageDiagnostic;
+} {
+  return {
+    categoryUrl: report.categoryUrl,
+    pagesRead: report.pagesRead,
+    naturalEnd: report.naturalEnd,
+    safetyBoundHit: report.safetyBoundHit,
+    accessDenied: report.accessDenied,
+    reason: report.coverageReason,
+    declaredListingCount: report.declaredListingCount,
+    enumeratedProductLinks: report.enumeratedProductLinks,
+    ...(report.completion ? { completion: report.completion } : {}),
+    popularity: report.popularity,
+  };
+}
 
 function absorbColorPage(target: FamilyObservation, next: FamilyObservation): void {
   const incoming = (next.variants ?? []).map((variant) => ({
@@ -196,10 +231,11 @@ export async function runAssignedCollection(input: {
     let enumeratedBefore = 0;
     let paginationSafetyBound = false;
     let requestSafetyBound = false;
-    let popularity: Awaited<ReturnType<typeof collectSfraPopularity>> = null;
+    let popularity: Awaited<ReturnType<typeof collectSfraPopularity>>["listing"] = null;
+    let popularityDiagnostic = popularityNotProvided();
     if (input.popularityRule && !accessDenied && !cancelled && !safetyBoundHit) {
       let popularityRequests = 0;
-      popularity = await collectSfraPopularity({
+      const walk = await collectSfraPopularity({
         categoryUrl,
         ruleId: input.popularityRule,
         maxPages: bounds.maxListingPagesPerCategory,
@@ -211,6 +247,12 @@ export async function runAssignedCollection(input: {
           return readPage(url, "listing");
         },
       }).catch(() => null);
+      popularity = walk?.listing ?? null;
+      popularityDiagnostic = walk?.diagnostic ?? {
+        ...popularityNotProvided(),
+        attempted: true,
+        terminalReason: "request_failed",
+      };
       if (popularityRequests > 0 && requests >= bounds.maxRequests) {
         requestSafetyBound = true;
         categoryBound = true;
@@ -219,6 +261,9 @@ export async function runAssignedCollection(input: {
     }
     let naturalEndEvidence: string | null = null;
     let paginationTermination: string | null = null;
+    let terminalCompletion: ListingCompletionDiagnostic | null = null;
+    const colorIdentities = new Set<string>();
+    let sawColorCards = false;
     let extractionFailures = 0;
     let requestTimeouts = 0;
     let collectorStopReason: string | null = null;
@@ -377,9 +422,17 @@ export async function runAssignedCollection(input: {
       });
       if (continuation.pageSize != null) knownPageSize = continuation.pageSize;
       enumeratedBefore += continuation.pageUnits;
+      if (continuation.completion.identity === "color_card") {
+        sawColorCards = true;
+        for (const pid of continuation.colorIds) colorIdentities.add(pid);
+      }
       declaredListingCount = continuation.declaredCount;
       naturalEndEvidence = continuation.evidence;
       paginationTermination = continuation.evidence;
+      terminalCompletion = {
+        ...continuation.completion,
+        uniqueIdentities: sawColorCards ? colorIdentities.size : enumeratedProductLinks,
+      };
       if (continuation.kind === "next" && continuation.url) {
         pageUrl = continuation.url;
         continue;
@@ -431,6 +484,8 @@ export async function runAssignedCollection(input: {
       extractionFailures,
       requestTimeouts,
       collectorStopReason,
+      completion: terminalCompletion,
+      popularity: popularityDiagnostic,
     });
   }
 

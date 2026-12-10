@@ -121,6 +121,14 @@ function sameOrganization(record: { organizationId?: string | null }, organizati
   return (record.organizationId ?? null) === organizationId;
 }
 
+/**
+ * Weekly eligibility stays the caller's complete flag.
+ * That flag is listing discovery completeness: every selected category reached a natural listing end.
+ * Product-family rows are only families that were collected. A later complete week records an absent prior family as missing.
+ * Observed color and variant coverage is copied. UNKNOWN and CONFLICTING stay those states and are not treated as available or unavailable.
+ * Popularity listing completeness is optional. A rejected or incomplete ranking stores no rank and does not block the baseline.
+ * A finalized complete manifest for the same organization, source, week, and category is reused. Another organization does not read it.
+ */
 export async function persistBrowserWeeklyBaseline(input: {
   store: MonitorStore;
   organizationId: string;
