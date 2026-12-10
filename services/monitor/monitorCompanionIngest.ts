@@ -7,6 +7,9 @@
 import { randomUUID } from "node:crypto";
 
 import { selectableCategoryName } from "@/lib/monitor/categoryLabel";
+import { collectorOwns } from "@/lib/monitor/collectorOwnership";
+import { mergeVariantEvidence } from "@/lib/monitor/variantEvidence";
+import { companionVersionAccepted } from "@/lib/monitor/companionCommandProtocol";
 import { mergeCategoryCoverageDiagnostics } from "@/lib/monitor/coverageDiagnostic";
 import {
   BROWSER_COMPANION_ACTOR,
@@ -54,6 +57,7 @@ const BATCH_CHARS = 200_000;
 const FUTURE_SKEW_MS = 5 * 60 * 1000;
 const MAX_AGE_MS = 48 * 60 * 60 * 1000;
 const BATCH_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{7,79}$/;
+const COLLECTOR_SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{7,80}$/;
 const SFRA_PRODUCT = /-\d{12,}\.html$/i;
 
 export const COMPANION_ACQUISITION_CONTRACT = "m36";
@@ -258,7 +262,51 @@ function progressFrom(job: MonitorJob, patch: Partial<MonitorProgress>): Monitor
     ...patch,
     acquisitionMode: "BROWSER_COMPANION",
     acceptedBatchIds: patch.acceptedBatchIds ?? job.progress.acceptedBatchIds,
+    collectorOwner: patch.collectorOwner ?? job.progress.collectorOwner,
+    categoryCoverageDiagnostics: patch.categoryCoverageDiagnostics ?? job.progress.categoryCoverageDiagnostics,
   };
+}
+
+function readCollectorSession(value: unknown): string | null {
+  if (value == null || value === "") return null;
+  if (typeof value !== "string" || !COLLECTOR_SESSION_ID.test(value)) {
+    throw new MonitorOperationError("INVALID_REQUEST", "Collector session is invalid.");
+  }
+  return value;
+}
+
+function readExtensionVersion(value: unknown): string | null {
+  if (value == null || value === "") return null;
+  if (typeof value !== "string" || !companionVersionAccepted(value)) {
+    throw new MonitorOperationError("INVALID_REQUEST", "Extension version is invalid.");
+  }
+  return value;
+}
+
+async function claimExecutionCollector(input: {
+  store: MonitorStore;
+  organizationId: string;
+  jobId: string;
+  collectorSession: unknown;
+  extensionVersion: unknown;
+}): Promise<MonitorJob> {
+  const claim = await input.store.claimBrowserCollector({
+    organizationId: input.organizationId,
+    jobId: input.jobId,
+    sessionId: readCollectorSession(input.collectorSession),
+    extensionVersion: readExtensionVersion(input.extensionVersion),
+  });
+  if (claim.outcome === "rejected") {
+    throw new MonitorOperationError("COLLECTOR_REJECTED", "Another collector owns this execution.");
+  }
+  if (claim.outcome === "unavailable" || !claim.job) throw new MonitorOperationError("NOT_FOUND");
+  if (claim.outcome === "closed") {
+    if (claim.job.cancellationRequestedAt || claim.job.status === "cancelled") {
+      throw new MonitorOperationError("CANCELLED", "The search was cancelled.");
+    }
+    throw new MonitorOperationError("NOT_CANCELLABLE", "This collection is no longer accepting observations.");
+  }
+  return claim.job;
 }
 
 export async function readCompanionAssignment(input: {
@@ -373,7 +421,9 @@ export async function ingestCompanionBatch(input: {
   batchId: string;
   observations: CompanionObservationInput[];
   contract?: unknown;
-}): Promise<{ inserted: number; duplicate: boolean; repeatedLabels: string[] }> {
+  collectorSession?: unknown;
+  extensionVersion?: unknown;
+}): Promise<{ inserted: number; merged: number; duplicate: boolean; repeatedLabels: string[] }> {
   const credential = await resolveCompanionCredential(input);
   if (!BATCH_ID.test(input.batchId)) {
     throw new MonitorOperationError("INVALID_REQUEST", "Batch identity is invalid.");
@@ -384,6 +434,14 @@ export async function ingestCompanionBatch(input: {
   if (JSON.stringify(input.observations).length > BATCH_CHARS) {
     throw new MonitorOperationError("BATCH_BOUND", "The companion batch exceeds the bound.");
   }
+  await ownedBrowserJob(input.store, credential.organizationId, input.jobId);
+  await claimExecutionCollector({
+    store: input.store,
+    organizationId: credential.organizationId,
+    jobId: input.jobId,
+    collectorSession: input.collectorSession,
+    extensionVersion: input.extensionVersion,
+  });
   const job = await ownedBrowserJob(input.store, credential.organizationId, input.jobId);
   if (job.cancellationRequestedAt || job.status === "cancelled") {
     throw new MonitorOperationError("CANCELLED", "The search was cancelled.");
@@ -399,7 +457,7 @@ export async function ingestCompanionBatch(input: {
   }
   const knownBatches = job.progress.acceptedBatchIds ?? [];
   if (knownBatches.includes(input.batchId)) {
-    return { inserted: 0, duplicate: true, repeatedLabels: [] };
+    return { inserted: 0, merged: 0, duplicate: true, repeatedLabels: [] };
   }
   const coverageNow = alignedCoverage(job);
   const assigned = openRetailer(coverageNow);
@@ -451,6 +509,24 @@ export async function ingestCompanionBatch(input: {
       throw new MonitorOperationError("INVALID_OBSERVATION", "Observation timestamp is outside the collection window.");
     }
     const evidence = readBrowserFamilyEvidence(raw, sourceId);
+    if (evidence) {
+      evidence.variants = mergeVariantEvidence(
+        evidence.variants.map((variant) =>
+          "observedAt" in variant && typeof (variant as { observedAt?: unknown }).observedAt === "string"
+            ? variant
+            : { ...variant, observedAt },
+        ),
+        [],
+      ).map((variant) => ({
+        optionId: variant.optionId,
+        ref: null,
+        colorId: variant.colorId,
+        state: variant.state,
+        ...(variant.lengthId ? { lengthId: variant.lengthId } : {}),
+        ...(variant.values ? { values: variant.values } : {}),
+        ...(variant.observedAt ? { observedAt: variant.observedAt } : {}),
+      }));
+    }
     const normalized = normalizeMonitorObservationDraft(
       {
         sourceId,
@@ -509,6 +585,11 @@ export async function ingestCompanionBatch(input: {
         adapterId: "sfra",
         adapterVersion: MONITOR_ADAPTER_VERSION,
         parserVersion: SFRA_COMPANION_PARSER_VERSION,
+        collectorSessionId: job.progress.collectorOwner?.sessionId ?? null,
+        ...(job.progress.collectorOwner?.extensionVersion
+          ? { extensionVersion: job.progress.collectorOwner.extensionVersion }
+          : {}),
+        batchId: input.batchId,
       },
     });
   }
@@ -564,6 +645,7 @@ export async function ingestCompanionBatch(input: {
   });
   return {
     inserted: published.inserted,
+    merged: published.merged,
     duplicate: false,
     repeatedLabels: [...new Set(repeatedLabels)],
   };
@@ -864,10 +946,37 @@ export async function finishCompanionCollection(input: {
   now: Date;
   jobId: string;
   report: CompanionFinishReport;
+  collectorSession?: unknown;
+  extensionVersion?: unknown;
 }): Promise<MonitorJob> {
   const credential = await resolveCompanionCredential(input);
+  const sessionId = readCollectorSession(input.collectorSession);
+  const extensionVersion = readExtensionVersion(input.extensionVersion);
   await input.store.recoverExpired();
-  const job = await ownedBrowserJob(input.store, credential.organizationId, input.jobId);
+  const owned = await ownedBrowserJob(input.store, credential.organizationId, input.jobId);
+  if (owned.status !== "processing" && owned.status !== "queued") {
+    if (owned.progress.collectorOwner && !collectorOwns(owned.progress.collectorOwner, sessionId)) {
+      throw new MonitorOperationError("COLLECTOR_REJECTED", "Another collector owns this execution.");
+    }
+    return owned;
+  }
+  const claim = await input.store.claimBrowserCollector({
+    organizationId: credential.organizationId,
+    jobId: input.jobId,
+    sessionId,
+    extensionVersion,
+  });
+  if (claim.outcome === "rejected") {
+    throw new MonitorOperationError("COLLECTOR_REJECTED", "Another collector owns this execution.");
+  }
+  if (claim.outcome === "unavailable" || !claim.job) throw new MonitorOperationError("NOT_FOUND");
+  if (claim.outcome === "closed") {
+    if (claim.job.progress.collectorOwner && !collectorOwns(claim.job.progress.collectorOwner, sessionId)) {
+      throw new MonitorOperationError("COLLECTOR_REJECTED", "Another collector owns this execution.");
+    }
+    return claim.job;
+  }
+  const job = claim.job;
   if (job.status !== "processing" && job.status !== "queued") return job;
   if (!job.claimToken) throw new MonitorOperationError("STALE_CLAIM");
   const required = job.configurationSnapshot.sources.length;

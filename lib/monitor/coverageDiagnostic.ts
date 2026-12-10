@@ -14,6 +14,8 @@ export const COVERAGE_REASON_TOKENS = [
   "request_timeout",
   "access_denied",
   "unconfirmed_natural_end",
+  /** The finish named a category and did not supply a known reason. Counts stay null when absent. */
+  "unconfirmed",
 ] as const;
 
 export type CoverageReasonToken = (typeof COVERAGE_REASON_TOKENS)[number];
@@ -21,9 +23,10 @@ export type CoverageReasonToken = (typeof COVERAGE_REASON_TOKENS)[number];
 export type CategoryCoverageDiagnostic = {
   categoryUrl: string;
   reason: CoverageReasonToken;
-  pagesRead: number;
+  /** Null when the finish did not supply a count. Zero is not invented. */
+  pagesRead: number | null;
   declaredListingCount: number | null;
-  enumeratedProductLinks: number;
+  enumeratedProductLinks: number | null;
 };
 
 const NATURAL = new Set(["declared_count", "earlier_page", "disabled_pager", "natural_end"]);
@@ -53,6 +56,17 @@ export function isCoverageReason(value: unknown): value is CoverageReasonToken {
   return typeof value === "string" && (COVERAGE_REASON_TOKENS as readonly string[]).includes(value);
 }
 
+function boundedCount(value: unknown, max: number): number | null {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value > max) return null;
+  return value;
+}
+
+function categoryUrlOf(value: unknown): string | null {
+  if (typeof value !== "string" || !value.startsWith("https://")) return null;
+  if (value.includes("<") || value.length > 300) return null;
+  return value;
+}
+
 /** One diagnostic per category, matching the companion evidence cap. No HTML. */
 export const COVERAGE_DIAGNOSTIC_LIMIT = 8;
 
@@ -64,25 +78,62 @@ export function parseCategoryCoverageDiagnostic(report: {
   enumeratedProductLinks?: unknown;
 }): CategoryCoverageDiagnostic | null {
   if (!isCoverageReason(report.reason)) return null;
-  if (typeof report.categoryUrl !== "string" || !report.categoryUrl.startsWith("https://")) return null;
-  if (report.categoryUrl.includes("<") || report.categoryUrl.length > 300) return null;
-  if (typeof report.pagesRead !== "number" || !Number.isInteger(report.pagesRead) || report.pagesRead < 0 || report.pagesRead > 25) {
-    return null;
-  }
-  const declared = report.declaredListingCount;
-  const enumerated = report.enumeratedProductLinks;
-  if (declared != null && (typeof declared !== "number" || !Number.isInteger(declared) || declared < 0 || declared > 100000)) {
-    return null;
-  }
-  if (typeof enumerated !== "number" || !Number.isInteger(enumerated) || enumerated < 0 || enumerated > 100000) {
-    return null;
+  const categoryUrl = categoryUrlOf(report.categoryUrl);
+  const pagesRead = boundedCount(report.pagesRead, 25);
+  const enumeratedProductLinks = boundedCount(report.enumeratedProductLinks, 100000);
+  if (!categoryUrl || pagesRead == null || enumeratedProductLinks == null) return null;
+  const declaredListingCount = boundedCount(report.declaredListingCount, 100000);
+  if (report.declaredListingCount != null && declaredListingCount == null) return null;
+  return {
+    categoryUrl,
+    reason: report.reason,
+    pagesRead,
+    declaredListingCount,
+    enumeratedProductLinks,
+  };
+}
+
+/**
+ * A finish that names a category is retained.
+ * A legacy or incomplete payload uses `unconfirmed` and does not receive invented counts.
+ */
+export function retainFinishCoverageDiagnostic(report: {
+  categoryUrl?: unknown;
+  reason?: unknown;
+  pagesRead?: unknown;
+  declaredListingCount?: unknown;
+  enumeratedProductLinks?: unknown;
+}): CategoryCoverageDiagnostic | null {
+  const categoryUrl = categoryUrlOf(report.categoryUrl);
+  if (!categoryUrl) return null;
+  return {
+    categoryUrl,
+    reason: isCoverageReason(report.reason) ? report.reason : "unconfirmed",
+    pagesRead: boundedCount(report.pagesRead, 25),
+    declaredListingCount: boundedCount(report.declaredListingCount, 100000),
+    enumeratedProductLinks: boundedCount(report.enumeratedProductLinks, 100000),
+  };
+}
+
+function preferDiagnostic(
+  current: CategoryCoverageDiagnostic | undefined,
+  incoming: CategoryCoverageDiagnostic,
+): CategoryCoverageDiagnostic {
+  if (!current) return incoming;
+  if (incoming.reason === "unconfirmed" && current.reason !== "unconfirmed") {
+    return {
+      ...current,
+      pagesRead: incoming.pagesRead ?? current.pagesRead,
+      declaredListingCount: incoming.declaredListingCount ?? current.declaredListingCount,
+      enumeratedProductLinks: incoming.enumeratedProductLinks ?? current.enumeratedProductLinks,
+    };
   }
   return {
-    categoryUrl: report.categoryUrl,
-    reason: report.reason,
-    pagesRead: report.pagesRead,
-    declaredListingCount: typeof declared === "number" ? declared : null,
-    enumeratedProductLinks: enumerated,
+    categoryUrl: incoming.categoryUrl,
+    reason: incoming.reason,
+    pagesRead: incoming.pagesRead ?? current.pagesRead,
+    declaredListingCount: incoming.declaredListingCount ?? current.declaredListingCount,
+    enumeratedProductLinks: incoming.enumeratedProductLinks ?? current.enumeratedProductLinks,
   };
 }
 
@@ -99,13 +150,13 @@ export function mergeCategoryCoverageDiagnostics(
 ): CategoryCoverageDiagnostic[] {
   const byUrl = new Map<string, CategoryCoverageDiagnostic>();
   for (const item of existing ?? []) {
-    const parsed = parseCategoryCoverageDiagnostic(item);
+    const parsed = retainFinishCoverageDiagnostic(item);
     if (parsed) byUrl.set(parsed.categoryUrl, parsed);
   }
   for (const item of incoming) {
-    const parsed = parseCategoryCoverageDiagnostic(item);
+    const parsed = retainFinishCoverageDiagnostic(item);
     if (!parsed) continue;
-    byUrl.set(parsed.categoryUrl, parsed);
+    byUrl.set(parsed.categoryUrl, preferDiagnostic(byUrl.get(parsed.categoryUrl), parsed));
   }
   return [...byUrl.values()]
     .sort((left, right) => left.categoryUrl.localeCompare(right.categoryUrl))

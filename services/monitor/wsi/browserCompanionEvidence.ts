@@ -60,20 +60,23 @@ function readVariants(value: unknown): WeeklyVariantFact[] {
     if (!item || typeof item !== "object" || Array.isArray(item)) invalid("Variant is invalid.");
     const record = item as Record<string, unknown>;
     for (const key of Object.keys(record)) {
-      if (!["colorId", "optionId", "lengthId", "state"].includes(key)) invalid("Variant evidence is not accepted.");
+      if (!["colorId", "optionId", "lengthId", "state", "observedAt"].includes(key)) invalid("Variant evidence is not accepted.");
     }
     if (typeof record.optionId !== "string" || !ID.test(record.optionId)) invalid("Variant identity is invalid.");
     if (typeof record.colorId !== "string" || !ID.test(record.colorId)) invalid("Variant color is invalid.");
     const lengthId = record.lengthId == null ? null : record.lengthId;
     if (lengthId != null && (typeof lengthId !== "string" || !ID.test(lengthId))) invalid("Variant length is invalid.");
     const state = variantState(record.state);
-    const fact: WeeklyVariantFact = {
+    const observedAt =
+      typeof record.observedAt === "string" && Number.isFinite(Date.parse(record.observedAt)) ? record.observedAt : undefined;
+    const fact: WeeklyVariantFact & { observedAt?: string } = {
       optionId: record.optionId,
       ref: null,
       colorId: record.colorId,
       state,
       ...(lengthId ? { lengthId } : {}),
       ...(state === "CONFLICTING" ? { values: ["AVAILABLE", "UNAVAILABLE"] as WeeklyVariantState[] } : {}),
+      ...(observedAt ? { observedAt } : {}),
     };
     facts.push(fact);
   }

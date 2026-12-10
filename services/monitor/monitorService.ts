@@ -784,6 +784,8 @@ export function createMonitorService(deps: {
       batchId: string;
       observations: CompanionObservationInput[];
       contract?: unknown;
+      collectorSession?: unknown;
+      extensionVersion?: unknown;
     }) {
       return ingestCompanionBatch({
         store,
@@ -794,6 +796,8 @@ export function createMonitorService(deps: {
         batchId: input.batchId,
         observations: input.observations,
         contract: input.contract,
+        collectorSession: input.collectorSession,
+        extensionVersion: input.extensionVersion,
       });
     },
 
@@ -801,6 +805,8 @@ export function createMonitorService(deps: {
       token: string;
       jobId: string;
       report: CompanionFinishReport;
+      collectorSession?: unknown;
+      extensionVersion?: unknown;
     }) {
       return finishCompanionCollection({
         store,
@@ -809,6 +815,8 @@ export function createMonitorService(deps: {
         now: now(),
         jobId: assertUuid(input.jobId),
         report: input.report,
+        collectorSession: input.collectorSession,
+        extensionVersion: input.extensionVersion,
       });
     },
 

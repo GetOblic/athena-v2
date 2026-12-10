@@ -1073,9 +1073,11 @@ export function assertWeeklyRecord(record: WeeklyIndicatorRecord): void {
         !diagnostic.categoryUrl.startsWith("https://") ||
         diagnostic.categoryUrl.includes("<") ||
         diagnostic.categoryUrl.length > 300 ||
+        typeof diagnostic.pagesRead !== "number" ||
         !Number.isInteger(diagnostic.pagesRead) ||
         diagnostic.pagesRead < 0 ||
-        diagnostic.pagesRead > 25
+        diagnostic.pagesRead > 25 ||
+        typeof diagnostic.enumeratedProductLinks !== "number"
       ) {
         throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
       }

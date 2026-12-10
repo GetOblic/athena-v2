@@ -6,6 +6,7 @@ import { watchingRecommendation } from "@/lib/monitor/commercialLanguage";
 import { commercialReadingCategory } from "@/lib/monitor/commercialFixtures";
 import { findCommercialReading, sameCommercialProduct } from "@/lib/monitor/commercialMatch";
 import { commercialJoinKey, type CommercialReading } from "@/lib/monitor/commercialIntelligence";
+import { summarizeWorthWatching } from "@/lib/monitor/worthWatchingSummary";
 import { IntelligenceLoadingPanel } from "@/components/monitor/MonitorPendingNotice";
 import { humanCategoryLabel, type ResultsScopeDescription } from "@/lib/monitor/monitorDashboard";
 import { CUSTOMER_RESULT_HISTORY_FILTERS } from "@/lib/monitor/historicalIntelligence";
@@ -98,6 +99,8 @@ export function IntelligenceResults({
   analysisWatching = [],
   modelsAnalyzed = null,
   detectedOpportunities = null,
+  executionSourceIds,
+  popularityStates = [],
 }: {
   copy: TenantMessages["monitor"];
   locale: string;
@@ -139,6 +142,10 @@ export function IntelligenceResults({
   modelsAnalyzed?: number | null;
   /** Unfiltered qualifying opportunity count when the loaded execution already has one. */
   detectedOpportunities?: number | null;
+  /** Retailers on the selected execution. The summary does not wait for the monitor commercial array. */
+  executionSourceIds?: readonly string[];
+  /** Popularity states from this execution's readings. Empty while that response is still loading. */
+  popularityStates?: readonly string[];
 }) {
   const view = copy.intelligence.resultsView;
   const coversProduct = (reading: CommercialReading, card: { sourceId: string; productUrl: string | null }) =>
@@ -159,12 +166,24 @@ export function IntelligenceResults({
     return !results.some((card) => coversProduct(reading, card));
   });
   const watching = latest ? alsoWorthWatching([...analysisWatching, ...fixtureReadings]) : [];
+  const executionSummary = executionSourceIds
+    ? summarizeWorthWatching({
+        loading,
+        sourceIds: executionSourceIds,
+        candidates: watching.length,
+        observedStates: popularityStates,
+      })
+    : null;
   const popularityUnsupported =
-    commercialReadings.length > 0 &&
-    watching.length === 0 &&
-    commercialReadings.every(
-      (reading) => reading.popularity.length > 0 && reading.popularity.every((item) => item.state === "unsupported"),
-    );
+    executionSummary?.state === "unsupported" ||
+    (executionSummary == null &&
+      commercialReadings.length > 0 &&
+      watching.length === 0 &&
+      commercialReadings.every(
+        (reading) => reading.popularity.length > 0 && reading.popularity.every((item) => item.state === "unsupported"),
+      ));
+  const watchingSummaryState = executionSummary?.state ?? (popularityUnsupported ? "unsupported" : "evaluated");
+  const watchingSummaryCount = executionSummary?.state === "evaluated" ? executionSummary.candidates : watching.length;
   const analyzedModels = wholeCount(modelsAnalyzed);
   const opportunityCount = wholeCount(detectedOpportunities) ?? total;
   const listedCommercial = unmatchedCommercial.filter(
@@ -267,8 +286,9 @@ export function IntelligenceResults({
           modelsAnalyzed={analyzedModels}
           opportunities={opportunityCount}
           picks={picks.length}
-          watching={watching.length}
+          watching={watchingSummaryState === "evaluated" ? watchingSummaryCount : watching.length}
           popularityUnsupported={popularityUnsupported}
+          watchingSummary={watchingSummaryState}
           destinations={{
             models: true,
             opportunities: true,
@@ -560,6 +580,7 @@ function CommercialSummary({
   picks,
   watching,
   popularityUnsupported = false,
+  watchingSummary = "evaluated",
   destinations,
 }: {
   copy: TenantMessages["monitor"];
@@ -568,8 +589,21 @@ function CommercialSummary({
   picks: number;
   watching: number;
   popularityUnsupported?: boolean;
+  watchingSummary?: "loading" | "unsupported" | "unknown" | "incomplete" | "evaluated";
   destinations: { models: boolean; opportunities: boolean; picks: boolean; watching: boolean };
 }) {
+  const watchingState = popularityUnsupported ? "unsupported" : watchingSummary;
+  const watchingValue =
+    watchingState === "unsupported"
+      ? copy.commercial.popularityNotProvided
+      : watchingState === "unknown"
+        ? copy.commercial.summaryWatchingUnknown
+        : watchingState === "incomplete"
+          ? copy.commercial.popularityIncomplete
+          : watchingState === "loading"
+            ? "—"
+            : String(watching);
+  const watchingIsCount = watchingState === "evaluated";
   const metrics = [
     {
       metric: "models" as const,
@@ -597,11 +631,11 @@ function CommercialSummary({
     },
     {
       metric: "watching" as const,
-      value: popularityUnsupported ? copy.commercial.popularityNotProvided : String(watching),
+      value: watchingValue,
       label: copy.commercial.summaryWatching,
       navLabel: copy.commercial.summaryNavWatching,
-      count: popularityUnsupported ? null : watching,
-      available: popularityUnsupported ? false : destinations.watching,
+      count: watchingIsCount ? watching : null,
+      available: watchingIsCount ? destinations.watching : false,
     },
   ];
   return (
@@ -615,7 +649,7 @@ function CommercialSummary({
           const href = item.available ? `#${SUMMARY_ANCHORS[item.metric]}` : null;
           const body = (
             <>
-              <p className={`${item.metric === "watching" && popularityUnsupported ? "text-sm leading-5" : "text-2xl"} font-semibold tracking-tight text-white tabular-nums`} data-popularity-support={item.metric === "watching" && popularityUnsupported ? "unsupported" : undefined}>
+              <p className={`${item.metric === "watching" && watchingState !== "evaluated" ? "text-sm leading-5" : "text-2xl"} font-semibold tracking-tight text-white tabular-nums`} data-popularity-support={item.metric === "watching" ? watchingState : undefined}>
                 {item.value}
               </p>
               <p className={`mt-1 flex items-center gap-1 text-xs font-medium ${href ? "text-[#ff6600]" : "text-white/70"}`}>

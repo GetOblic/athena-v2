@@ -622,6 +622,15 @@ export async function readCommercialObservations(
   return { readings: [...localCommercialQaReadings(true)], networkRequests: 0 as const };
 }
 
+function popularityStatesFrom(readings: readonly { popularity: readonly { state: string }[] }[]): string[] {
+  const states = new Set<string>();
+  for (const reading of readings) {
+    if (reading.popularity.length === 0) states.add("missing");
+    for (const item of reading.popularity) states.add(item.state);
+  }
+  return [...states].sort();
+}
+
 function familyKey(sourceId: string, familyId: string): string {
   return `${sourceId}\u0000${familyId}`;
 }
@@ -699,6 +708,7 @@ export async function readResults(service: MonitorService, jobId: string, params
       results: [] as CustomerIntelligenceResult[],
       picks: [] as PickEntry[],
       watching: [] as CommercialReading[],
+      popularityStates: [] as string[],
       distribution: EMPTY_SCORE_DISTRIBUTION,
       facets: { sources: [], categories: [] } satisfies IntelligenceResultFacets,
     };
@@ -845,6 +855,7 @@ export async function readResults(service: MonitorService, jobId: string, params
     results,
     picks,
     watching,
+    popularityStates: popularityStatesFrom(familyReadings.map((item) => item.reading)),
     distribution,
     facets,
   };
@@ -1304,6 +1315,8 @@ export async function ingestCompanionForCredential(
     batchId: body.batchId,
     observations: body.observations as never,
     contract: body.contract,
+    collectorSession: body.collectorSession,
+    extensionVersion: body.extensionVersion,
   });
   return { ingestion: result };
 }
@@ -1324,6 +1337,8 @@ export async function finishCompanionForCredential(
       contract: body.contract,
       sourceId: body.sourceId,
     },
+    collectorSession: body.collectorSession,
+    extensionVersion: body.extensionVersion,
   });
   return { job: presentJob(job), continuation: companionContinuation(job) };
 }

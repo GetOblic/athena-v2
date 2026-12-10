@@ -155,6 +155,10 @@ function availabilityOf(record: WeeklyProductRecord): CommercialAvailability {
   if (record.observationOutcome === "missing") return empty;
   const counts = countVariants(record);
   if (!counts) return { ...empty, state: "not_confirmed" };
+  const knownColors = record.payload.colors?.count ?? null;
+  const observedColors = new Set(
+    (record.payload.variants ?? []).map((variant) => variant.colorId).filter((colorId) => colorId.length > 0),
+  ).size;
   return {
     confirmedInventory: false,
     state: "observed",
@@ -162,6 +166,8 @@ function availabilityOf(record: WeeklyProductRecord): CommercialAvailability {
     unavailable: counts.UNAVAILABLE,
     unknown: counts.UNKNOWN,
     conflicting: counts.CONFLICTING,
+    observedColors,
+    knownColors,
   };
 }
 

@@ -27,6 +27,7 @@ export type CommercialLanguageCopy = {
   availabilityUnknownMany: string;
   availabilityConflictOne: string;
   availabilityConflictMany: string;
+  availabilityColorCoverage: string;
   priceReduced: string;
   priceIncreased: string;
 };
@@ -128,6 +129,21 @@ export function availabilitySentences(reading: CommercialReading, copy: Commerci
   if (conflicting === 1) sentences.push(copy.availabilityConflictOne);
   else if (conflicting > 1) {
     sentences.push(interpolateTenantMessage(copy.availabilityConflictMany, { count: String(conflicting) }));
+  }
+  const observedColors = availability.observedColors;
+  const knownColors = availability.knownColors;
+  if (
+    typeof observedColors === "number" &&
+    typeof knownColors === "number" &&
+    observedColors >= 1 &&
+    knownColors > observedColors
+  ) {
+    sentences.push(
+      interpolateTenantMessage(copy.availabilityColorCoverage, {
+        observed: String(observedColors),
+        known: String(knownColors),
+      }),
+    );
   }
   return sentences;
 }

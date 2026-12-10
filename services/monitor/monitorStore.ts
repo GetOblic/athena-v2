@@ -224,7 +224,23 @@ export interface MonitorStore {
     organizationId: string;
     jobId: string;
     observations: readonly MonitorObservation[];
-  }): Promise<{ inserted: number } | null>;
+  }): Promise<{ inserted: number; merged: number } | null>;
+  /**
+   * Binds an open browser execution to one collector.
+   * The first claim wins. A later claim with the same session is confirmed.
+   * A different session is rejected. The check and the write are one step.
+   */
+  claimBrowserCollector(input: {
+    organizationId: string;
+    jobId: string;
+    sessionId: string | null;
+    extensionVersion: string | null;
+  }): Promise<
+    | { outcome: "established" | "confirmed"; job: MonitorJob }
+    | { outcome: "rejected"; job: MonitorJob | null }
+    | { outcome: "closed"; job: MonitorJob }
+    | { outcome: "unavailable" }
+  >;
   recordBrowserCompanionProgress(input: {
     organizationId: string;
     jobId: string;

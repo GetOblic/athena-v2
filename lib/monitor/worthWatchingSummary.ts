@@ -1,0 +1,34 @@
+/**
+ * Worth Watching summary for the execution already on screen.
+ * Selection of candidates stays in alsoWorthWatching. This only labels the count.
+ */
+
+import { browserPopularitySupport } from "@/services/monitor/wsi/browserSfraCapabilities";
+
+export type WorthWatchingSummary =
+  | { state: "loading" }
+  | { state: "unsupported" }
+  | { state: "unknown" }
+  | { state: "incomplete" }
+  | { state: "evaluated"; candidates: number };
+
+export function summarizeWorthWatching(input: {
+  loading: boolean;
+  sourceIds: readonly string[];
+  candidates: number;
+  observedStates?: readonly string[];
+}): WorthWatchingSummary {
+  const kinds = input.sourceIds.map((sourceId) => browserPopularitySupport(sourceId));
+  const allUnsupported = kinds.length > 0 && kinds.every((kind) => kind === "unsupported");
+  const canEvaluate = kinds.some((kind) => kind === "supported" || kind === "server");
+  const unknownOnly = kinds.length > 0 && kinds.every((kind) => kind === "unverified");
+  if (input.candidates > 0) return { state: "evaluated", candidates: input.candidates };
+  if (allUnsupported) return { state: "unsupported" };
+  if (input.loading && (canEvaluate || kinds.length === 0)) return { state: "loading" };
+  if (unknownOnly || (!canEvaluate && kinds.length > 0)) return { state: "unknown" };
+  if (input.loading) return { state: "loading" };
+  const states = new Set(input.observedStates ?? []);
+  if (states.has("incomplete") && !states.has("reported")) return { state: "incomplete" };
+  if (!canEvaluate && states.size === 0) return { state: "unknown" };
+  return { state: "evaluated", candidates: 0 };
+}

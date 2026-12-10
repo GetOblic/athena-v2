@@ -26,6 +26,7 @@ import {
   type InspectResult,
 } from "./model";
 import { readSfraPatternLabels } from "./patternLabels";
+import { COMPANION_VERSION } from "./commandProtocol";
 import { confirmCompanionFinish } from "./finalization";
 import { COMPANION_SEQUENTIAL_CONTRACT } from "./interaction";
 import { detectSfraRetailer, supportedRetailerLabelList } from "./retailers";
@@ -80,6 +81,21 @@ type CompanionChrome = {
 
 function extensionChrome(): CompanionChrome {
   return (globalThis as unknown as { chrome: CompanionChrome }).chrome;
+}
+
+const COLLECTOR_SESSION_KEY = "athenaCollectorSession";
+const COLLECTOR_SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{7,80}$/;
+
+async function collectorSessionId(): Promise<string> {
+  const chrome = extensionChrome();
+  const stored = await chrome.storage.local.get(COLLECTOR_SESSION_KEY);
+  const current = stored[COLLECTOR_SESSION_KEY];
+  if (typeof current === "string" && COLLECTOR_SESSION_ID.test(current)) return current;
+  const bytes = new Uint8Array(12);
+  crypto.getRandomValues(bytes);
+  const session = `c${Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
+  await chrome.storage.local.set({ [COLLECTOR_SESSION_KEY]: session });
+  return session;
 }
 
 function delay(ms: number): Promise<void> {
@@ -500,6 +516,7 @@ async function finishAssigned(
   nextRetailer: string | null;
   priorOutcome: PriorRetailerOutcome;
 }> {
+  const collectorSession = await collectorSessionId();
   const confirmation = await confirmCompanionFinish({
     send: () =>
       extensionRequest("/api/monitor/companion/finish", "POST", {
@@ -508,6 +525,8 @@ async function finishAssigned(
         outcome,
         categories,
         contract: COMPANION_SEQUENTIAL_CONTRACT,
+        collectorSession,
+        extensionVersion: COMPANION_VERSION,
       }),
   });
   return {
@@ -682,9 +701,12 @@ async function collectAssigned(): Promise<CompanionResult> {
       batchNumber += 1;
       const nonce = Math.random().toString(36).slice(2, 10);
       const batchId = `b${batchNumber}-${nonce}`;
+      const collectorSession = await collectorSessionId();
       const payload = {
         jobId,
         batchId,
+        collectorSession,
+        extensionVersion: COMPANION_VERSION,
         contract: supervision.contract ?? COMPANION_SEQUENTIAL_CONTRACT,
         observations: families.map((family) => ({
           sourceId,
@@ -723,7 +745,11 @@ async function collectAssigned(): Promise<CompanionResult> {
       }
       const ingestion = response.ingestion;
       const duplicate = Boolean(ingestion && typeof ingestion === "object" && (ingestion as { duplicate?: unknown }).duplicate === true);
-      if (!duplicate) collected += families.length;
+      const inserted =
+        ingestion && typeof ingestion === "object" && typeof (ingestion as { inserted?: unknown }).inserted === "number"
+          ? (ingestion as { inserted: number }).inserted
+          : families.length;
+      if (!duplicate) collected += inserted;
       await writeDiagnostic({ jobId, sourceId, generation, lastAcceptedBatchId: batchId });
       await publish({ phase: "collecting", collected, serverStatus: null });
     },

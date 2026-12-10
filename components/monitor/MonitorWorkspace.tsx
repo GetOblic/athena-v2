@@ -349,6 +349,7 @@ export function MonitorWorkspace({
   const [commercialReadings, setCommercialReadings] = useState<CommercialReading[]>([]);
   const [analysisPicks, setAnalysisPicks] = useState<PickEntry[]>([]);
   const [analysisWatching, setAnalysisWatching] = useState<CommercialReading[]>([]);
+  const [executionPopularityStates, setExecutionPopularityStates] = useState<string[]>([]);
   const [evolutionEvent, setEvolutionEvent] = useState("");
   const [evolutionScore, setEvolutionScore] = useState("");
   const [evolutionPage, setEvolutionPage] = useState(1);
@@ -635,6 +636,7 @@ export function MonitorWorkspace({
     setResults([]);
     setAnalysisPicks([]);
     setAnalysisWatching([]);
+    setExecutionPopularityStates([]);
     setResultTotal(0);
     setBoundResultsJobId(null);
     setResultsFailureKey(null);
@@ -1214,6 +1216,11 @@ export function MonitorWorkspace({
       setResults((payload.results as CustomerIntelligenceResult[]) ?? []);
       setAnalysisPicks(Array.isArray(payload.picks) ? (payload.picks as PickEntry[]) : []);
       setAnalysisWatching(Array.isArray(payload.watching) ? (payload.watching as CommercialReading[]) : []);
+      setExecutionPopularityStates(
+        Array.isArray(payload.popularityStates)
+          ? payload.popularityStates.filter((state): state is string => typeof state === "string")
+          : [],
+      );
       setEvolutionSummary((payload.evolution as CustomerEvolutionSummary | null) ?? null);
       setPage(Number(payload.page ?? 1));
       setPageCount(Number(payload.pageCount ?? 1));
@@ -1268,6 +1275,7 @@ export function MonitorWorkspace({
       setResults([]);
       setAnalysisPicks([]);
       setAnalysisWatching([]);
+      setExecutionPopularityStates([]);
       setResultTotal(0);
       setBoundResultsJobId(null);
       setDistribution(EMPTY_SCORE_DISTRIBUTION);
@@ -2121,6 +2129,8 @@ export function MonitorWorkspace({
                     commercialReadings={commercialReadings}
                     analysisPicks={analysisPicks}
                     analysisWatching={analysisWatching}
+                    executionSourceIds={selectedJob?.progress.sources.map((source) => source.sourceId)}
+                    popularityStates={executionPopularityStates}
                     modelsAnalyzed={selectedJob ? selectedJob.progress.familiesAnalyzed : null}
                     detectedOpportunities={selectedJob?.detectedOpportunities ?? null}
                   />

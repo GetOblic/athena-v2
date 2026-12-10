@@ -46,6 +46,10 @@ export type CommercialAvailability = {
   unavailable: number | null;
   unknown: number | null;
   conflicting: number | null;
+  /** Colors that contributed size evidence. Absent when availability was not observed. */
+  observedColors?: number | null;
+  /** Known family colors. Compared with observedColors when both are present. */
+  knownColors?: number | null;
 };
 
 export type CommercialPopularityPosition = {

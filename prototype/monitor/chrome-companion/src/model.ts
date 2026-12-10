@@ -34,6 +34,7 @@ export type FamilyObservation = {
     optionId: string;
     lengthId: string | null;
     state: "AVAILABLE" | "UNAVAILABLE" | "UNKNOWN" | "CONFLICTING";
+    observedAt?: string;
   }>;
   popularity?: {
     ruleId: string;

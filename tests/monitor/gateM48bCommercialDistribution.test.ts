@@ -30,7 +30,7 @@ const DEVELOPMENT_SHA256 = {
   "popup.js": "49090dbc5b67611eb370e8c672b33f9b275184db1dfd27abefb8df06f45df926",
   "background.js": "f56036668a9efebb1ac9ba2892593d2793c5996993a902c88ce7fefd6ca80b90",
   "bridge.js": "2f998d2f32efeea8fd9d00e8cf465a83226fa6b6a45f98653ce7306f233d6ccc",
-  "content.js": "af4bfcc3c1890eb7b506c27441deaf05a7627acd9ece3d55a57eb8eabac643c4",
+  "content.js": "b42a4080c9a562d3eb380e8a238f68ea57535bbfa86ea79d856a6d02d117cea7",
   "presence.js": "b86c14c5d3e608a54b35f80b11cb27ce5c6c376dd28924ed7ef17da3b99b7a62",
 } as const;
 

@@ -14,7 +14,10 @@ import {
   type SharedCategoryWriter,
 } from "@/services/monitor/monitorCategoryRefresh";
 import { classifyMonitorLease, completedSourceIsAccounted } from "@/services/monitor/monitorExecution";
+import { decideCollectorClaim } from "@/lib/monitor/collectorOwnership";
+import { mergeBrowserEvidencePayload } from "@/lib/monitor/variantEvidence";
 import { MonitorOperationError } from "@/services/monitor/monitorErrors";
+import { MONITOR_MAX_OBSERVATION_PAYLOAD_CHARS } from "@/services/monitor/monitorRuntime";
 import {
   compareMonitorResultFields,
   factFromObservation,
@@ -77,6 +80,19 @@ function clone<T>(value: T): T {
   return structuredClone(value);
 }
 
+function enqueueCollectorClaim<T>(tails: Map<string, Promise<void>>, jobId: string, work: () => T): Promise<T> {
+  const previous = tails.get(jobId) ?? Promise.resolve();
+  const run = previous.then(work, work);
+  tails.set(
+    jobId,
+    run.then(
+      () => undefined,
+      () => undefined,
+    ),
+  );
+  return run;
+}
+
 function stampTerminal(job: MonitorJob, now: string, code: string, message: string): void {
   job.completedAt = job.completedAt ?? now;
   job.updatedAt = now;
@@ -93,6 +109,7 @@ export function createMemoryMonitorStore(deps?: {
   const monitors: SavedMonitor[] = [];
   const jobs: MonitorJob[] = [];
   const observations: MonitorObservation[] = [];
+  const collectorClaimTails = new Map<string, Promise<void>>();
   const sharedSources: SharedMonitorSource[] = [];
   const sharedCategories: SharedMonitorCategory[] = [];
   const publicObservations: SharedPublicObservation[] = [];
@@ -968,6 +985,7 @@ export function createMemoryMonitorStore(deps?: {
       if (job.progress.acquisitionMode !== "BROWSER_COMPANION") return null;
       if (job.status !== "processing" && job.status !== "queued") return null;
       let inserted = 0;
+      let merged = 0;
       for (const observation of input.observations) {
         if (observation.acquisitionChannel !== "browser_companion") {
           throw new MonitorOperationError("INVALID_REQUEST", "Private publication requires companion provenance.");
@@ -979,17 +997,59 @@ export function createMemoryMonitorStore(deps?: {
         ) {
           throw new MonitorOperationError("CROSS_ORGANIZATION");
         }
-        const exists = observations.some(
+        const existing = observations.find(
           (current) =>
             current.jobId === observation.jobId &&
             current.sourceId === observation.sourceId &&
             current.familyId === observation.familyId,
         );
-        if (exists) continue;
+        if (existing) {
+          const next = mergeBrowserEvidencePayload({
+            existingPayload: existing.payload as unknown as Record<string, unknown>,
+            incomingPayload: observation.payload as unknown as Record<string, unknown>,
+            existingObservedAt: existing.observedAt,
+            incomingObservedAt: observation.observedAt,
+          });
+          if (!next.changed) continue;
+          if (JSON.stringify(next.payload).length > MONITOR_MAX_OBSERVATION_PAYLOAD_CHARS) {
+            throw new MonitorOperationError("INVALID_OBSERVATION", "Observation payload exceeds the bound.");
+          }
+          existing.payload = next.payload as typeof existing.payload;
+          existing.observedAt = next.observedAt;
+          merged += 1;
+          continue;
+        }
         observations.push(clone(observation));
         inserted += 1;
       }
-      return { inserted };
+      return { inserted, merged };
+    },
+
+    async claimBrowserCollector(input) {
+      return enqueueCollectorClaim(collectorClaimTails, input.jobId, () => {
+        const job = jobs.find((item) => item.id === input.jobId && item.organizationId === input.organizationId);
+        if (!job || !isBrowserCompanionJob(job)) return { outcome: "unavailable" as const };
+        if (job.status !== "processing" && job.status !== "queued") {
+          return { outcome: "closed" as const, job: clone(job) };
+        }
+        const decision = decideCollectorClaim(job.progress.collectorOwner, {
+          sessionId: input.sessionId,
+          extensionVersion: input.extensionVersion,
+        });
+        if (decision.action === "reject") return { outcome: "rejected" as const, job: clone(job) };
+        const unchanged =
+          decision.action === "confirm" &&
+          job.progress.collectorOwner?.sessionId === decision.owner.sessionId &&
+          job.progress.collectorOwner?.extensionVersion === decision.owner.extensionVersion;
+        if (!unchanged) {
+          job.progress = { ...job.progress, collectorOwner: decision.owner };
+          job.updatedAt = instant();
+        }
+        return {
+          outcome: decision.action === "establish" ? ("established" as const) : ("confirmed" as const),
+          job: clone(job),
+        };
+      });
     },
 
     async recordBrowserCompanionProgress(input) {

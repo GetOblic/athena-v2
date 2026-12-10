@@ -28,6 +28,7 @@ import {
   weeklyProductFromObserved,
   type WeeklyIndicatorRecord,
   type WeeklyProductRecord,
+  type WeeklyVariantFact,
 } from "@/services/monitor/wsi/weeklyIndicator";
 
 export const ATHENA_MONITOR_PRIVATE_WEEKLY_WRITES_ENV = "ATHENA_MONITOR_PRIVATE_WEEKLY_WRITES";
@@ -45,6 +46,18 @@ export type BrowserWeeklyWrite =
   | { action: "skipped" }
   | { action: "reused" }
   | { action: "established"; records: number };
+
+function canonicalWeeklyVariants(variants: readonly WeeklyVariantFact[] | null | undefined): WeeklyVariantFact[] | null {
+  if (!variants) return null;
+  return variants.map((variant) => ({
+    optionId: variant.optionId,
+    ref: variant.ref,
+    colorId: variant.colorId,
+    state: variant.state,
+    ...(variant.lengthId ? { lengthId: variant.lengthId } : {}),
+    ...(variant.values ? { values: [...variant.values] } : {}),
+  }));
+}
 
 export function browserEvidenceOf(observation: MonitorObservation): BrowserFamilyEvidence | null {
   const payload = observation.payload as MonitorObservation["payload"] & { browserEvidence?: BrowserFamilyEvidence };
@@ -201,7 +214,7 @@ export async function persistBrowserWeeklyBaseline(input: {
         priceAmount: observation.payload.price.amount,
         currency: observation.payload.price.currency,
         variantRows: null,
-        variants: capability.variantAvailability ? (evidence?.variants ?? null) : null,
+        variants: capability.variantAvailability ? canonicalWeeklyVariants(evidence?.variants) : null,
         popularity: popularity ? [popularity] : null,
         prior: priorByFamily.get(observation.familyId) ?? null,
         finalizedAt: input.now,
@@ -304,7 +317,7 @@ export function pointInTimeBrowserProducts(input: {
         priceAmount: observation.payload.price.amount,
         currency: observation.payload.price.currency,
         variantRows: null,
-        variants: evidence.variants,
+        variants: canonicalWeeklyVariants(evidence.variants),
         popularity: null,
         prior: null,
         finalizedAt: null,

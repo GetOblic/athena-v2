@@ -180,6 +180,14 @@ export type MonitorProgress = {
   /** Replay protection for companion batches. The token itself is never stored here. */
   acceptedBatchIds?: string[];
   /**
+   * The one collector allowed to submit batches and finish this execution.
+   * A null session or version means the client did not supply it.
+   */
+  collectorOwner?: {
+    sessionId: string | null;
+    extensionVersion: string | null;
+  };
+  /**
    * Retailer outcomes recorded from persisted source coverage.
    * Recovery rewrites this map from the coverage it keeps, including interrupted open retailers.
    */
@@ -277,6 +285,11 @@ export type MonitorObservation = {
     adapterId: string;
     adapterVersion: string;
     parserVersion: string;
+    /** Null when the client did not supply a collector session. */
+    collectorSessionId?: string | null;
+    /** Omitted when the client did not supply an extension version. */
+    extensionVersion?: string;
+    batchId?: string;
   } | null;
 };
 

@@ -5,6 +5,8 @@
  * This adapter is not executed by the Gate 3B tests.
  */
 
+import { decideCollectorClaim } from "@/lib/monitor/collectorOwnership";
+import { mergeBrowserEvidencePayload } from "@/lib/monitor/variantEvidence";
 import {
   BROWSER_COMPANION_ACTOR,
   boundedBrowserCompanionDeadline,
@@ -56,6 +58,7 @@ import { randomUUID } from "node:crypto";
 
 import {
   ATHENA_MONITOR_WORKER_DEFAULTS,
+  MONITOR_MAX_OBSERVATION_PAYLOAD_CHARS,
 } from "@/services/monitor/monitorRuntime";
 import type {
   MonitorJob,
@@ -846,23 +849,107 @@ export async function createSupabaseMonitorStore(client?: SupabaseLike): Promise
       const existing = await listRows(
         supabase
           .from("athena_monitor_observations")
-          .select("source_id,family_id")
+          .select("id,source_id,family_id,observed_at,observation_payload")
           .eq("organization_id", input.organizationId)
           .eq("job_id", input.jobId),
       );
-      const known = new Set(existing.map((row) => `${String(row.source_id)}:${String(row.family_id)}`));
-      const fresh = input.observations.filter(
-        (observation) =>
-          observation.acquisitionChannel === "browser_companion" &&
-          observation.organizationId === input.organizationId &&
-          !known.has(`${observation.sourceId}:${observation.familyId}`),
+      const known = new Map(
+        existing.map((row) => [`${String(row.source_id)}:${String(row.family_id)}`, row]),
       );
-      if (fresh.length === 0) return { inserted: 0 };
+      const fresh: MonitorObservation[] = [];
+      let merged = 0;
+      for (const observation of input.observations) {
+        if (observation.acquisitionChannel !== "browser_companion" || observation.organizationId !== input.organizationId) {
+          continue;
+        }
+        const current = known.get(`${observation.sourceId}:${observation.familyId}`);
+        if (!current) {
+          fresh.push(observation);
+          continue;
+        }
+        const payload = current.observation_payload;
+        const existingPayload =
+          payload && typeof payload === "object" && !Array.isArray(payload)
+            ? (payload as Record<string, unknown>)
+            : {};
+        const next = mergeBrowserEvidencePayload({
+          existingPayload,
+          incomingPayload: observation.payload as unknown as Record<string, unknown>,
+          existingObservedAt: typeof current.observed_at === "string" ? current.observed_at : observation.observedAt,
+          incomingObservedAt: observation.observedAt,
+        });
+        if (!next.changed) continue;
+        if (JSON.stringify(next.payload).length > MONITOR_MAX_OBSERVATION_PAYLOAD_CHARS) {
+          throw new MonitorOperationError("INVALID_OBSERVATION", "Observation payload exceeds the bound.");
+        }
+        const updated = await supabase
+          .from("athena_monitor_observations")
+          .update({
+            observation_payload: next.payload,
+            observed_at: next.observedAt,
+          })
+          .eq("id", String(current.id))
+          .eq("organization_id", input.organizationId)
+          .eq("job_id", input.jobId);
+        if (updated.error) raise(updated.error);
+        merged += 1;
+      }
+      if (fresh.length === 0) return { inserted: 0, merged };
       const inserted = await supabase
         .from("athena_monitor_observations")
         .insert(fresh.map((observation) => privateObservationRow(observation)));
       if (inserted.error) raise(inserted.error);
-      return { inserted: fresh.length };
+      return { inserted: fresh.length, merged };
+    },
+
+    async claimBrowserCollector(input) {
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        const current = await supabase
+          .from("athena_monitor_jobs")
+          .select("*")
+          .eq("id", input.jobId)
+          .eq("organization_id", input.organizationId)
+          .maybeSingle();
+        if (current.error) raise(current.error);
+        const row = readMonitorRpcRow(current.data);
+        if (!row) return { outcome: "unavailable" as const };
+        const job = mapMonitorJob(row);
+        if (job.progress.acquisitionMode !== "BROWSER_COMPANION") return { outcome: "unavailable" as const };
+        if (job.status !== "processing" && job.status !== "queued") {
+          return { outcome: "closed" as const, job };
+        }
+        const decision = decideCollectorClaim(job.progress.collectorOwner, {
+          sessionId: input.sessionId,
+          extensionVersion: input.extensionVersion,
+        });
+        if (decision.action === "reject") return { outcome: "rejected" as const, job };
+        const unchanged =
+          decision.action === "confirm" &&
+          job.progress.collectorOwner?.sessionId === decision.owner.sessionId &&
+          job.progress.collectorOwner?.extensionVersion === decision.owner.extensionVersion;
+        if (unchanged) return { outcome: "confirmed" as const, job };
+        const stamp = new Date().toISOString();
+        const updated = await supabase
+          .from("athena_monitor_jobs")
+          .update({
+            progress: { ...job.progress, collectorOwner: decision.owner },
+            updated_at: stamp,
+          })
+          .eq("id", job.id)
+          .eq("organization_id", input.organizationId)
+          .eq("updated_at", job.updatedAt)
+          .select("*")
+          .maybeSingle();
+        if (updated.error) raise(updated.error);
+        const next = readMonitorRpcRow(updated.data);
+        if (!next) continue;
+        const claimed = mapMonitorJob(next);
+        return {
+          outcome: decision.action === "establish" ? ("established" as const) : ("confirmed" as const),
+          job: claimed,
+        };
+      }
+      return { outcome: "rejected" as const, job: null };
     },
 
     async recordBrowserCompanionProgress(input) {

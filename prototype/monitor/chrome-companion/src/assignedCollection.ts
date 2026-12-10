@@ -6,6 +6,7 @@
  */
 
 import { coverageReason, type CoverageReasonToken } from "@/lib/monitor/coverageDiagnostic";
+import { mergeVariantEvidence } from "@/lib/monitor/variantEvidence";
 import { MONITOR_LIMITS } from "../../limits";
 import { accessBlockReason, collectCategoryGridLinks } from "./access";
 import {
@@ -52,6 +53,33 @@ export type AssignedCollectionResult = {
   }>;
 };
 
+function absorbColorPage(target: FamilyObservation, next: FamilyObservation): void {
+  const incoming = (next.variants ?? []).map((variant) => ({
+    ...variant,
+    observedAt: variant.observedAt ?? next.observedAt,
+  }));
+  const current = (target.variants ?? []).map((variant) => ({
+    ...variant,
+    observedAt: variant.observedAt ?? target.observedAt,
+  }));
+  const merged = mergeVariantEvidence(current, incoming);
+  if (merged.length > 0) {
+    target.variants = merged.map((variant) => ({
+      colorId: variant.colorId,
+      optionId: variant.optionId,
+      lengthId: variant.lengthId ?? null,
+      state: variant.state,
+      ...(variant.observedAt ? { observedAt: variant.observedAt } : {}),
+    }));
+  }
+  if (!target.popularity && next.popularity) target.popularity = next.popularity;
+  const targetMs = Date.parse(target.observedAt);
+  const nextMs = Date.parse(next.observedAt);
+  if (Number.isFinite(nextMs) && (!Number.isFinite(targetMs) || nextMs < targetMs)) {
+    target.observedAt = next.observedAt;
+  }
+}
+
 export async function runAssignedCollection(input: {
   categoryUrls: readonly string[];
   retailerId: string;
@@ -80,7 +108,7 @@ export async function runAssignedCollection(input: {
   };
   const categories = input.categoryUrls.slice(0, bounds.maxCategories);
   const families: FamilyObservation[] = [];
-  const seenFamilies = new Set<string>();
+  const held = new Map<string, { family: FamilyObservation; categoryUrl: string }>();
   const errors: Array<{ url: string; message: string }> = [];
   const reports: AssignedCollectionResult["categories"] = [];
   let requests = 0;
@@ -91,6 +119,7 @@ export async function runAssignedCollection(input: {
   let unreliableRead = false;
   let extractionFailed = false;
   let pending: Array<{ family: FamilyObservation; categoryUrl: string }> = [];
+  const pendingKeys = new Set<string>();
   let pendingCategory = "";
 
   const note = (kind: string, url?: string, message?: string) => {
@@ -101,6 +130,7 @@ export async function runAssignedCollection(input: {
     if (pending.length === 0) return;
     const batch = pending;
     pending = [];
+    pendingKeys.clear();
     const timeoutMs = timeoutWithinDeadline(timeouts.batchMs, deadlineAt, now());
     await raceTimeout(
       input.submitBatch(
@@ -314,11 +344,21 @@ export async function runAssignedCollection(input: {
           };
         }
         const key = read.observation.familyId ?? read.observation.canonicalProductUrl;
-        if (!key || seenFamilies.has(key) || read.observation.retailer !== input.retailerId) continue;
-        seenFamilies.add(key);
-        families.push(read.observation);
-        categoryFamilies += 1;
-        pending.push({ family: read.observation, categoryUrl });
+        if (!key || read.observation.retailer !== input.retailerId) continue;
+        const slot = held.get(key);
+        if (!slot) {
+          held.set(key, { family: read.observation, categoryUrl });
+          families.push(read.observation);
+          categoryFamilies += 1;
+          pending.push({ family: read.observation, categoryUrl });
+          pendingKeys.add(key);
+        } else {
+          absorbColorPage(slot.family, read.observation);
+          if (!pendingKeys.has(key)) {
+            pending.push({ family: slot.family, categoryUrl: slot.categoryUrl });
+            pendingKeys.add(key);
+          }
+        }
         if (pending.length >= 10) await flush();
       }
       if (accessDenied || cancelled || safetyBoundHit) break;

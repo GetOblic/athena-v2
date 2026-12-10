@@ -5285,7 +5285,7 @@
     if (a === import_boolbase5.default.falseFunc || b === import_boolbase5.default.trueFunc) {
       return b;
     }
-    return function combine(elem) {
+    return function combine2(elem) {
       return a(elem) || b(elem);
     };
   }
@@ -15191,6 +15191,91 @@
     return "unconfirmed_natural_end";
   }
 
+  // lib/monitor/variantEvidence.ts
+  var MERGED_VARIANT_LIMIT = 80;
+  var VARIANT_EVIDENCE_STATES = ["AVAILABLE", "UNAVAILABLE", "UNKNOWN", "CONFLICTING"];
+  function variantEvidenceKey(fact) {
+    return `${fact.colorId}\0${fact.optionId}\0${fact.lengthId ?? ""}`;
+  }
+  function isState(value) {
+    return typeof value === "string" && VARIANT_EVIDENCE_STATES.includes(value);
+  }
+  function explicitStates(state) {
+    if (state === "AVAILABLE" || state === "UNAVAILABLE") return [state];
+    if (state === "CONFLICTING") return ["AVAILABLE", "UNAVAILABLE"];
+    return [];
+  }
+  function earlierTimestamp(left, right) {
+    const leftMs = left ? Date.parse(left) : Number.NaN;
+    const rightMs = right ? Date.parse(right) : Number.NaN;
+    if (!Number.isFinite(leftMs)) return Number.isFinite(rightMs) ? right : void 0;
+    if (!Number.isFinite(rightMs)) return left;
+    return leftMs <= rightMs ? left : right;
+  }
+  function normalize(fact) {
+    const values = fact.state === "CONFLICTING" ? ["AVAILABLE", "UNAVAILABLE"] : void 0;
+    return {
+      colorId: fact.colorId,
+      optionId: fact.optionId,
+      ...fact.lengthId ? { lengthId: fact.lengthId } : {},
+      state: fact.state,
+      ...values ? { values } : {},
+      ...fact.observedAt ? { observedAt: fact.observedAt } : {}
+    };
+  }
+  function combine(current, incoming) {
+    const union = /* @__PURE__ */ new Set([...explicitStates(current.state), ...explicitStates(incoming.state)]);
+    let state = "UNKNOWN";
+    if (union.size > 1) state = "CONFLICTING";
+    else if (union.size === 1) state = [...union][0] ?? "UNKNOWN";
+    return normalize({
+      colorId: current.colorId,
+      optionId: current.optionId,
+      lengthId: current.lengthId ?? incoming.lengthId,
+      state,
+      observedAt: earlierTimestamp(current.observedAt, incoming.observedAt)
+    });
+  }
+  function readable(value, observedAt) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+    const record = value;
+    if (typeof record.colorId !== "string" || record.colorId.length === 0) return null;
+    if (typeof record.optionId !== "string" || record.optionId.length === 0) return null;
+    if (!isState(record.state)) return null;
+    const lengthId = record.lengthId == null ? null : record.lengthId;
+    if (lengthId != null && typeof lengthId !== "string") return null;
+    const stamped = typeof record.observedAt === "string" && Number.isFinite(Date.parse(record.observedAt)) ? record.observedAt : observedAt;
+    return normalize({
+      colorId: record.colorId,
+      optionId: record.optionId,
+      lengthId,
+      state: record.state,
+      ...stamped ? { observedAt: stamped } : {}
+    });
+  }
+  function mergeVariantEvidence(existing, incoming, incomingObservedAt) {
+    const byKey = /* @__PURE__ */ new Map();
+    const absorb = (fact) => {
+      const key = variantEvidenceKey(fact);
+      const current = byKey.get(key);
+      if (!current) {
+        if (byKey.size >= MERGED_VARIANT_LIMIT) return;
+        byKey.set(key, fact);
+        return;
+      }
+      byKey.set(key, combine(current, fact));
+    };
+    for (const item of existing) {
+      const fact = readable(item);
+      if (fact) absorb(fact);
+    }
+    for (const item of incoming) {
+      const fact = readable(item, incomingObservedAt);
+      if (fact) absorb(fact);
+    }
+    return [...byKey.values()].sort((left, right) => variantEvidenceKey(left).localeCompare(variantEvidenceKey(right)));
+  }
+
   // prototype/monitor/limits.ts
   var MONITOR_LIMITS = {
     maxFamilies: 20,
@@ -15298,8 +15383,8 @@
       return "This page is denying access or showing a challenge. Collection stopped.";
     }
     const interstitial = /cf-browser-verification|challenge-platform|g-recaptcha|hcaptcha/i.test(html3.slice(0, 2e4));
-    const readable = /product-detail|color-attribute|-\d{12,}\.html/i.test(html3);
-    if (interstitial && !readable) {
+    const readable2 = /product-detail|color-attribute|-\d{12,}\.html/i.test(html3);
+    if (interstitial && !readable2) {
       return "This page is denying access or showing a challenge. Collection stopped.";
     }
     return null;
@@ -15956,6 +16041,32 @@
   }
 
   // prototype/monitor/chrome-companion/src/assignedCollection.ts
+  function absorbColorPage(target, next2) {
+    const incoming = (next2.variants ?? []).map((variant) => ({
+      ...variant,
+      observedAt: variant.observedAt ?? next2.observedAt
+    }));
+    const current = (target.variants ?? []).map((variant) => ({
+      ...variant,
+      observedAt: variant.observedAt ?? target.observedAt
+    }));
+    const merged = mergeVariantEvidence(current, incoming);
+    if (merged.length > 0) {
+      target.variants = merged.map((variant) => ({
+        colorId: variant.colorId,
+        optionId: variant.optionId,
+        lengthId: variant.lengthId ?? null,
+        state: variant.state,
+        ...variant.observedAt ? { observedAt: variant.observedAt } : {}
+      }));
+    }
+    if (!target.popularity && next2.popularity) target.popularity = next2.popularity;
+    const targetMs = Date.parse(target.observedAt);
+    const nextMs = Date.parse(next2.observedAt);
+    if (Number.isFinite(nextMs) && (!Number.isFinite(targetMs) || nextMs < targetMs)) {
+      target.observedAt = next2.observedAt;
+    }
+  }
   async function runAssignedCollection(input) {
     const bounds = input.bounds ?? COMPANION_COLLECTION_BOUNDS;
     const now = input.now ?? Date.now;
@@ -15969,7 +16080,7 @@
     };
     const categories = input.categoryUrls.slice(0, bounds.maxCategories);
     const families = [];
-    const seenFamilies = /* @__PURE__ */ new Set();
+    const held = /* @__PURE__ */ new Map();
     const errors = [];
     const reports = [];
     let requests = 0;
@@ -15980,6 +16091,7 @@
     let unreliableRead = false;
     let extractionFailed = false;
     let pending = [];
+    const pendingKeys = /* @__PURE__ */ new Set();
     let pendingCategory = "";
     const note = (kind, url, message) => {
       input.onDiagnostic?.({ kind, url, message });
@@ -15988,6 +16100,7 @@
       if (pending.length === 0) return;
       const batch = pending;
       pending = [];
+      pendingKeys.clear();
       const timeoutMs = timeoutWithinDeadline(timeouts.batchMs, deadlineAt, now());
       await raceTimeout(
         input.submitBatch(
@@ -16190,11 +16303,21 @@
             };
           }
           const key = read.observation.familyId ?? read.observation.canonicalProductUrl;
-          if (!key || seenFamilies.has(key) || read.observation.retailer !== input.retailerId) continue;
-          seenFamilies.add(key);
-          families.push(read.observation);
-          categoryFamilies += 1;
-          pending.push({ family: read.observation, categoryUrl });
+          if (!key || read.observation.retailer !== input.retailerId) continue;
+          const slot = held.get(key);
+          if (!slot) {
+            held.set(key, { family: read.observation, categoryUrl });
+            families.push(read.observation);
+            categoryFamilies += 1;
+            pending.push({ family: read.observation, categoryUrl });
+            pendingKeys.add(key);
+          } else {
+            absorbColorPage(slot.family, read.observation);
+            if (!pendingKeys.has(key)) {
+              pending.push({ family: slot.family, categoryUrl: slot.categoryUrl });
+              pendingKeys.add(key);
+            }
+          }
           if (pending.length >= 10) await flush();
         }
         if (accessDenied || cancelled || safetyBoundHit) break;
@@ -16537,123 +16660,15 @@
     return uniqueStrings(labels).filter((label) => !/^longueur[\s-]*\d+$/i.test(label));
   }
 
-  // prototype/monitor/chrome-companion/src/finalization.ts
-  var COMPANION_FINISH_ATTEMPTS = 3;
-  var PERMANENT_FINISH_CODES = /* @__PURE__ */ new Set([
-    "CREDENTIAL_REQUIRED",
-    "CREDENTIAL_EXPIRED",
-    "CREDENTIAL_REVOKED",
-    "UNAUTHORIZED",
-    "INVALID_REQUEST",
-    "STALE_CLAIM",
-    "CROSS_ORGANIZATION",
-    "NOT_FOUND",
-    "ENTITLEMENT_REQUIRED",
-    "NOT_CANCELLABLE",
-    "INVALID_OBSERVATION",
-    "UNSUPPORTED_SOURCE",
-    "INCOMPLETE_COVERAGE",
-    "SERVER_ACQUISITION_REQUIRED",
-    "INVALID_CONFIGURATION",
-    "COMPANION_UPDATE_REQUIRED",
-    "WRONG_RETAILER",
-    "STALE_ASSIGNMENT"
-  ]);
-  function companionFinishDisposition(response) {
-    if (!response || typeof response !== "object") return "retry";
-    const record = response;
-    if (record.ok === true && record.job && typeof record.job === "object") return "confirmed";
-    const code = record.error && typeof record.error === "object" && typeof record.error.code === "string" ? record.error.code : "";
-    if (PERMANENT_FINISH_CODES.has(code)) return "rejected";
-    return "retry";
-  }
-  function companionContinuationDetails(response) {
-    if (!response || typeof response !== "object") return { kind: null, nextUrl: null, nextRetailer: null, priorOutcome: null };
-    const continuation2 = response.continuation;
-    const kind = continuation2 && typeof continuation2.kind === "string" ? continuation2.kind : null;
-    const urls = continuation2 && Array.isArray(continuation2.categoryUrls) ? continuation2.categoryUrls : [];
-    const nextUrl = typeof urls[0] === "string" ? urls[0] : null;
-    const nextRetailer = continuation2 && typeof continuation2.retailer === "string" ? continuation2.retailer : null;
-    const prior = continuation2?.priorOutcome;
-    const priorOutcome = prior === "complete" || prior === "limited" || prior === "failed" ? prior : null;
-    return { kind, nextUrl, nextRetailer, priorOutcome };
-  }
-  function companionServerStatus(response) {
-    if (!response || typeof response !== "object") return null;
-    const details = companionContinuationDetails(response);
-    const job = response.job;
-    const status = job && typeof job.status === "string" ? job.status : null;
-    if (details.kind === "next_retailer") return "next_retailer";
-    if (details.kind === "execution_complete") return "completed";
-    if (details.kind === "execution_limited") return "partial";
-    if (details.kind === "execution_stopped") {
-      if (status === "blocked" || status === "cancelled" || status === "failed" || status === "partial") return status;
-      return "failed";
-    }
-    return status;
-  }
-  function companionFinishError(response) {
-    const record = response && typeof response === "object" ? response : null;
-    const code = record?.error && typeof record.error.code === "string" ? record.error.code : "";
-    if (code === "STALE_CLAIM") {
-      return "Athena could not confirm the end of this collection because the execution claim was missing or expired. Open Athena and check this analysis before collecting again.";
-    }
-    const message = record?.error && typeof record.error.message === "string" ? record.error.message.trim() : "";
-    if (message) {
-      return `${message} Open Athena and check this analysis before collecting again.`;
-    }
-    return "Athena could not confirm the end of this collection. Collected products remain in Athena. Open Athena and check this analysis before collecting again.";
-  }
-  async function confirmCompanionFinish(input) {
-    const attempts = input.attempts ?? COMPANION_FINISH_ATTEMPTS;
-    const sleep = input.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
-    let last2 = null;
-    let used = 0;
-    for (let attempt = 1; attempt <= attempts; attempt += 1) {
-      used = attempt;
-      try {
-        last2 = await input.send();
-      } catch {
-        last2 = null;
-        if (attempt < attempts) await sleep(200 * attempt);
-        continue;
-      }
-      const disposition = companionFinishDisposition(last2);
-      if (disposition === "confirmed") {
-        const details = companionContinuationDetails(last2);
-        return {
-          confirmed: true,
-          attempts: used,
-          error: null,
-          serverStatus: companionServerStatus(last2),
-          nextUrl: details.nextUrl,
-          nextRetailer: details.nextRetailer,
-          priorOutcome: details.priorOutcome
-        };
-      }
-      if (disposition === "rejected") {
-        return {
-          confirmed: false,
-          attempts: used,
-          error: companionFinishError(last2),
-          serverStatus: companionServerStatus(last2),
-          nextUrl: null,
-          nextRetailer: null,
-          priorOutcome: null
-        };
-      }
-      if (attempt < attempts) await sleep(200 * attempt);
-    }
-    return {
-      confirmed: false,
-      attempts: used,
-      error: companionFinishError(last2),
-      serverStatus: companionServerStatus(last2),
-      nextUrl: null,
-      nextRetailer: null,
-      priorOutcome: null
-    };
-  }
+  // lib/monitor/companionCommandProtocol.ts
+  var COMPANION_VERSION = "0.4.1";
+
+  // prototype/monitor/chrome-companion/src/distributionProfile.ts
+  var COMMERCIAL = false;
+  var DEVELOPMENT_ATHENA_MATCHES = COMMERCIAL ? [] : ["http://localhost/*", "http://127.0.0.1/*"];
+
+  // prototype/monitor/chrome-companion/src/athenaOrigin.ts
+  var PRODUCTION_ATHENA_ORIGIN = "https://athena-v2.getoblic.com";
 
   // prototype/monitor/chrome-companion/src/interaction.ts
   var COMPANION_SEQUENTIAL_CONTRACT = "m38j";
@@ -16854,6 +16869,155 @@
     };
   }
 
+  // prototype/monitor/chrome-companion/src/commandProtocol.ts
+  var ATHENA_BRIDGE_MATCH_PATTERNS = [
+    ...DEVELOPMENT_ATHENA_MATCHES,
+    `${PRODUCTION_ATHENA_ORIGIN}/*`
+  ];
+  var IMPLEMENTED_COMMANDS = [
+    "status",
+    "pair",
+    "revoke",
+    "open-registered-retailer",
+    "discover-registered-retailer",
+    "collect-assigned",
+    "continue-assigned",
+    "cancel-assigned",
+    "focus-owned-retailer",
+    "release-connection"
+  ];
+  var RESERVED_COMMANDS = [];
+  var BRIDGE_COMMANDS = [...IMPLEMENTED_COMMANDS, ...RESERVED_COMMANDS];
+  var REGISTERED_RETAILERS = [
+    { sourceId: "bonobo", hosts: ["bonoboplanet.com", "www.bonoboplanet.com"] },
+    { sourceId: "breal", hosts: ["breal.net", "www.breal.net"] },
+    { sourceId: "cache-cache", hosts: ["cache-cache.fr", "www.cache-cache.fr"] }
+  ];
+  var HOST_TO_SOURCE = new Map(
+    REGISTERED_RETAILERS.flatMap((retailer) => retailer.hosts.map((host) => [host, retailer.sourceId]))
+  );
+  var RETAILER_HOST_PERMISSIONS = REGISTERED_RETAILERS.flatMap(
+    (retailer) => retailer.hosts.map((host) => `https://${host}/*`)
+  );
+
+  // prototype/monitor/chrome-companion/src/finalization.ts
+  var COMPANION_FINISH_ATTEMPTS = 3;
+  var PERMANENT_FINISH_CODES = /* @__PURE__ */ new Set([
+    "CREDENTIAL_REQUIRED",
+    "CREDENTIAL_EXPIRED",
+    "CREDENTIAL_REVOKED",
+    "UNAUTHORIZED",
+    "INVALID_REQUEST",
+    "STALE_CLAIM",
+    "CROSS_ORGANIZATION",
+    "NOT_FOUND",
+    "ENTITLEMENT_REQUIRED",
+    "NOT_CANCELLABLE",
+    "INVALID_OBSERVATION",
+    "UNSUPPORTED_SOURCE",
+    "INCOMPLETE_COVERAGE",
+    "SERVER_ACQUISITION_REQUIRED",
+    "INVALID_CONFIGURATION",
+    "COMPANION_UPDATE_REQUIRED",
+    "WRONG_RETAILER",
+    "STALE_ASSIGNMENT"
+  ]);
+  function companionFinishDisposition(response) {
+    if (!response || typeof response !== "object") return "retry";
+    const record = response;
+    if (record.ok === true && record.job && typeof record.job === "object") return "confirmed";
+    const code = record.error && typeof record.error === "object" && typeof record.error.code === "string" ? record.error.code : "";
+    if (PERMANENT_FINISH_CODES.has(code)) return "rejected";
+    return "retry";
+  }
+  function companionContinuationDetails(response) {
+    if (!response || typeof response !== "object") return { kind: null, nextUrl: null, nextRetailer: null, priorOutcome: null };
+    const continuation2 = response.continuation;
+    const kind = continuation2 && typeof continuation2.kind === "string" ? continuation2.kind : null;
+    const urls = continuation2 && Array.isArray(continuation2.categoryUrls) ? continuation2.categoryUrls : [];
+    const nextUrl = typeof urls[0] === "string" ? urls[0] : null;
+    const nextRetailer = continuation2 && typeof continuation2.retailer === "string" ? continuation2.retailer : null;
+    const prior = continuation2?.priorOutcome;
+    const priorOutcome = prior === "complete" || prior === "limited" || prior === "failed" ? prior : null;
+    return { kind, nextUrl, nextRetailer, priorOutcome };
+  }
+  function companionServerStatus(response) {
+    if (!response || typeof response !== "object") return null;
+    const details = companionContinuationDetails(response);
+    const job = response.job;
+    const status = job && typeof job.status === "string" ? job.status : null;
+    if (details.kind === "next_retailer") return "next_retailer";
+    if (details.kind === "execution_complete") return "completed";
+    if (details.kind === "execution_limited") return "partial";
+    if (details.kind === "execution_stopped") {
+      if (status === "blocked" || status === "cancelled" || status === "failed" || status === "partial") return status;
+      return "failed";
+    }
+    return status;
+  }
+  function companionFinishError(response) {
+    const record = response && typeof response === "object" ? response : null;
+    const code = record?.error && typeof record.error.code === "string" ? record.error.code : "";
+    if (code === "STALE_CLAIM") {
+      return "Athena could not confirm the end of this collection because the execution claim was missing or expired. Open Athena and check this analysis before collecting again.";
+    }
+    const message = record?.error && typeof record.error.message === "string" ? record.error.message.trim() : "";
+    if (message) {
+      return `${message} Open Athena and check this analysis before collecting again.`;
+    }
+    return "Athena could not confirm the end of this collection. Collected products remain in Athena. Open Athena and check this analysis before collecting again.";
+  }
+  async function confirmCompanionFinish(input) {
+    const attempts = input.attempts ?? COMPANION_FINISH_ATTEMPTS;
+    const sleep = input.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+    let last2 = null;
+    let used = 0;
+    for (let attempt = 1; attempt <= attempts; attempt += 1) {
+      used = attempt;
+      try {
+        last2 = await input.send();
+      } catch {
+        last2 = null;
+        if (attempt < attempts) await sleep(200 * attempt);
+        continue;
+      }
+      const disposition = companionFinishDisposition(last2);
+      if (disposition === "confirmed") {
+        const details = companionContinuationDetails(last2);
+        return {
+          confirmed: true,
+          attempts: used,
+          error: null,
+          serverStatus: companionServerStatus(last2),
+          nextUrl: details.nextUrl,
+          nextRetailer: details.nextRetailer,
+          priorOutcome: details.priorOutcome
+        };
+      }
+      if (disposition === "rejected") {
+        return {
+          confirmed: false,
+          attempts: used,
+          error: companionFinishError(last2),
+          serverStatus: companionServerStatus(last2),
+          nextUrl: null,
+          nextRetailer: null,
+          priorOutcome: null
+        };
+      }
+      if (attempt < attempts) await sleep(200 * attempt);
+    }
+    return {
+      confirmed: false,
+      attempts: used,
+      error: companionFinishError(last2),
+      serverStatus: companionServerStatus(last2),
+      nextUrl: null,
+      nextRetailer: null,
+      priorOutcome: null
+    };
+  }
+
   // prototype/monitor/chrome-companion/src/content.ts
   var MARKER2 = "__ATHENA_MONITOR_COMPANION__";
   var activeCollection = null;
@@ -16866,6 +17030,19 @@
   }
   function extensionChrome() {
     return globalThis.chrome;
+  }
+  var COLLECTOR_SESSION_KEY = "athenaCollectorSession";
+  var COLLECTOR_SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{7,80}$/;
+  async function collectorSessionId() {
+    const chrome = extensionChrome();
+    const stored = await chrome.storage.local.get(COLLECTOR_SESSION_KEY);
+    const current = stored[COLLECTOR_SESSION_KEY];
+    if (typeof current === "string" && COLLECTOR_SESSION_ID.test(current)) return current;
+    const bytes = new Uint8Array(12);
+    crypto.getRandomValues(bytes);
+    const session = `c${Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
+    await chrome.storage.local.set({ [COLLECTOR_SESSION_KEY]: session });
+    return session;
   }
   function delay(ms) {
     return new Promise((resolve) => {
@@ -17222,13 +17399,16 @@
     return { ok: true, requestId, synchronized: true, categoryCount: categories.length };
   }
   async function finishAssigned(jobId, sourceId, outcome, categories) {
+    const collectorSession = await collectorSessionId();
     const confirmation = await confirmCompanionFinish({
       send: () => extensionRequest("/api/monitor/companion/finish", "POST", {
         jobId,
         sourceId,
         outcome,
         categories,
-        contract: COMPANION_SEQUENTIAL_CONTRACT
+        contract: COMPANION_SEQUENTIAL_CONTRACT,
+        collectorSession,
+        extensionVersion: COMPANION_VERSION
       })
     });
     return {
@@ -17373,9 +17553,12 @@
           batchNumber += 1;
           const nonce = Math.random().toString(36).slice(2, 10);
           const batchId = `b${batchNumber}-${nonce}`;
+          const collectorSession = await collectorSessionId();
           const payload = {
             jobId,
             batchId,
+            collectorSession,
+            extensionVersion: COMPANION_VERSION,
             contract: supervision.contract ?? COMPANION_SEQUENTIAL_CONTRACT,
             observations: families.map((family) => ({
               sourceId,
@@ -17411,7 +17594,8 @@
           }
           const ingestion = response.ingestion;
           const duplicate = Boolean(ingestion && typeof ingestion === "object" && ingestion.duplicate === true);
-          if (!duplicate) collected += families.length;
+          const inserted = ingestion && typeof ingestion === "object" && typeof ingestion.inserted === "number" ? ingestion.inserted : families.length;
+          if (!duplicate) collected += inserted;
           await writeDiagnostic({ jobId, sourceId, generation, lastAcceptedBatchId: batchId });
           await publish({ phase: "collecting", collected, serverStatus: null });
         },

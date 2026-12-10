@@ -116,6 +116,35 @@ export function mapMonitorObservation(row: Record<string, unknown>): MonitorObse
       : [],
     discoveryCoverageId: text(row.discovery_coverage_id),
     createdAt: text(row.created_at) ?? "",
+    acquisitionChannel:
+      row.acquisition_channel === "browser_companion" || row.acquisition_channel === "server"
+        ? row.acquisition_channel
+        : undefined,
+    parserVersion: text(row.parser_version),
+    provenance: readObservationProvenance(row.acquisition_provenance ?? row.provenance),
+  };
+}
+
+function readObservationProvenance(value: unknown): MonitorObservation["provenance"] {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const record = value as Record<string, unknown>;
+  if (record.version !== 1) return null;
+  if (record.channel !== "server" && record.channel !== "browser_companion") return null;
+  if (typeof record.adapterId !== "string" || typeof record.adapterVersion !== "string" || typeof record.parserVersion !== "string") {
+    return null;
+  }
+  const session = record.collectorSessionId;
+  const version = record.extensionVersion;
+  const batchId = record.batchId;
+  return {
+    version: 1,
+    channel: record.channel,
+    adapterId: record.adapterId,
+    adapterVersion: record.adapterVersion,
+    parserVersion: record.parserVersion,
+    ...(session === null || typeof session === "string" ? { collectorSessionId: session } : {}),
+    ...(typeof version === "string" ? { extensionVersion: version } : {}),
+    ...(typeof batchId === "string" ? { batchId } : {}),
   };
 }
 
