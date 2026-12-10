@@ -1,9 +1,9 @@
 /**
- * Official Browser Assistant listing.
- * Leave this empty until the Chrome Web Store listing exists.
- * An empty value must not become a link.
+ * Official unlisted Chrome Web Store listing for Athena Browser Assistant.
+ * An empty or non-https value must not become a link.
  */
-export const BROWSER_ASSISTANT_DISTRIBUTION_URL = "";
+export const BROWSER_ASSISTANT_DISTRIBUTION_URL =
+  "https://chromewebstore.google.com/detail/iddklmkangpkoodmhmkhkeogimaahnoc";
 
 export function publishedDistributionUrl(value: string): string | null {
   const trimmed = value.trim();

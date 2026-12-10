@@ -731,7 +731,11 @@ describe("account transition, popup disconnect, recovery, and attention", () => 
       fetched: null,
     });
     assert.deepEqual(preserved.categories, [{ categoryKey: "robes" }]);
-    assert.equal(BROWSER_ASSISTANT_DISTRIBUTION_URL, "");
+    assert.equal(
+      BROWSER_ASSISTANT_DISTRIBUTION_URL,
+      "https://chromewebstore.google.com/detail/iddklmkangpkoodmhmkhkeogimaahnoc",
+    );
+    assert.equal(publishedDistributionUrl(BROWSER_ASSISTANT_DISTRIBUTION_URL), BROWSER_ASSISTANT_DISTRIBUTION_URL);
     assert.equal(publishedDistributionUrl(""), null);
     const creation = readFileSync("components/monitor/MonitorCreation.tsx", "utf8");
     assert.match(creation, /data-discovery-focus/);

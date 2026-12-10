@@ -580,8 +580,12 @@ describe("activation, disconnect, and account protection", () => {
 describe("customer Browser Assistant copy", () => {
   const copies = [monitorCopyEn, monitorCopyFr, monitorCopyEs, monitorCopyIt, monitorCopyDe, monitorCopyPt];
 
-  it("publishes no listing until a real https URL is configured", () => {
-    assert.equal(BROWSER_ASSISTANT_DISTRIBUTION_URL, "");
+  it("opens the official Chrome Web Store listing from the not-installed state", () => {
+    assert.equal(
+      BROWSER_ASSISTANT_DISTRIBUTION_URL,
+      "https://chromewebstore.google.com/detail/iddklmkangpkoodmhmkhkeogimaahnoc",
+    );
+    assert.equal(publishedDistributionUrl(BROWSER_ASSISTANT_DISTRIBUTION_URL), BROWSER_ASSISTANT_DISTRIBUTION_URL);
     assert.equal(publishedDistributionUrl(""), null);
     assert.equal(publishedDistributionUrl("http://chrome.google.com/webstore/detail/example"), null);
     const html = renderToStaticMarkup(
@@ -594,9 +598,15 @@ describe("customer Browser Assistant copy", () => {
         onReload: () => undefined,
       }),
     );
-    assert.equal(html.includes("href="), false);
-    assert.match(html, /not available to install yet/);
-    assert.equal(html.includes("webstore"), false);
+    assert.match(html, /data-assistant-state="not_detected"/);
+    assert.match(html, /data-assistant-install/);
+    assert.match(html, /target="_blank"/);
+    assert.match(html, /rel="noreferrer"/);
+    assert.match(html, /bg-\[#ff6600\]/);
+    assert.match(html, /href="https:\/\/chromewebstore\.google\.com\/detail\/iddklmkangpkoodmhmkhkeogimaahnoc"/);
+    assert.match(html, /Install Athena Browser Assistant/);
+    assert.equal(html.includes("not available to install yet"), false);
+    assert.equal(html.includes("chrome://extensions"), false);
   });
 
   it("renders the connected and recovery states in all six languages", () => {
