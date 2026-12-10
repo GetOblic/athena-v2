@@ -746,7 +746,11 @@ export async function readResults(service: MonitorService, jobId: string, params
           exactScore: query.exactScore,
           sort: "score",
         });
-  const familyReadings = await service.readCommercialFamilyReadings(context.organizationId, job.monitorId);
+  const familyReadings = await service.readCommercialFamilyReadings(
+    context.organizationId,
+    job.monitorId,
+    job.id,
+  );
   const readingByFamily = new Map(
     familyReadings.map((item) => [familyKey(item.reading.sourceId, item.familyId), item.reading]),
   );

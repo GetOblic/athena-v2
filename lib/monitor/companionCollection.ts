@@ -4,7 +4,7 @@
  */
 
 import type { BrowserAssistantState } from "@/lib/monitor/browserAssistant";
-import { COMPANION_PROTOCOL_VERSION, COMPANION_VERSION } from "@/lib/monitor/companionCommandProtocol";
+import { companionVersionAccepted, COMPANION_PROTOCOL_VERSION } from "@/lib/monitor/companionCommandProtocol";
 
 export const ASSISTED_ANALYSIS_STATES = [
   "preparing",
@@ -46,7 +46,9 @@ export function companionCollectionReadiness(input: {
   activeDiscovery: boolean;
   connectionRecovery?: string | null;
 }): { ok: true } | { ok: false; reason: CollectionReadinessReason } {
-  if (input.protocolVersion !== COMPANION_PROTOCOL_VERSION || input.version !== COMPANION_VERSION) return { ok: false, reason: "update" };
+  if (input.protocolVersion !== COMPANION_PROTOCOL_VERSION || !companionVersionAccepted(input.version)) {
+    return { ok: false, reason: "update" };
+  }
   if (input.connectionState === "expired" || input.connectionState === "revoked" || input.connectionState === "rejected") {
     return { ok: false, reason: "reconnect" };
   }

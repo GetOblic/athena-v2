@@ -1,8 +1,17 @@
 "use strict";
 (() => {
+  // prototype/monitor/chrome-companion/src/distributionProfile.ts
+  var COMMERCIAL = false;
+  function developmentOrigin(url) {
+    if (COMMERCIAL) return null;
+    if (url.hostname !== "localhost" && url.hostname !== "127.0.0.1") return null;
+    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+    return url.origin;
+  }
+  var DEVELOPMENT_ATHENA_MATCHES = COMMERCIAL ? [] : ["http://localhost/*", "http://127.0.0.1/*"];
+
   // prototype/monitor/chrome-companion/src/athenaOrigin.ts
   var PRODUCTION_ATHENA_ORIGIN = "https://athena-v2.getoblic.com";
-  var LOCAL_HOSTS = /* @__PURE__ */ new Set(["localhost", "127.0.0.1"]);
   function approvedAthenaOrigin(value) {
     let url;
     try {
@@ -14,10 +23,7 @@
     if (url.protocol === "https:" && url.hostname === "athena-v2.getoblic.com" && url.port === "") {
       return PRODUCTION_ATHENA_ORIGIN;
     }
-    if ((url.protocol === "http:" || url.protocol === "https:") && LOCAL_HOSTS.has(url.hostname)) {
-      return url.origin;
-    }
-    return null;
+    return developmentOrigin(url);
   }
   function bridgePairingTarget(pageHref, eventOrigin, sameWindow) {
     if (!sameWindow) return null;
@@ -26,13 +32,14 @@
     return pageOrigin;
   }
 
+  // lib/monitor/companionCommandProtocol.ts
+  var COMPANION_PROTOCOL_VERSION = 1;
+
   // prototype/monitor/chrome-companion/src/commandProtocol.ts
   var ATHENA_BRIDGE_MATCH_PATTERNS = [
-    "http://localhost/*",
-    "http://127.0.0.1/*",
+    ...DEVELOPMENT_ATHENA_MATCHES,
     `${PRODUCTION_ATHENA_ORIGIN}/*`
   ];
-  var COMPANION_PROTOCOL_VERSION = 1;
   var IMPLEMENTED_COMMANDS = [
     "status",
     "pair",

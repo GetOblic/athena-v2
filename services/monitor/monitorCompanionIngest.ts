@@ -7,6 +7,7 @@
 import { randomUUID } from "node:crypto";
 
 import { selectableCategoryName } from "@/lib/monitor/categoryLabel";
+import { mergeCategoryCoverageDiagnostics } from "@/lib/monitor/coverageDiagnostic";
 import {
   BROWSER_COMPANION_ACTOR,
   browserCompanionAbsoluteCap,
@@ -29,6 +30,9 @@ import {
   deriveMonitorTerminalStatus,
 } from "@/services/monitor/monitorExecution";
 import { MonitorOperationError } from "@/services/monitor/monitorErrors";
+import { MONITOR_MAX_OBSERVATION_PAYLOAD_CHARS } from "@/services/monitor/monitorRuntime";
+import { readBrowserFamilyEvidence } from "@/services/monitor/wsi/browserCompanionEvidence";
+import { persistBrowserWeeklyBaseline } from "@/services/monitor/wsi/browserWeeklyPersistence";
 import { normalizeMonitorObservationDraft } from "@/services/monitor/monitorObservation";
 import { getMonitorSource, isMonitorCategoryUrl } from "@/services/monitor/monitorSources";
 import type { MonitorStore } from "@/services/monitor/monitorStore";
@@ -91,6 +95,8 @@ export type CompanionObservationInput = {
   lengths?: unknown;
   imageUrl?: unknown;
   observedAt?: unknown;
+  variants?: unknown;
+  popularity?: unknown;
 };
 
 export type CompanionCategoryReport = {
@@ -99,6 +105,9 @@ export type CompanionCategoryReport = {
   naturalEnd?: unknown;
   safetyBoundHit?: unknown;
   accessDenied?: unknown;
+  reason?: unknown;
+  declaredListingCount?: unknown;
+  enumeratedProductLinks?: unknown;
 };
 
 export type CompanionFinishReport = {
@@ -441,6 +450,7 @@ export async function ingestCompanionBatch(input: {
     if (observedMs > input.now.getTime() + FUTURE_SKEW_MS || input.now.getTime() - observedMs > MAX_AGE_MS) {
       throw new MonitorOperationError("INVALID_OBSERVATION", "Observation timestamp is outside the collection window.");
     }
+    const evidence = readBrowserFamilyEvidence(raw, sourceId);
     const normalized = normalizeMonitorObservationDraft(
       {
         sourceId,
@@ -461,6 +471,10 @@ export async function ingestCompanionBatch(input: {
       },
       job.configurationSnapshot.criterion,
     );
+    const payload = evidence ? { ...normalized.payload, browserEvidence: evidence } : normalized.payload;
+    if (JSON.stringify(payload).length > MONITOR_MAX_OBSERVATION_PAYLOAD_CHARS) {
+      throw new MonitorOperationError("INVALID_OBSERVATION", "Observation payload exceeds the bound.");
+    }
     const allowedCategoryIds =
       configured.selection.mode === "categories" ? (configured.selection.categoryIds ?? []) : [];
     const categoryKey = categoryKeyFromUrl(categoryUrl);
@@ -476,7 +490,7 @@ export async function ingestCompanionBatch(input: {
       observedAt: normalized.observedAt,
       thresholdMatch: normalized.payload.thresholdMatch,
       payloadVersion: normalized.payload.version,
-      payload: normalized.payload,
+      payload,
       publicObservationId: "",
       sharedSourceId: "",
       reused: false,
@@ -882,9 +896,25 @@ export async function finishCompanionCollection(input: {
 
   const outcome = typeof input.report.outcome === "string" ? input.report.outcome : "";
   const reports = categoryReports(input.report.categories ?? []);
+  const categoryCoverageDiagnostics = mergeCategoryCoverageDiagnostics(job.progress.categoryCoverageDiagnostics, reports);
+  const diagnosticPatch =
+    categoryCoverageDiagnostics.length > 0 ? { categoryCoverageDiagnostics } : {};
   const stored = await input.store.listObservations(credential.organizationId, job.id);
   const stamp = input.now.toISOString();
   const cancel = job.cancellationRequestedAt != null || outcome === "cancelled";
+  const decision = cancel ? null : decideRetailer(job, configured, outcome, reports);
+  if (decision?.outcome === "completed") {
+    await persistBrowserWeeklyBaseline({
+      store: input.store,
+      organizationId: credential.organizationId,
+      registeredSourceId: sourceId,
+      selection: configured.selection,
+      observations: stored.filter((observation) => observation.sourceId === sourceId),
+      reports,
+      now: stamp,
+      complete: true,
+    });
+  }
   const sourceCoverage = cancel
     ? coverage.map((source) => {
         if (!OPEN_RETAILER.has(source.status)) return source;
@@ -905,7 +935,7 @@ export async function finishCompanionCollection(input: {
     : withRetailerDecision(
         coverage,
         sourceId,
-        decideRetailer(job, configured, outcome, reports),
+        decision ?? decideRetailer(job, configured, outcome, reports),
         stored,
         stamp,
       );
@@ -931,6 +961,7 @@ export async function finishCompanionCollection(input: {
         coverageClass: "interrupted",
         currentSourceId: null,
         retailerOutcomes,
+        ...diagnosticPatch,
       }),
       status: "cancelled",
       errorCode: "CANCELLED",
@@ -978,6 +1009,7 @@ export async function finishCompanionCollection(input: {
           coverageClass: terminal.coverageClass,
           currentSourceId: null,
           retailerOutcomes,
+          ...diagnosticPatch,
         }),
         status: terminal.status,
         errorCode: terminal.errorCode,
@@ -990,6 +1022,7 @@ export async function finishCompanionCollection(input: {
       coverageClass: null,
       currentSourceId: next.sourceId,
       retailerOutcomes,
+      ...diagnosticPatch,
     });
     const saved = await input.store.recordBrowserCompanionProgress({
       organizationId: credential.organizationId,
@@ -1019,6 +1052,7 @@ export async function finishCompanionCollection(input: {
       coverageClass: terminal.coverageClass,
       currentSourceId: null,
       retailerOutcomes,
+      ...diagnosticPatch,
     }),
     status: terminal.status,
     errorCode: terminal.errorCode,

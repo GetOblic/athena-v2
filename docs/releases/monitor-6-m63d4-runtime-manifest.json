@@ -1,0 +1,261 @@
+{
+  "release": "monitor-6-m63d4",
+  "gate": "M6.3D4",
+  "parentSha": "a3ac955a54d361487e30c9fb18bbdf5d7bc1723f",
+  "parentBuildId": "1L4KOC3nL_WKqo3S8Y_ta",
+  "sessionWorktree": "/Users/laurentcohen/Athena/athena-v3-monitor-6",
+  "pushed": false,
+  "deployed": false,
+  "webOnly": false,
+  "databaseMigrationExecutedByThisRelease": false,
+  "disposableSqlExecuted": false,
+  "disposableSqlRisk": "accepted",
+  "privateWeeklyWrites": "off",
+  "privateWeeklyWritesEnv": "ATHENA_MONITOR_PRIVATE_WEEKLY_WRITES",
+  "privateWeeklyWritesEnableValue": "on",
+  "privateWeeklyWritesProcess": "athena-v2",
+  "extensionStoreSubmission": false,
+  "mainWorkerChanged": false,
+  "monitorWorkerChanged": true,
+  "scope": "Accepted Monitor-6 browser-assisted weekly evidence. Private organization writes stay off until the new web and Monitor worker are the only runtimes, then the web process is started with ATHENA_MONITOR_PRIVATE_WEEKLY_WRITES=on for CTO live QA.",
+  "serverRuntimeFiles": [
+    {
+      "path": "components/monitor/CommercialIndicators.tsx",
+      "bytes": 13549,
+      "sha256": "ad0eceda1b609a6fd1c2a815215cfdc3b379eb6fde6bb1ed68a7f44bc48f52ba"
+    },
+    {
+      "path": "components/monitor/IntelligenceResults.tsx",
+      "bytes": 30973,
+      "sha256": "726009725bd4be9431f1a0732cc274bd20090e58ffbc4cc531e1f8afdfdf6de7"
+    },
+    {
+      "path": "lib/monitor/commercialIntelligence.ts",
+      "bytes": 4299,
+      "sha256": "b4245433a2c2a979ba2f001cad5617cafbfe6eff29c1977b408f0920b5e6aa69"
+    },
+    {
+      "path": "lib/monitor/companionCollection.ts",
+      "bytes": 5839,
+      "sha256": "924bbab97545a7dafaf98a18a95c9cba518089fb15a6d92fafc5fd252436b0a5"
+    },
+    {
+      "path": "lib/monitor/companionCommandProtocol.ts",
+      "bytes": 659,
+      "sha256": "bd110958f645ed1d7abe247b54165935db377389c59781b55d7a31c92a492f8a"
+    },
+    {
+      "path": "lib/monitor/coverageDiagnostic.ts",
+      "bytes": 4199,
+      "sha256": "b735ea650c4b592136c5c6f53c463893c849aff4a705eb952135e879feb1cb98"
+    },
+    {
+      "path": "lib/tenantI18n/monitorCopy.ts",
+      "bytes": 279465,
+      "sha256": "6b3868826142f7be3e68f705dea2e77e7d50f892b94957f3b8af758b1d4fa59a"
+    },
+    {
+      "path": "services/monitor/monitorCompanionIngest.ts",
+      "bytes": 41396,
+      "sha256": "003c0242e59b817553bfbe9c7c8519f994675a84b2f4b062295ea86a62173b28"
+    },
+    {
+      "path": "services/monitor/monitorCustomerApi.ts",
+      "bytes": 49835,
+      "sha256": "364b15c5e5b6bc22befe8a37c7e33650e0b9c539e3bda50758d4e2359b598ec5"
+    },
+    {
+      "path": "services/monitor/monitorMemoryStore.ts",
+      "bytes": 45743,
+      "sha256": "367bf332cbbd6575638183ca9c2dc2197fcb7b836cb40b80a28f7cc06657c64e"
+    },
+    {
+      "path": "services/monitor/monitorService.ts",
+      "bytes": 53643,
+      "sha256": "9435a53d482948cb5939e2d6078714d9bfba832cc5b5f85ee96fef746f306e8d"
+    },
+    {
+      "path": "services/monitor/monitorStore.ts",
+      "bytes": 10642,
+      "sha256": "8d834d531404298a30e3973651300584f95050747b07b5bdd741b1747b854f5b"
+    },
+    {
+      "path": "services/monitor/monitorSupabaseStore.ts",
+      "bytes": 65693,
+      "sha256": "d4d570e1b4465a363b1a475354554ed148e4a3452dd2d6010ef0866290dcfb0b"
+    },
+    {
+      "path": "services/monitor/monitorTypes.ts",
+      "bytes": 12832,
+      "sha256": "4beb7f1a82cc0488d960598ba501cce99d8e029680eac88d68d5fa7d58fd15a1"
+    },
+    {
+      "path": "services/monitor/wsi/browserCompanionEvidence.ts",
+      "bytes": 6464,
+      "sha256": "767c62bb4fe879be26911746a3c724d9aa13068b5fa03348c5746e4fbc67f645"
+    },
+    {
+      "path": "services/monitor/wsi/browserSfraCapabilities.ts",
+      "bytes": 2756,
+      "sha256": "e512409de612029b78bd65b1033121450f6b01412db27603dc2bafd0ead9b32c"
+    },
+    {
+      "path": "services/monitor/wsi/browserWeeklyPersistence.ts",
+      "bytes": 12513,
+      "sha256": "a972c4d265d346c35967f4a0819d0e35a29f48de20edc7bf6b592426c21c1259"
+    },
+    {
+      "path": "services/monitor/wsi/commercialProjection.ts",
+      "bytes": 13534,
+      "sha256": "63b238b71860dd677c82fa891f0cd0b637dcc477795ef52f7219f70a27ddedd0"
+    },
+    {
+      "path": "services/monitor/wsi/weeklyIndicator.ts",
+      "bytes": 42006,
+      "sha256": "d718dac58255f0ec444664f1502d0bd7fd502ed496cc0ffd96ff37febbd726b3"
+    }
+  ],
+  "migration": {
+    "path": "supabase/migrations/20261210145000_weekly_indicator_organization_scope.sql",
+    "bytes": 5125,
+    "sha256": "853dde2b3c52820b01a366c24de35848076151f3142ce13c3fe625c2941147a9"
+  },
+  "rollback": {
+    "path": "supabase/rollbacks/20261210145000_weekly_indicator_organization_scope_rollback.sql",
+    "bytes": 2902,
+    "sha256": "d0dcc3a9e1769bb11706eeb715140fd98e8c3457dfa180c982df2282141b340f"
+  },
+  "productionSql": {
+    "path": "docs/releases/monitor-6-m63d4-production.sql",
+    "bytes": 16258,
+    "sha256": "9290be80559ce3c4e230ff6a63fbed922975b93c31c21d2ef0ad90c356cfa103"
+  },
+  "deploymentProcedure": {
+    "path": "docs/releases/monitor-6-m63d4-deployment.md",
+    "bytes": 6360,
+    "sha256": "d48b9eabf69d04731d0720a048238d0e07915478173311ee8f5aa8bfddc3edfc"
+  },
+  "extensionHeld": {
+    "version": "0.4.1",
+    "protocol": 1,
+    "zip": "prototype/monitor/chrome-companion/dist/athena-browser-assistant-0.4.1-commercial.zip",
+    "sha256": "2815ce1a6d004e093dd6aa607ecf51ceb151551cd16d993cb65623f84c640065",
+    "transferred": false,
+    "storeSubmission": false,
+    "sourceFiles": [
+      {
+        "path": "prototype/monitor/adapters/sfra.ts",
+        "bytes": 14026,
+        "sha256": "30fd3547f2b5a7b973c7b7f7fec2fdfe4fd456be990c2f7374131648667d173b"
+      },
+      {
+        "path": "prototype/monitor/chrome-companion/background.js",
+        "bytes": 121568,
+        "sha256": "f56036668a9efebb1ac9ba2892593d2793c5996993a902c88ce7fefd6ca80b90"
+      },
+      {
+        "path": "prototype/monitor/chrome-companion/bridge.js",
+        "bytes": 8404,
+        "sha256": "2f998d2f32efeea8fd9d00e8cf465a83226fa6b6a45f98653ce7306f233d6ccc"
+      },
+      {
+        "path": "prototype/monitor/chrome-companion/content.js",
+        "bytes": 730382,
+        "sha256": "af4bfcc3c1890eb7b506c27441deaf05a7627acd9ece3d55a57eb8eabac643c4"
+      },
+      {
+        "path": "prototype/monitor/chrome-companion/manifest.json",
+        "bytes": 1228,
+        "sha256": "1bf221b5c543832a0c6e30fe7f285bdc53b283730713e391f07fb7c87654c9f1"
+      },
+      {
+        "path": "prototype/monitor/chrome-companion/popup.js",
+        "bytes": 50415,
+        "sha256": "49090dbc5b67611eb370e8c672b33f9b275184db1dfd27abefb8df06f45df926"
+      },
+      {
+        "path": "prototype/monitor/chrome-companion/src/assignedCollection.ts",
+        "bytes": 14783,
+        "sha256": "0de7e1dc15548d43f39e90219f55663a4ccf7e9cf90a247786d8d073d318fdc0"
+      },
+      {
+        "path": "prototype/monitor/chrome-companion/src/collectionPlan.ts",
+        "bytes": 17261,
+        "sha256": "c7d8294ef73501e94a092c4aa0608a4d1be14bf014dd03733d5a792ff1f1a5c7"
+      },
+      {
+        "path": "prototype/monitor/chrome-companion/src/content.ts",
+        "bytes": 35425,
+        "sha256": "9b76abff543558744753a9e298b4b57371d95ea0d87a74cccf6f36ab6bc12d34"
+      },
+      {
+        "path": "prototype/monitor/chrome-companion/src/model.ts",
+        "bytes": 14401,
+        "sha256": "6796b72dc54b6628b7b03331f3121264fef4df07ec24c4f611836692042be519"
+      },
+      {
+        "path": "prototype/monitor/chrome-companion/src/popularityListing.ts",
+        "bytes": 3638,
+        "sha256": "deb9eea865c30b27ca0573025749c696bcaf87277b930188b989f1dcc89ddadf"
+      }
+    ]
+  },
+  "unchangedGuards": [
+    {
+      "path": "workers/athenaWorker.ts",
+      "bytes": 6759,
+      "sha256": "8fff70428263ed0f77c0ff8182236d98e13f46e774a0444ab8e055124af4fa56"
+    },
+    {
+      "path": "workers/athenaMonitorWorker.ts",
+      "bytes": 15010,
+      "sha256": "65192d5f2db982fab87238f47572f701d2b1f15e8e992244d89f4a550c3b873b"
+    },
+    {
+      "path": "ecosystem.config.cjs",
+      "bytes": 1977,
+      "sha256": "38573fd6c43e46ad8f106791f036decb24885ac56be3d9fd84b23e7bd4d82dd4"
+    },
+    {
+      "path": "ecosystem.monitor-worker.config.cjs",
+      "bytes": 3095,
+      "sha256": "284a5fec1e3efe638da6748b1383e0dbeec676dc7a9a674fd14f83bd61bc9ceb"
+    },
+    {
+      "path": "services/monitor/wsi/weeklyAcquisition.ts",
+      "bytes": 27428,
+      "sha256": "c0e2eee4a8a8650b9d6810952aa05989a1c5d9c20d5957e4fb96b2b4cf04fb30"
+    },
+    {
+      "path": "services/monitor/wsi/weeklyAcquisitionGate.ts",
+      "bytes": 1194,
+      "sha256": "0339916f7f6e1d9fdef96cc7dd3fe17d62b0f14039778e2711d942b7006944a4"
+    }
+  ],
+  "excluded": [
+    "Main Athena worker source and dist/worker/athenaWorker.js",
+    "Chrome Web Store submission",
+    "Environment files and PM2 ecosystem application",
+    "Tests and the extension ZIP are not copied to the server",
+    "Private weekly writes remain unset during the runtime swap"
+  ],
+  "deployment": {
+    "productionRoot": "/home/master/applications/esusfxktea/public_html",
+    "publicUrl": "https://athena-v2.getoblic.com",
+    "restartProcesses": [
+      "athena-v2",
+      "athena-v2-monitor-worker"
+    ],
+    "protectedProcesses": [
+      "athena-v2-worker"
+    ],
+    "rebuildInsideLiveApplication": false,
+    "buildWeb": true,
+    "buildMonitorWorker": true,
+    "buildMainWorker": false,
+    "rsyncDelete": false,
+    "executeMigrationsFromApplication": false,
+    "pm2SaveDuringSwap": false,
+    "privateWeeklyWritesDuringSwap": false
+  }
+}

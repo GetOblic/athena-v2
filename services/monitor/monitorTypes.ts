@@ -4,6 +4,8 @@
  * Table columns stay snake_case and are mapped at the persistence boundary.
  */
 
+import type { CategoryCoverageDiagnostic } from "@/lib/monitor/coverageDiagnostic";
+
 export const MONITOR_CONFIGURATION_VERSION = 1 as const;
 
 export const MONITOR_OBSERVATION_PAYLOAD_VERSION = 1 as const;
@@ -184,6 +186,11 @@ export type MonitorProgress = {
   retailerOutcomes?: Partial<
     Record<string, "completed" | "partial" | "failed" | "blocked" | "cancelled">
   >;
+  /**
+   * Compact category coverage for this execution, including partial and failed finishes.
+   * Absent on jobs collected before the diagnostic was retained on the execution.
+   */
+  categoryCoverageDiagnostics?: CategoryCoverageDiagnostic[];
 };
 
 export type MonitorJob = {

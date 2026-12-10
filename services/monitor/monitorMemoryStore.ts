@@ -105,13 +105,19 @@ export function createMemoryMonitorStore(deps?: {
     return now().toISOString();
   }
 
-  function manifestRow(sourceId: string, cycleKey: string, categoryKey: string): WeeklyManifestRecord | null {
+  function manifestRow(
+    sourceId: string,
+    cycleKey: string,
+    categoryKey: string,
+    organizationId: string | null = null,
+  ): WeeklyManifestRecord | null {
     const found = weeklyIndicators.find(
       (item) =>
         item.recordKind === "manifest" &&
         item.sourceId === sourceId &&
         item.cycleKey === cycleKey &&
-        item.categoryKeys[0] === categoryKey,
+        item.categoryKeys[0] === categoryKey &&
+        (item.organizationId ?? null) === organizationId,
     );
     return found?.recordKind === "manifest" ? found : null;
   }
@@ -1049,7 +1055,8 @@ export function createMemoryMonitorStore(deps?: {
             item.cycleKey === record.cycleKey &&
             item.recordKind === record.recordKind &&
             item.familyId === record.familyId &&
-            item.categoryKeys[0] === categoryKey,
+            item.categoryKeys[0] === categoryKey &&
+            (item.organizationId ?? null) === (record.organizationId ?? null),
         ) ?? null;
       const decision = decideWeeklyWrite(existing, record);
       if (decision.action === "reject") {
@@ -1073,7 +1080,12 @@ export function createMemoryMonitorStore(deps?: {
     },
 
     claimWeeklyCycle(input) {
-      const existing = manifestRow(input.sourceId, input.cycleKey, weeklyCategoryKey(input.categoryKeys));
+      const existing = manifestRow(
+        input.sourceId,
+        input.cycleKey,
+        weeklyCategoryKey(input.categoryKeys),
+        input.organizationId ?? null,
+      );
       const decision = decideWeeklyCycleClaim({
         existing,
         ownerId: input.ownerId,
@@ -1117,7 +1129,7 @@ export function createMemoryMonitorStore(deps?: {
     },
 
     releaseWeeklyCycle(input) {
-      const existing = manifestRow(input.sourceId, input.cycleKey, input.categoryKey);
+      const existing = manifestRow(input.sourceId, input.cycleKey, input.categoryKey, input.organizationId ?? null);
       if (!existing) return Promise.resolve();
       const next = releaseWeeklyManifestHold(existing, input.ownerId, input.now);
       if (!next) return Promise.resolve();
@@ -1128,21 +1140,26 @@ export function createMemoryMonitorStore(deps?: {
       return Promise.resolve();
     },
 
-    async getWeeklyManifest(sourceId, cycleKey, categoryKey) {
+    async getWeeklyManifest(sourceId, cycleKey, categoryKey, organizationId = null) {
       const found = weeklyIndicators.find(
         (item) =>
           item.recordKind === "manifest" &&
           item.sourceId === sourceId &&
           item.cycleKey === cycleKey &&
+          (item.organizationId ?? null) === organizationId &&
           (categoryKey == null || item.categoryKeys[0] === categoryKey),
       );
       return found ? clone(found) : null;
     },
 
-    async listWeeklyProductIndicators(sourceId, cycleKey) {
+    async listWeeklyProductIndicators(sourceId, cycleKey, organizationId = null) {
       return weeklyIndicators
         .filter(
-          (item) => item.recordKind === "product" && item.sourceId === sourceId && item.cycleKey === cycleKey,
+          (item) =>
+            item.recordKind === "product" &&
+            item.sourceId === sourceId &&
+            item.cycleKey === cycleKey &&
+            (item.organizationId ?? null) === organizationId,
         )
         .sort((left, right) => String(left.familyId).localeCompare(String(right.familyId)))
         .map((item) => clone(item));

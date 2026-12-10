@@ -98,6 +98,11 @@ import {
   weeklyCycleKeys,
   type WeeklyCycleGroup,
 } from "@/services/monitor/wsi/commercialProjection";
+import { weeklyReadOrganization } from "@/services/monitor/wsi/browserSfraCapabilities";
+import {
+  pointInTimeBrowserProducts,
+  selectedExecutionOwnsPointInTimeEvidence,
+} from "@/services/monitor/wsi/browserWeeklyPersistence";
 import type { MonitorStore } from "@/services/monitor/monitorStore";
 import {
   MONITOR_CONFIGURATION_VERSION,
@@ -253,30 +258,87 @@ export function createMonitorService(deps: {
     await assertFullAthenaMonitorAccess(organizationId, resolvePlan);
   }
 
-  async function loadCommercialGroups(organizationId: string, monitorId: string): Promise<WeeklyCycleGroup[]> {
+  async function loadCommercialGroups(
+    organizationId: string,
+    monitorId: string,
+    executionJobId?: string | null,
+  ): Promise<WeeklyCycleGroup[]> {
     const id = assertUuid(organizationId);
     await requireFull(id);
     const monitor = await store.getMonitor(id, assertUuid(monitorId));
     if (!monitor) throw new MonitorOperationError("NOT_FOUND");
     const cycles = weeklyCycleKeys(now().toISOString());
+    let ownedObservations: readonly MonitorObservation[] | null = null;
+    if (executionJobId) {
+      const execution = await store.getJob(id, assertUuid(executionJobId));
+      if (!execution || execution.organizationId !== id || execution.monitorId !== monitor.id) {
+        throw new MonitorOperationError("NOT_FOUND");
+      }
+      if (selectedExecutionOwnsPointInTimeEvidence(execution)) {
+        ownedObservations = await store.listObservations(id, execution.id);
+      }
+    }
+    // A selected execution does not borrow another job. The unselected monitor view keeps the recent browser job.
+    const liveJobs = executionJobId
+      ? []
+      : await store.listJobs({ organizationId: id, monitorId: monitor.id, limit: 8 });
+    const liveBrowserJob = liveJobs.find((job) => isBrowserCompanionJob(job)) ?? null;
+    const liveBrowserObservations = liveBrowserJob ? await store.listObservations(id, liveBrowserJob.id) : [];
     const groups: WeeklyCycleGroup[] = [];
     for (const source of monitor.configuration.sources) {
       const allowedCategoryKeys = categoryKeysForSelection(source.selection);
       if (allowedCategoryKeys.length === 0) continue;
       const shared = await store.getSharedSourceByRegisteredId(source.sourceId);
+      const retailer = getMonitorSource(source.sourceId)?.displayName ?? source.sourceId;
+      if (ownedObservations) {
+        const pointInTime = pointInTimeBrowserProducts({
+          registeredSourceId: source.sourceId,
+          organizationId: id,
+          observations: ownedObservations.filter((observation) => observation.sourceId === source.sourceId),
+          now: now().toISOString(),
+          fallbackCategoryKeys: allowedCategoryKeys,
+        }).filter((record) => record.categoryKeys.some((key) => allowedCategoryKeys.includes(key)));
+        const catalog = shared
+          ? await Promise.all([store.listSharedCategories(shared.id), store.listPublicObservations(shared.id)])
+          : null;
+        groups.push({
+          registeredSourceId: source.sourceId,
+          retailer,
+          allowedCategoryKeys,
+          current: pointInTime,
+          previous: [],
+          earlier: [],
+          categoryNames: catalog ? categoryNamesFrom(catalog[0]) : undefined,
+          catalogRows: catalog ? catalogRowsByFamily(catalog[1]) : undefined,
+        });
+        continue;
+      }
       if (!shared) continue;
+      const organizationScope = weeklyReadOrganization(source.sourceId, id);
       const [current, previous, earlier, categories, publications] = await Promise.all([
-        store.listWeeklyProductIndicators(shared.id, cycles.current),
-        store.listWeeklyProductIndicators(shared.id, cycles.previous),
-        store.listWeeklyProductIndicators(shared.id, cycles.earlier),
+        store.listWeeklyProductIndicators(shared.id, cycles.current, organizationScope),
+        store.listWeeklyProductIndicators(shared.id, cycles.previous, organizationScope),
+        store.listWeeklyProductIndicators(shared.id, cycles.earlier, organizationScope),
         store.listSharedCategories(shared.id),
         store.listPublicObservations(shared.id),
       ]);
+      const hasCompleteBaseline = current.some(
+        (record) => record.recordKind === "product" && record.coverageStatus === "complete",
+      );
+      const pointInTime = hasCompleteBaseline
+        ? []
+        : pointInTimeBrowserProducts({
+            registeredSourceId: source.sourceId,
+            organizationId: id,
+            observations: liveBrowserObservations.filter((observation) => observation.sourceId === source.sourceId),
+            now: now().toISOString(),
+            fallbackCategoryKeys: allowedCategoryKeys,
+          }).filter((record) => record.categoryKeys.some((key) => allowedCategoryKeys.includes(key)));
       groups.push({
         registeredSourceId: source.sourceId,
-        retailer: getMonitorSource(source.sourceId)?.displayName ?? source.sourceId,
+        retailer,
         allowedCategoryKeys,
-        current,
+        current: [...current, ...pointInTime],
         previous,
         earlier,
         categoryNames: categoryNamesFrom(categories),
@@ -1303,8 +1365,8 @@ export function createMonitorService(deps: {
     },
 
     /** Family ids stay on the server so picks can join V1 facts without a public identifier. */
-    async readCommercialFamilyReadings(organizationId: string, monitorId: string) {
-      return familyReadingsFromWeeklyCycles(await loadCommercialGroups(organizationId, monitorId));
+    async readCommercialFamilyReadings(organizationId: string, monitorId: string, executionJobId?: string | null) {
+      return familyReadingsFromWeeklyCycles(await loadCommercialGroups(organizationId, monitorId, executionJobId));
     },
   };
 }

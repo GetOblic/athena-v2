@@ -19,6 +19,7 @@ import {
 import type { MonitorSelection } from "@/services/monitor/monitorTypes";
 import { categoryKeyFromUrl } from "@/services/monitor/monitorWebsiteIdentity";
 import { selectCommercialCatalog, type StoredCommercialProduct } from "@/services/monitor/wsi/commercialCatalog";
+import { browserPopularitySupport } from "@/services/monitor/wsi/browserSfraCapabilities";
 import { isoWeekCycleKey, type WeeklyIndicatorRecord, type WeeklyProductRecord, type WeeklyVariantState } from "@/services/monitor/wsi/weeklyIndicator";
 
 export type WeeklyCycleGroup = {
@@ -175,6 +176,21 @@ function popularityOf(
   allowed: ReadonlySet<string>,
   names: ReadonlyMap<string, string> | undefined,
 ): CommercialPopularityPosition[] {
+  if (browserPopularitySupport(current.registeredSourceId) === "unsupported") {
+    return [
+      {
+        category: "",
+        position: null,
+        denominator: null,
+        priorPosition: null,
+        comparable: false,
+        verifiedSales: false,
+        uniqueFamilyRank: false,
+        granularity: "color_card",
+        state: "unsupported",
+      },
+    ];
+  }
   if (current.observationOutcome === "missing" || current.observationOutcome === "failed") return [];
   const facts = (current.payload.popularity ?? []).filter((fact) => allowed.has(fact.scopeKey));
   return facts

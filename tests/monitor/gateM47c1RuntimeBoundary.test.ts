@@ -38,7 +38,7 @@ function importedSpecifiers(source: string): string[] {
 
 describe("Monitor production runtime boundary", () => {
   it("keeps one protocol identity for the application and the Browser Assistant", () => {
-    assert.equal(COMPANION_VERSION, "0.4.0");
+    assert.equal(COMPANION_VERSION, "0.4.1");
     assert.equal(COMPANION_PROTOCOL_VERSION, 1);
     assert.equal(ASSISTANT_VERSION, COMPANION_VERSION);
     assert.equal(ASSISTANT_PROTOCOL_VERSION, COMPANION_PROTOCOL_VERSION);

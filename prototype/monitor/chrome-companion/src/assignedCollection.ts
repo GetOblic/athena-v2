@@ -5,6 +5,7 @@
  * A missing next control is partial coverage unless pagination or the listing count verifies the end.
  */
 
+import { coverageReason, type CoverageReasonToken } from "@/lib/monitor/coverageDiagnostic";
 import { MONITOR_LIMITS } from "../../limits";
 import { accessBlockReason, collectCategoryGridLinks } from "./access";
 import {
@@ -14,6 +15,7 @@ import {
   type AssignedStop,
 } from "./collectionPlan";
 import type { FamilyObservation } from "./model";
+import { bestFamilyCardPosition, collectSfraPopularity } from "./popularityListing";
 import {
   ACQUISITION_TIMEOUTS_MS,
   isAcquisitionRequestError,
@@ -40,6 +42,9 @@ export type AssignedCollectionResult = {
     enumeratedProductLinks: number;
     uniqueFamilies: number;
     naturalEndEvidence: string | null;
+    coverageReason: CoverageReasonToken;
+    paginationSafetyBound: boolean;
+    requestSafetyBound: boolean;
     paginationTermination: string | null;
     extractionFailures: number;
     requestTimeouts: number;
@@ -58,6 +63,8 @@ export async function runAssignedCollection(input: {
   bounds?: typeof COMPANION_COLLECTION_BOUNDS;
   /** Absolute collection end. Request timeouts cannot extend it. */
   deadlineAt?: number;
+  /** Validated retailer rule. Absent for Bonobo and Cache Cache, so those walks make no extra requests. */
+  popularityRule?: string | null;
   timeouts?: { listingMs: number; productMs: number; sessionMs: number; batchMs: number };
   onDiagnostic?: (event: { kind: string; url?: string; message?: string }) => void;
 }): Promise<AssignedCollectionResult> {
@@ -147,6 +154,31 @@ export async function runAssignedCollection(input: {
     let declaredListingCount: number | null = null;
     let enumeratedProductLinks = 0;
     const enumeratedSeen = new Set<string>();
+    let knownPageSize: number | null = null;
+    let enumeratedBefore = 0;
+    let paginationSafetyBound = false;
+    let requestSafetyBound = false;
+    let popularity: Awaited<ReturnType<typeof collectSfraPopularity>> = null;
+    if (input.popularityRule && !accessDenied && !cancelled && !safetyBoundHit) {
+      let popularityRequests = 0;
+      popularity = await collectSfraPopularity({
+        categoryUrl,
+        ruleId: input.popularityRule,
+        maxPages: bounds.maxListingPagesPerCategory,
+        blocked: accessBlockReason,
+        fetchPage: async (url) => {
+          popularityRequests += 1;
+          requests += 1;
+          if (requests >= bounds.maxRequests) throw new Error("request bound");
+          return readPage(url, "listing");
+        },
+      }).catch(() => null);
+      if (popularityRequests > 0 && requests >= bounds.maxRequests) {
+        requestSafetyBound = true;
+        categoryBound = true;
+        safetyBoundHit = true;
+      }
+    }
     let naturalEndEvidence: string | null = null;
     let paginationTermination: string | null = null;
     let extractionFailures = 0;
@@ -156,15 +188,17 @@ export async function runAssignedCollection(input: {
     while (pageUrl && !accessDenied && !cancelled && !safetyBoundHit) {
       if (seenPages.has(pageUrl) || pagesRead >= bounds.maxListingPagesPerCategory) {
         categoryBound = true;
+        paginationSafetyBound = true;
         safetyBoundHit = true;
         unresolvedContinuation = true;
-        collectorStopReason = "safety_bound";
+        collectorStopReason = "pagination_safety_bound";
         break;
       }
       if (bounded()) {
         categoryBound = true;
+        requestSafetyBound = true;
         safetyBoundHit = true;
-        collectorStopReason = "safety_bound";
+        collectorStopReason = "request_safety_bound";
         break;
       }
       if ((await stopRequested()) === "cancel") {
@@ -208,16 +242,18 @@ export async function runAssignedCollection(input: {
       enumeratedProductLinks = enumeratedSeen.size;
       if (links.length >= MONITOR_LIMITS.maxProductUrls) {
         categoryBound = true;
+        requestSafetyBound = true;
         safetyBoundHit = true;
         unresolvedContinuation = true;
-        collectorStopReason = "safety_bound";
+        collectorStopReason = "request_safety_bound";
         break;
       }
       for (const productUrl of links) {
         if (bounded()) {
           categoryBound = true;
+          requestSafetyBound = true;
           safetyBoundHit = true;
-          collectorStopReason = "safety_bound";
+          collectorStopReason = "request_safety_bound";
           break;
         }
         if ((await stopRequested()) === "cancel") {
@@ -263,6 +299,20 @@ export async function runAssignedCollection(input: {
           continue;
         }
         note("product", product.url);
+        const position =
+          popularity?.complete === true
+            ? bestFamilyCardPosition(popularity.positions, read.observation.familyId)
+            : null;
+        if (popularity?.complete && popularity.denominator != null && position != null) {
+          read.observation.popularity = {
+            ruleId: popularity.ruleId,
+            sortConfirmed: true,
+            denominator: popularity.denominator,
+            enumeratedCards: popularity.enumeratedCards,
+            position,
+            complete: true,
+          };
+        }
         const key = read.observation.familyId ?? read.observation.canonicalProductUrl;
         if (!key || seenFamilies.has(key) || read.observation.retailer !== input.retailerId) continue;
         seenFamilies.add(key);
@@ -272,7 +322,12 @@ export async function runAssignedCollection(input: {
         if (pending.length >= 10) await flush();
       }
       if (accessDenied || cancelled || safetyBoundHit) break;
-      const continuation = listingContinuation(page.html, page.url);
+      const continuation = listingContinuation(page.html, page.url, {
+        knownPageSize,
+        enumeratedBefore,
+      });
+      if (continuation.pageSize != null) knownPageSize = continuation.pageSize;
+      enumeratedBefore += continuation.pageUnits;
       declaredListingCount = continuation.declaredCount;
       naturalEndEvidence = continuation.evidence;
       paginationTermination = continuation.evidence;
@@ -308,6 +363,17 @@ export async function runAssignedCollection(input: {
       enumeratedProductLinks,
       uniqueFamilies: categoryFamilies,
       naturalEndEvidence,
+      coverageReason: coverageReason({
+        accessDenied: categoryDenied,
+        requestTimeouts,
+        extractionFailures,
+        paginationSafetyBound,
+        requestSafetyBound,
+        evidence: naturalEndEvidence,
+        naturalEnd,
+      }),
+      paginationSafetyBound,
+      requestSafetyBound,
       paginationTermination,
       extractionFailures,
       requestTimeouts,

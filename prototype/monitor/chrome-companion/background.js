@@ -77,9 +77,18 @@
     return typeof value === "string" && CANCELLATION.has(value) ? value : "unavailable";
   }
 
+  // prototype/monitor/chrome-companion/src/distributionProfile.ts
+  var COMMERCIAL = false;
+  function developmentOrigin(url) {
+    if (COMMERCIAL) return null;
+    if (url.hostname !== "localhost" && url.hostname !== "127.0.0.1") return null;
+    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+    return url.origin;
+  }
+  var DEVELOPMENT_ATHENA_MATCHES = COMMERCIAL ? [] : ["http://localhost/*", "http://127.0.0.1/*"];
+
   // prototype/monitor/chrome-companion/src/athenaOrigin.ts
   var PRODUCTION_ATHENA_ORIGIN = "https://athena-v2.getoblic.com";
-  var LOCAL_HOSTS = /* @__PURE__ */ new Set(["localhost", "127.0.0.1"]);
   var COMPANION_API_PREFIX = "/api/monitor/companion/";
   function approvedAthenaOrigin(value) {
     let url;
@@ -92,10 +101,7 @@
     if (url.protocol === "https:" && url.hostname === "athena-v2.getoblic.com" && url.port === "") {
       return PRODUCTION_ATHENA_ORIGIN;
     }
-    if ((url.protocol === "http:" || url.protocol === "https:") && LOCAL_HOSTS.has(url.hostname)) {
-      return url.origin;
-    }
-    return null;
+    return developmentOrigin(url);
   }
   function acceptCompanionPairing(input) {
     if (typeof input.token !== "string" || !input.token.startsWith("amc_")) return null;
@@ -120,6 +126,10 @@
     if (!destination.pathname.startsWith(COMPANION_API_PREFIX)) return null;
     return destination.toString();
   }
+
+  // lib/monitor/companionCommandProtocol.ts
+  var COMPANION_VERSION = "0.4.1";
+  var COMPANION_PROTOCOL_VERSION = 1;
 
   // prototype/monitor/chrome-companion/src/interaction.ts
   var COMPANION_ACQUISITION_CONTRACT = "m36";
@@ -368,12 +378,9 @@
 
   // prototype/monitor/chrome-companion/src/commandProtocol.ts
   var ATHENA_BRIDGE_MATCH_PATTERNS = [
-    "http://localhost/*",
-    "http://127.0.0.1/*",
+    ...DEVELOPMENT_ATHENA_MATCHES,
     `${PRODUCTION_ATHENA_ORIGIN}/*`
   ];
-  var COMPANION_VERSION = "0.4.0";
-  var COMPANION_PROTOCOL_VERSION = 1;
   var COMPANION_COLLECTION_CONTRACTS = [COMPANION_ACQUISITION_CONTRACT, COMPANION_SEQUENTIAL_CONTRACT];
   var IMPLEMENTED_COMMANDS = [
     "status",

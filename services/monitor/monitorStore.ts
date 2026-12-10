@@ -261,8 +261,13 @@ export interface MonitorStore {
     sourceId: string,
     cycleKey: string,
     categoryKey?: string,
+    organizationId?: string | null,
   ): Promise<WeeklyIndicatorRecord | null>;
-  listWeeklyProductIndicators(sourceId: string, cycleKey: string): Promise<WeeklyIndicatorRecord[]>;
+  listWeeklyProductIndicators(
+    sourceId: string,
+    cycleKey: string,
+    organizationId?: string | null,
+  ): Promise<WeeklyIndicatorRecord[]>;
   /** Saved monitor configurations and the organization plan. Eligibility is applied by the caller. */
   listWeeklyDemandMonitors(): Promise<WeeklyDemandMonitor[]>;
 }

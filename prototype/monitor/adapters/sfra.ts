@@ -214,3 +214,172 @@ export function parseSfraProduct(html: string, pageUrl: string, observedAt: stri
     suffixWidth: familyKey?.suffixWidth ?? null,
   };
 }
+
+export type SfraVariantState = "AVAILABLE" | "UNAVAILABLE" | "UNKNOWN" | "CONFLICTING";
+
+export type SfraSelectedVariant = {
+  colorId: string | null;
+  optionId: string;
+  lengthId: string | null;
+  state: SfraVariantState;
+};
+
+function classTokens(value: string | undefined): Set<string> {
+  return new Set((value ?? "").toLowerCase().split(/\s+/).filter(Boolean));
+}
+
+function elementSelected(node: { attr: (name: string) => string | undefined }): boolean {
+  const tokens = classTokens(node.attr("class"));
+  if (tokens.has("selected") || tokens.has("is-selected")) return true;
+  const checked = (node.attr("aria-checked") ?? "").toLowerCase();
+  const pressed = (node.attr("aria-pressed") ?? "").toLowerCase();
+  if (checked === "true" || pressed === "true") return true;
+  return node.attr("disabled") != null;
+}
+
+/**
+ * Size state comes only from explicit size-button classes.
+ * A disabled color button is the selected color, not a stock reading.
+ * JSON-LD offer availability is color-page grain and is ignored here.
+ * A size button with no marker stays UNKNOWN. Existence is not availability.
+ */
+export function sfraSizeState(className: string | undefined): SfraVariantState {
+  const tokens = classTokens(className);
+  const selectable = tokens.has("selectable");
+  const unselectable = tokens.has("unselectable");
+  const crossed = tokens.has("crossed");
+  if (selectable && unselectable) return "CONFLICTING";
+  if (selectable && !unselectable) return "AVAILABLE";
+  if (unselectable && crossed) return "UNAVAILABLE";
+  return "UNKNOWN";
+}
+
+export function parseSfraSelectedColorVariants(html: string): SfraSelectedVariant[] {
+  const $ = cheerio.load(html);
+  const detail = $(".product-detail").first();
+  const root = detail.length ? detail : $("html");
+  const colorButtons = root.find("button.color-attribute").toArray();
+  const selectedColors = colorButtons.filter((element) => elementSelected($(element)));
+  const selected = selectedColors.length === 1 ? $(selectedColors[0]) : null;
+  const swatch = selected?.find("[data-attr-value]").first();
+  const colorId = selected ? cleanText(swatch?.attr("data-attr-value") ?? "", 40) : null;
+  const colorResolved = selectedColors.length === 1 && Boolean(colorId);
+
+  let lengthId: string | null = null;
+  const lengthButtons = root
+    .find("button.length-attribute[data-attr-value], .attribute-container[data-attr] button[data-attr-value]")
+    .toArray()
+    .filter((element) => {
+      const container = $(element).closest(".attribute-container");
+      const kind = (container.attr("data-attr") ?? $(element).attr("class") ?? "").toLowerCase();
+      return /length|longueur|inseam/.test(kind) || $(element).is("button.length-attribute");
+    });
+  const selectedLengths = lengthButtons.filter((element) => elementSelected($(element)));
+  if (selectedLengths.length === 1) {
+    lengthId = cleanText($(selectedLengths[0]).attr("data-attr-value"), 40);
+  }
+
+  const variants: SfraSelectedVariant[] = [];
+  const seen = new Set<string>();
+  root.find("button.size-attribute[data-attr-value]").each((_, element) => {
+    const button = $(element);
+    const optionId = cleanText(button.attr("data-attr-value"), 40);
+    if (!optionId || seen.has(optionId)) return;
+    seen.add(optionId);
+    const state = colorResolved ? sfraSizeState(button.attr("class")) : "UNKNOWN";
+    variants.push({
+      colorId: colorResolved ? colorId : null,
+      optionId,
+      lengthId,
+      state,
+    });
+  });
+  return variants;
+}
+
+export function bareListingInteger(text: string): number | null {
+  const compact = text.replace(/\s+/g, "");
+  if (!/^\d{1,6}$/.test(compact)) return null;
+  const value = Number(compact);
+  return Number.isSafeInteger(value) ? value : null;
+}
+
+export function sfraPagingMaxSize($: cheerio.CheerioAPI): number | null {
+  const node = $(".paging-product-max-size").first();
+  if (!node.length) return null;
+  return bareListingInteger(node.text());
+}
+
+export function sfraPagingDynSize($: cheerio.CheerioAPI): number | null {
+  const node = $(".paging-product-dyn-size").first();
+  if (!node.length) return null;
+  return bareListingInteger(node.text());
+}
+
+/** Decoded grid metadata. The UpdateGrid path is evidence, not a navigation target. */
+export function sfraMoreGridEvidence(
+  $: cheerio.CheerioAPI,
+  pageUrl: string,
+): { start: number | null; size: number | null } {
+  const raw = $("a.more[data-url]").first().attr("data-url");
+  if (!raw) return { start: null, size: null };
+  try {
+    const decoded = decodeURIComponent(raw.replace(/&amp;/g, "&"));
+    const url = new URL(decoded, pageUrl);
+    const start = url.searchParams.get("start");
+    const size = url.searchParams.get("sz");
+    const startValue = start != null && /^\d+$/.test(start) ? Number(start) : null;
+    const sizeValue = size != null && /^\d+$/.test(size) && Number(size) > 0 ? Number(size) : null;
+    return { start: startValue, size: sizeValue };
+  } catch {
+    return { start: null, size: null };
+  }
+}
+
+export function sfraGridColorCards($: cheerio.CheerioAPI): { identities: string[]; missingIdentity: number } {
+  const grid = $(".product-grid").first();
+  const scope = grid.length ? grid : $("body");
+  const identities: string[] = [];
+  const seen = new Set<string>();
+  let missingIdentity = 0;
+  scope.find("div.product").each((_, element) => {
+    const pid = cleanText($(element).attr("data-pid"), 40);
+    if (!pid) {
+      missingIdentity += 1;
+      return;
+    }
+    if (seen.has(pid)) return;
+    seen.add(pid);
+    identities.push(pid);
+  });
+  return { identities, missingIdentity };
+}
+
+/**
+ * The category exposes the rule and the response applies it.
+ * A different selected rule, including a recommendation sort, is not confirmation.
+ */
+export function sfraPopularityRuleConfirmed(html: string, pageUrl: string, ruleId: string): boolean {
+  if (!ruleId) return false;
+  const $ = cheerio.load(html);
+  let exposed = false;
+  let selected: string | null = null;
+  $("[data-id]").each((_, element) => {
+    const node = $(element);
+    const id = (node.attr("data-id") ?? "").trim();
+    if (!id) return;
+    if (id === ruleId) exposed = true;
+    const tokens = classTokens(node.attr("class"));
+    const checked = (node.attr("aria-checked") ?? "").toLowerCase() === "true";
+    const pressed = (node.attr("aria-pressed") ?? "").toLowerCase() === "true";
+    if (tokens.has("selected") || tokens.has("is-selected") || checked || pressed) selected = id;
+  });
+  if (!exposed) return false;
+  if (selected && selected !== ruleId) return false;
+  if (selected === ruleId) return true;
+  try {
+    return new URL(pageUrl).searchParams.get("srule") === ruleId;
+  } catch {
+    return false;
+  }
+}

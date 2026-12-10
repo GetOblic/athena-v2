@@ -159,6 +159,12 @@ export function IntelligenceResults({
     return !results.some((card) => coversProduct(reading, card));
   });
   const watching = latest ? alsoWorthWatching([...analysisWatching, ...fixtureReadings]) : [];
+  const popularityUnsupported =
+    commercialReadings.length > 0 &&
+    watching.length === 0 &&
+    commercialReadings.every(
+      (reading) => reading.popularity.length > 0 && reading.popularity.every((item) => item.state === "unsupported"),
+    );
   const analyzedModels = wholeCount(modelsAnalyzed);
   const opportunityCount = wholeCount(detectedOpportunities) ?? total;
   const listedCommercial = unmatchedCommercial.filter(
@@ -262,6 +268,7 @@ export function IntelligenceResults({
           opportunities={opportunityCount}
           picks={picks.length}
           watching={watching.length}
+          popularityUnsupported={popularityUnsupported}
           destinations={{
             models: true,
             opportunities: true,
@@ -552,6 +559,7 @@ function CommercialSummary({
   opportunities,
   picks,
   watching,
+  popularityUnsupported = false,
   destinations,
 }: {
   copy: TenantMessages["monitor"];
@@ -559,6 +567,7 @@ function CommercialSummary({
   opportunities: number;
   picks: number;
   watching: number;
+  popularityUnsupported?: boolean;
   destinations: { models: boolean; opportunities: boolean; picks: boolean; watching: boolean };
 }) {
   const metrics = [
@@ -588,11 +597,11 @@ function CommercialSummary({
     },
     {
       metric: "watching" as const,
-      value: String(watching),
+      value: popularityUnsupported ? copy.commercial.popularityNotProvided : String(watching),
       label: copy.commercial.summaryWatching,
       navLabel: copy.commercial.summaryNavWatching,
-      count: watching,
-      available: destinations.watching,
+      count: popularityUnsupported ? null : watching,
+      available: popularityUnsupported ? false : destinations.watching,
     },
   ];
   return (
@@ -606,7 +615,9 @@ function CommercialSummary({
           const href = item.available ? `#${SUMMARY_ANCHORS[item.metric]}` : null;
           const body = (
             <>
-              <p className="text-2xl font-semibold tracking-tight text-white tabular-nums">{item.value}</p>
+              <p className={`${item.metric === "watching" && popularityUnsupported ? "text-sm leading-5" : "text-2xl"} font-semibold tracking-tight text-white tabular-nums`} data-popularity-support={item.metric === "watching" && popularityUnsupported ? "unsupported" : undefined}>
+                {item.value}
+              </p>
               <p className={`mt-1 flex items-center gap-1 text-xs font-medium ${href ? "text-[#ff6600]" : "text-white/70"}`}>
                 <span>{item.label}</span>
                 {href ? (

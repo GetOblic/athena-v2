@@ -57,7 +57,7 @@ export type CommercialPopularityPosition = {
   verifiedSales: false;
   uniqueFamilyRank: false;
   granularity: "color_card";
-  state: "reported" | "incomplete" | "missing";
+  state: "reported" | "incomplete" | "missing" | "unsupported";
 };
 
 export type CommercialPriceChange = {

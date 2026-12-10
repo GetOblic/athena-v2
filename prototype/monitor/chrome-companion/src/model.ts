@@ -28,6 +28,21 @@ export type FamilyObservation = {
   lengthOptions: string[] | null;
   observedAt: string;
   brand: string | null;
+  /** Optional 0.4.1 evidence. A 0.4.0 client omits both. */
+  variants?: Array<{
+    colorId: string | null;
+    optionId: string;
+    lengthId: string | null;
+    state: "AVAILABLE" | "UNAVAILABLE" | "UNKNOWN" | "CONFLICTING";
+  }>;
+  popularity?: {
+    ruleId: string;
+    sortConfirmed: boolean;
+    denominator: number | null;
+    enumeratedCards: number;
+    position: number | null;
+    complete: boolean;
+  } | null;
 };
 
 export type SampleCounters = {

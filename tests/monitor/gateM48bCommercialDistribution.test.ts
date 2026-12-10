@@ -24,13 +24,13 @@ const EXTENSION = path.join(ROOT, "prototype/monitor/chrome-companion");
 const PRODUCTION_ORIGIN = "https://athena-v2.getoblic.com";
 
 const DEVELOPMENT_SHA256 = {
-  "manifest.json": "1c090673add35164545296484c30b468727666f2f7e9e6d55f76c91800dd8b22",
+  "manifest.json": "1bf221b5c543832a0c6e30fe7f285bdc53b283730713e391f07fb7c87654c9f1",
   "popup.html": "02629a2da899dfc677278c8ee78df162bca0d0ea62cdf784ef930bf416a9ad4e",
   "popup.css": "d58334e3a0045b2c3a7999592f6efdd50d359af7e18aec7499e0ac918f4eff1b",
-  "popup.js": "32559c757b1c723366c7327720c2059b707071badab0f1e1f91847df08e488d2",
-  "background.js": "255913f6132cd3d1379d3c56abc56f023380eef655258cf46770e256c20598dc",
-  "bridge.js": "c3fa46fa5a69472b2a35516c622fd8687815e7f4a2061ef7f1beaf52646165c4",
-  "content.js": "57341c11e858407e8f5015d1e734f6b5ed491110bb019a7a38f675e19f57293e",
+  "popup.js": "49090dbc5b67611eb370e8c672b33f9b275184db1dfd27abefb8df06f45df926",
+  "background.js": "f56036668a9efebb1ac9ba2892593d2793c5996993a902c88ce7fefd6ca80b90",
+  "bridge.js": "2f998d2f32efeea8fd9d00e8cf465a83226fa6b6a45f98653ce7306f233d6ccc",
+  "content.js": "af4bfcc3c1890eb7b506c27441deaf05a7627acd9ece3d55a57eb8eabac643c4",
   "presence.js": "b86c14c5d3e608a54b35f80b11cb27ce5c6c376dd28924ed7ef17da3b99b7a62",
 } as const;
 
@@ -151,7 +151,7 @@ describe("commercial extension distribution", () => {
 
   it("publishes a reproducible commercial candidate without development access", { timeout: 180_000 }, async () => {
     const identity = readCompanionIdentity();
-    assert.equal(identity.version, "0.4.0");
+    assert.equal(identity.version, "0.4.1");
     assert.equal(identity.protocol, 1);
     assert.equal(COMPANION_VERSION, identity.version);
 
@@ -196,7 +196,7 @@ describe("commercial extension distribution", () => {
       assert.equal(bytes.readUInt32BE(16), Number(size), name);
       assert.equal(bytes.readUInt32BE(20), Number(size), name);
     }
-    assert.equal(manifest.version, "0.4.0");
+    assert.equal(manifest.version, "0.4.1");
     assert.deepEqual(manifest.permissions, ["alarms", "storage", "scripting"]);
     assert.deepEqual(manifest.host_permissions, [`${PRODUCTION_ORIGIN}/*`, ...RETAILER_HOST_PERMISSIONS]);
     assert.equal(RETAILER_HOST_PERMISSIONS.length, 6);
@@ -248,7 +248,7 @@ describe("commercial extension distribution", () => {
       assert.match(file, /lib\/monitor\/companionCommandProtocol\.ts/);
       assert.match(file, /COMPANION_PROTOCOL_VERSION = 1/);
     }
-    assert.match(background, /COMPANION_VERSION = "0\.4\.0"/);
+    assert.match(background, /COMPANION_VERSION = "0\.4\.1"/);
     assert.match(background, /authorizeCollection/);
     assert.match(background, /cancel-assigned/);
     assert.match(background, /continue-assigned/);

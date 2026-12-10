@@ -1007,7 +1007,13 @@ export async function createSupabaseMonitorStore(client?: SupabaseLike): Promise
     async claimWeeklyCycle(input) {
       const categoryKey = weeklyCategoryKey(input.categoryKeys);
       for (let step = 0; step < 2; step += 1) {
-        const existing = await readWeeklyManifest(supabase, input.sourceId, input.cycleKey, categoryKey);
+        const existing = await readWeeklyManifest(
+          supabase,
+          input.sourceId,
+          input.cycleKey,
+          categoryKey,
+          input.organizationId ?? null,
+        );
         const decision = decideWeeklyCycleClaim({
           existing,
           ownerId: input.ownerId,
@@ -1046,7 +1052,13 @@ export async function createSupabaseMonitorStore(client?: SupabaseLike): Promise
         const updated = await updateOpenWeeklyManifest(supabase, existing, next);
         if (updated) return { outcome: "owned", record: updated, attempts: updated.payload.hold?.attempts ?? decision.attempts };
       }
-      const latest = await readWeeklyManifest(supabase, input.sourceId, input.cycleKey, categoryKey);
+      const latest = await readWeeklyManifest(
+        supabase,
+        input.sourceId,
+        input.cycleKey,
+        categoryKey,
+        input.organizationId ?? null,
+      );
       if (latest?.finalizedAt) return { outcome: "finalized", record: latest };
       const settled = decideWeeklyCycleClaim({
         existing: latest,
@@ -1062,20 +1074,29 @@ export async function createSupabaseMonitorStore(client?: SupabaseLike): Promise
     },
 
     async releaseWeeklyCycle(input) {
-      const existing = await readWeeklyManifest(supabase, input.sourceId, input.cycleKey, input.categoryKey);
+      const existing = await readWeeklyManifest(
+        supabase,
+        input.sourceId,
+        input.cycleKey,
+        input.categoryKey,
+        input.organizationId ?? null,
+      );
       if (!existing) return;
       const next = releaseWeeklyManifestHold(existing, input.ownerId, input.now);
       if (!next) return;
       await updateOpenWeeklyManifest(supabase, existing, next);
     },
 
-    async getWeeklyManifest(sourceId, cycleKey, categoryKey) {
-      let query = supabase
-        .from("athena_monitor_weekly_indicators")
-        .select("*")
-        .eq("source_id", sourceId)
-        .eq("cycle_key", cycleKey)
-        .eq("record_kind", "manifest");
+    async getWeeklyManifest(sourceId, cycleKey, categoryKey, organizationId = null) {
+      let query = withWeeklyOrganization(
+        supabase
+          .from("athena_monitor_weekly_indicators")
+          .select("*")
+          .eq("source_id", sourceId)
+          .eq("cycle_key", cycleKey)
+          .eq("record_kind", "manifest"),
+        organizationId,
+      );
       if (categoryKey) query = query.contains("category_keys", [categoryKey]);
       const result = await query.maybeSingle();
       if (result.error) raise(result.error);
@@ -1083,14 +1104,16 @@ export async function createSupabaseMonitorStore(client?: SupabaseLike): Promise
       return row ? mapWeeklyIndicator(row) : null;
     },
 
-    async listWeeklyProductIndicators(sourceId, cycleKey) {
-      const result = await supabase
-        .from(WEEKLY_INDICATORS_TABLE)
-        .select("*")
-        .eq("source_id", sourceId)
-        .eq("cycle_key", cycleKey)
-        .eq("record_kind", "product")
-        .order("family_id", { ascending: true });
+    async listWeeklyProductIndicators(sourceId, cycleKey, organizationId = null) {
+      const result = await withWeeklyOrganization(
+        supabase
+          .from(WEEKLY_INDICATORS_TABLE)
+          .select("*")
+          .eq("source_id", sourceId)
+          .eq("cycle_key", cycleKey)
+          .eq("record_kind", "product"),
+        organizationId,
+      ).order("family_id", { ascending: true });
       if (isMissingWeeklyIndicatorsRelation(result.error)) return [];
       if (result.error) raise(result.error);
       const rows = Array.isArray(result.data) ? (result.data as Record<string, unknown>[]) : [];
@@ -1474,6 +1497,7 @@ function discoveryCoverageToRow(coverage: SharedDiscoveryCoverage): Record<strin
 function weeklyIndicatorToRow(record: WeeklyIndicatorRecord): Record<string, unknown> {
   return {
     id: record.id,
+    organization_id: record.organizationId ?? null,
     source_id: record.sourceId,
     registered_source_id: record.registeredSourceId,
     record_kind: record.recordKind,
@@ -1505,6 +1529,7 @@ function mapWeeklyIndicator(row: Record<string, unknown>): WeeklyIndicatorRecord
     : [];
   const base = {
     id: String(row.id),
+    organizationId: typeof row.organization_id === "string" ? row.organization_id : null,
     sourceId: String(row.source_id),
     registeredSourceId: String(row.registered_source_id),
     cycleKey: String(row.cycle_key),
@@ -1564,20 +1589,30 @@ function mapWeeklyDemand(row: Record<string, unknown>): WeeklyDemandMonitor {
   };
 }
 
+function withWeeklyOrganization<T extends { eq: (column: string, value: string) => T; is: (column: string, value: null) => T }>(
+  query: T,
+  organizationId: string | null,
+): T {
+  return organizationId ? query.eq("organization_id", organizationId) : query.is("organization_id", null);
+}
+
 async function readWeeklyManifest(
   supabase: SupabaseLike,
   sourceId: string,
   cycleKey: string,
   categoryKey: string,
+  organizationId: string | null = null,
 ): Promise<WeeklyManifestRecord | null> {
-  const result = await supabase
-    .from(WEEKLY_INDICATORS_TABLE)
-    .select("*")
-    .eq("source_id", sourceId)
-    .eq("cycle_key", cycleKey)
-    .eq("record_kind", "manifest")
-    .contains("category_keys", [categoryKey])
-    .maybeSingle();
+  const result = await withWeeklyOrganization(
+    supabase
+      .from(WEEKLY_INDICATORS_TABLE)
+      .select("*")
+      .eq("source_id", sourceId)
+      .eq("cycle_key", cycleKey)
+      .eq("record_kind", "manifest")
+      .contains("category_keys", [categoryKey]),
+    organizationId,
+  ).maybeSingle();
   if (result.error) raise(result.error);
   const row = readMonitorRpcRow(result.data);
   if (!row) return null;
@@ -1610,12 +1645,15 @@ async function readWeeklyIndicator(
   supabase: SupabaseLike,
   record: WeeklyIndicatorRecord,
 ): Promise<WeeklyIndicatorRecord | null> {
-  let query = supabase
-    .from("athena_monitor_weekly_indicators")
-    .select("*")
-    .eq("source_id", record.sourceId)
-    .eq("cycle_key", record.cycleKey)
-    .eq("record_kind", record.recordKind);
+  let query = withWeeklyOrganization(
+    supabase
+      .from("athena_monitor_weekly_indicators")
+      .select("*")
+      .eq("source_id", record.sourceId)
+      .eq("cycle_key", record.cycleKey)
+      .eq("record_kind", record.recordKind),
+    record.organizationId ?? null,
+  );
   query = record.familyId == null ? query.is("family_id", null) : query.eq("family_id", record.familyId);
   query = query.contains("category_keys", record.categoryKeys);
   const result = await query.maybeSingle();

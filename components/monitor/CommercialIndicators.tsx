@@ -200,7 +200,11 @@ export function CommercialIndicators({
           className="min-w-0 rounded-2xl border border-white/10 bg-white/[0.03] px-2.5 py-2"
         >
           <dt className={`text-[10px] font-medium uppercase leading-4 tracking-wide text-white/45 ${readable}`}>{copy.popularity}</dt>
-          {reading.popularity.length === 0 ? (
+          {reading.popularity.some((item) => item.state === "unsupported") ? (
+            <dd className={`mt-1 text-[11px] leading-4 text-white/70 ${readable}`} data-popularity-support="unsupported">
+              {copy.popularityNotProvided}
+            </dd>
+          ) : reading.popularity.length === 0 ? (
             <dd className={`mt-1 text-[11px] leading-4 text-white/70 ${readable}`}>{copy.evidenceMissing}</dd>
           ) : (
             reading.popularity.map((item) => {

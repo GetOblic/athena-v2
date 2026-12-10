@@ -6,6 +6,8 @@
  * not collect deferred signals. A weekly cycle does not insert a V1 public row.
  */
 
+import type { CategoryCoverageDiagnostic } from "@/lib/monitor/coverageDiagnostic";
+import { isCoverageReason } from "@/lib/monitor/coverageDiagnostic";
 import { absoluteCardPosition } from "@/services/monitor/wsi/fashionEvidence";
 import { interpretVariantAvailability } from "@/services/monitor/wsi/fashionEvidence";
 import { MonitorOperationError } from "@/services/monitor/monitorErrors";
@@ -51,6 +53,8 @@ export type WeeklyVariantFact = {
   ref: string | null;
   colorId: string;
   state: WeeklyVariantState;
+  /** Present only when the retailer page exposes an explicit length id. */
+  lengthId?: string | null;
   values?: WeeklyVariantState[];
 };
 
@@ -127,6 +131,8 @@ export type WeeklyManifestPayload = {
   scopeComplete: boolean;
   /** Present only on an open manifest. A finalized manifest has no holder. */
   hold?: WeeklyManifestHold;
+  /** One compact category diagnostic. Absent on public Toscane manifests and on 0.4.0 finishes. */
+  coverageDiagnostic?: CategoryCoverageDiagnostic;
 };
 
 const WEEKLY_OWNER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -135,6 +141,8 @@ type WeeklyRecordBase = {
   id: string;
   sourceId: string;
   registeredSourceId: string;
+  /** Null is public evidence. A UUID is private browser evidence for that tenant. */
+  organizationId?: string | null;
   cycleKey: string;
   scheduledWindowStart: string | null;
   scheduledWindowEnd: string | null;
@@ -347,8 +355,12 @@ export function resolveSolusquareVariants(
   return facts;
 }
 
-export function variantIdentity(fact: Pick<WeeklyVariantFact, "colorId" | "optionId">): string {
-  return `${fact.colorId}:${fact.optionId}`;
+export function variantIdentity(fact: Pick<WeeklyVariantFact, "colorId" | "optionId" | "lengthId">): string {
+  return fact.lengthId ? `${fact.colorId}:${fact.optionId}:${fact.lengthId}` : `${fact.colorId}:${fact.optionId}`;
+}
+
+export function weeklyRecordOrganization(record: { organizationId?: string | null }): string | null {
+  return record.organizationId ?? null;
 }
 
 function incomparableAssortment(variantIds: string[] | null): WeeklyAssortmentFact {
@@ -513,6 +525,7 @@ export function comparePopularityScopes(
         later.position != null &&
         earlier.denominator != null &&
         later.denominator != null &&
+        earlier.denominator === later.denominator &&
         earlier.representsVerifiedSales === false &&
         later.representsVerifiedSales === false,
     );
@@ -553,12 +566,14 @@ function stampProduct(input: {
   payload: WeeklyProductPayload;
   finalizedAt: string | null;
   createdAt: string;
+  organizationId?: string | null;
 }): WeeklyProductRecord {
   const categoryKeys = sortedCopy(input.categoryKeys);
   return {
     id: input.id,
     sourceId: input.sourceId,
     registeredSourceId: input.registeredSourceId,
+    organizationId: input.organizationId ?? null,
     recordKind: "product",
     familyId: input.familyId,
     canonicalUrl: input.canonicalUrl,
@@ -594,6 +609,9 @@ export function weeklyProductFromObserved(input: {
   priceAmount: string | number | null;
   currency: string | null;
   variantRows: readonly SolusquareVariantReading[] | null;
+  /** Explicit SFRA size states. When set, variantRows are not interpreted. */
+  variants?: WeeklyVariantFact[] | null;
+  organizationId?: string | null;
   popularity: readonly WeeklyPopularityFact[] | null;
   prior: WeeklyProductRecord | null;
   scheduledWindowStart?: string | null;
@@ -601,7 +619,8 @@ export function weeklyProductFromObserved(input: {
   finalizedAt?: string | null;
   createdAt: string;
 }): WeeklyProductRecord {
-  const variants = input.variantRows == null ? null : resolveSolusquareVariants(input.variantRows);
+  const variants =
+    input.variants !== undefined ? input.variants : input.variantRows == null ? null : resolveSolusquareVariants(input.variantRows);
   const variantIds = variants == null || variants.length === 0 ? null : variants.map(variantIdentity);
   const conflicting = variants?.some((variant) => variant.state === "CONFLICTING") === true;
   const complete = input.coverageStatus === "complete";
@@ -754,6 +773,7 @@ export function buildMissingProductRecord(input: {
   coverageStatus: WeeklyCoverageStatus;
   createdAt: string;
   finalizedAt?: string | null;
+  organizationId?: string | null;
 }): WeeklyProductRecord {
   if (input.coverageStatus !== "complete") {
     throw new MonitorOperationError(
@@ -810,6 +830,8 @@ export function buildWeeklyManifest(input: {
   acquiredAt?: string | null;
   finalizedAt?: string | null;
   createdAt: string;
+  organizationId?: string | null;
+  coverageDiagnostic?: CategoryCoverageDiagnostic | null;
 }): WeeklyManifestRecord {
   const categoryKeys = sortedCopy(input.categoryKeys);
   const finalizedAt =
@@ -823,11 +845,13 @@ export function buildWeeklyManifest(input: {
     scheduledWindowEnd: input.scheduledWindowEnd ?? null,
     acquiredAt: input.acquiredAt ?? null,
     scopeComplete: input.coverageStatus === "complete",
+    ...(input.coverageDiagnostic ? { coverageDiagnostic: input.coverageDiagnostic } : {}),
   };
   return {
     id: input.id,
     sourceId: input.sourceId,
     registeredSourceId: input.registeredSourceId,
+    organizationId: input.organizationId ?? null,
     recordKind: "manifest",
     familyId: null,
     canonicalUrl: null,
@@ -872,6 +896,7 @@ export type WeeklyCycleReleaseInput = {
   categoryKey: string;
   ownerId: string;
   now: string;
+  organizationId?: string | null;
 };
 
 export type WeeklyCycleClaimInput = {
@@ -882,6 +907,7 @@ export type WeeklyCycleClaimInput = {
   ownerId: string;
   now: string;
   leaseExpiresAt: string;
+  organizationId?: string | null;
 };
 
 export type WeeklyCycleClaim =
@@ -931,6 +957,7 @@ export function applyWeeklyManifestHold(input: {
     id: input.existing?.id ?? input.id,
     sourceId: input.sourceId,
     registeredSourceId: input.registeredSourceId,
+    organizationId: input.existing?.organizationId ?? null,
     cycleKey: input.cycleKey,
     coverageStatus: "open",
     categoryKeys: input.categoryKeys,
@@ -1039,6 +1066,20 @@ export function assertWeeklyRecord(record: WeeklyIndicatorRecord): void {
         throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
       }
     }
+    const diagnostic = record.payload.coverageDiagnostic;
+    if (diagnostic) {
+      if (
+        !isCoverageReason(diagnostic.reason) ||
+        !diagnostic.categoryUrl.startsWith("https://") ||
+        diagnostic.categoryUrl.includes("<") ||
+        diagnostic.categoryUrl.length > 300 ||
+        !Number.isInteger(diagnostic.pagesRead) ||
+        diagnostic.pagesRead < 0 ||
+        diagnostic.pagesRead > 25
+      ) {
+        throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+      }
+    }
     return;
   }
   if (record.payload.kind !== "product" || record.payload.observation !== record.observationOutcome) {
@@ -1087,6 +1128,9 @@ export function assertWeeklyRecord(record: WeeklyIndicatorRecord): void {
       if (variant.state === "CONFLICTING" && (!variant.values || variant.values.length < 2)) {
         throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
       }
+      if (variant.lengthId != null && !/^[A-Za-z0-9_-]{1,40}$/.test(variant.lengthId)) {
+        throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+      }
     }
   }
   if (record.observationOutcome === "conflict") {
@@ -1122,6 +1166,7 @@ function stableStringify(value: unknown): string {
 
 function contentIdentity(record: WeeklyIndicatorRecord): string {
   return stableStringify({
+    organizationId: record.organizationId ?? null,
     sourceId: record.sourceId,
     registeredSourceId: record.registeredSourceId,
     recordKind: record.recordKind,
@@ -1146,7 +1191,8 @@ export function decideWeeklyWrite(
 ): { action: "insert" } | { action: "update"; id: string } | { action: "keep"; id: string } | { action: "reject" } {
   if (
     existing &&
-    (existing.sourceId !== incoming.sourceId ||
+    (weeklyRecordOrganization(existing) !== weeklyRecordOrganization(incoming) ||
+      existing.sourceId !== incoming.sourceId ||
       existing.cycleKey !== incoming.cycleKey ||
       existing.recordKind !== incoming.recordKind ||
       existing.familyId !== incoming.familyId ||

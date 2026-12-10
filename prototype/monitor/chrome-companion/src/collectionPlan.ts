@@ -7,11 +7,20 @@
 
 import * as cheerio from "cheerio";
 
+import { coverageReason, type CoverageReasonToken } from "@/lib/monitor/coverageDiagnostic";
+import { selectableCategoryName } from "@/lib/monitor/categoryLabel";
 import { MONITOR_LIMITS } from "../../limits";
 import { canonicalPublicUrl, classifySfraEntryUrl, isHardDeniedUrl, SFRA_CATEGORY_PATH } from "../../publicPathPolicy";
-import { selectableCategoryName } from "@/lib/monitor/categoryLabel";
+import {
+  sfraGridColorCards,
+  sfraMoreGridEvidence,
+  sfraPagingDynSize,
+  sfraPagingMaxSize,
+} from "../../adapters/sfra";
 import { accessBlockReason, collectCategoryGridLinks, isGiftCardLink } from "./access";
 import { detectSfraRetailer } from "./retailers";
+
+export { coverageReason, type CoverageReasonToken };
 
 export const COMPANION_COLLECTION_BOUNDS = {
   maxFamilies: 1500,
@@ -143,14 +152,14 @@ function integerParam(url: URL, names: readonly string[]): number | null {
   return null;
 }
 
-function listingOffset(pageUrl: string): number | null {
+function listingOffset(pageUrl: string, knownPageSize: number | null = null): number | null {
   try {
     const current = new URL(pageUrl);
     const start = integerParam(current, ["start"]);
     if (start != null) return start;
     const page = integerParam(current, ["page", "pageNumber"]);
     if (page == null || page <= 1) return 0;
-    const size = integerParam(current, ["sz", "pageSize", "size"]);
+    const size = integerParam(current, ["sz", "pageSize", "size"]) ?? (knownPageSize != null && knownPageSize > 0 ? knownPageSize : null);
     if (size != null && size > 0) return (page - 1) * size;
     return null;
   } catch {
@@ -198,6 +207,8 @@ export function declaredListingCount($: cheerio.CheerioAPI): DeclaredListingCoun
     const chosen = Number(compact);
     if (Number.isSafeInteger(chosen)) totals.push(chosen);
   });
+  const maxSize = sfraPagingMaxSize($);
+  if (maxSize != null) totals.push(maxSize);
   if (totals.length === 0) return { count: null, conflict: false };
   const first = totals[0]!;
   if (!totals.every((value) => value === first)) return { count: null, conflict: true };
@@ -213,9 +224,29 @@ function controlIsDisabled(node: { attr: (name: string) => string | undefined })
   );
 }
 
-function enumerationMatchesListing(pageUrl: string, declared: number, enumeratedLinks: number): boolean {
-  const offset = listingOffset(pageUrl);
+export type ListingContinuationContext = {
+  /** Page size learned from an earlier a.more data-url. Not a navigation target. */
+  knownPageSize?: number | null;
+  /** Units already enumerated on earlier pages of this category. Omitted by legacy callers. */
+  enumeratedBefore?: number;
+};
+
+function enumerationMatchesListing(
+  pageUrl: string,
+  declared: number,
+  enumeratedLinks: number,
+  context: ListingContinuationContext,
+  sfra: { cards: number | null; dynSize: number | null; missingIdentity: number },
+): boolean {
+  const offset = listingOffset(pageUrl, context.knownPageSize ?? null);
   if (offset == null) return false;
+  if (context.enumeratedBefore != null && context.enumeratedBefore !== offset) return false;
+  if (sfra.cards != null) {
+    if (sfra.missingIdentity > 0) return false;
+    if (sfra.dynSize != null && sfra.dynSize !== sfra.cards) return false;
+    if (sfra.cards >= MONITOR_LIMITS.maxProductUrls) return false;
+    return offset + sfra.cards === declared;
+  }
   if (enumeratedLinks >= MONITOR_LIMITS.maxProductUrls) return false;
   return offset + enumeratedLinks === declared;
 }
@@ -247,6 +278,10 @@ export type ListingContinuation = {
   declaredCount: number | null;
   enumeratedLinks: number;
   evidence: ListingEvidence;
+  /** sz from the decoded more-link. Absent when the page does not expose one. */
+  pageSize: number | null;
+  /** Color cards when SFRA paging is present, otherwise the product links on this page. */
+  pageUnits: number;
 };
 
 function continuation(
@@ -254,24 +289,46 @@ function continuation(
   evidence: ListingEvidence,
   declaredCount: number | null,
   enumeratedLinks: number,
+  pageSize: number | null,
+  pageUnits: number,
   url?: string,
 ): ListingContinuation {
-  return url ? { kind, url, declaredCount, enumeratedLinks, evidence } : { kind, declaredCount, enumeratedLinks, evidence };
+  const base = { kind, declaredCount, enumeratedLinks, evidence, pageSize, pageUnits };
+  return url ? { ...base, url } : base;
 }
 
-export function listingContinuation(html: string, pageUrl: string): ListingContinuation {
+export function listingContinuation(
+  html: string,
+  pageUrl: string,
+  context: ListingContinuationContext = {},
+): ListingContinuation {
   const $ = cheerio.load(html);
   const enumeratedLinks = collectCategoryGridLinks(html, pageUrl).length;
   const declared = declaredListingCount($);
   const declaredCount = declared.count;
+  const grid = sfraMoreGridEvidence($, pageUrl);
+  const pageSize = grid.size;
+  const maxSize = sfraPagingMaxSize($);
+  const cards = maxSize == null ? null : sfraGridColorCards($);
+  const sfra = {
+    cards: cards ? cards.identities.length : null,
+    dynSize: sfraPagingDynSize($),
+    missingIdentity: cards?.missingIdentity ?? 0,
+  };
+  const pageUnits = sfra.cards ?? enumeratedLinks;
+  const finish = (
+    kind: ListingContinuation["kind"],
+    evidence: ListingEvidence,
+    url?: string,
+  ) => continuation(kind, evidence, declaredCount, enumeratedLinks, pageSize, pageUnits, url);
   const nextHref = $("a[rel='next']").attr("href") ?? $("link[rel='next']").attr("href") ?? null;
-  if (nextHref) {
+  if (nextHref && !/Search-UpdateGrid/i.test(nextHref)) {
     try {
       const next = acceptableListingUrl(new URL(nextHref, pageUrl).toString(), pageUrl);
-      if (next) return continuation("next", "next_page", declaredCount, enumeratedLinks, next);
-      return continuation("unresolved", "unresolved", declaredCount, enumeratedLinks);
+      if (next && !/Search-UpdateGrid/i.test(next)) return finish("next", "next_page", next);
+      return finish("unresolved", "unresolved");
     } catch {
-      return continuation("unresolved", "unresolved", declaredCount, enumeratedLinks);
+      return finish("unresolved", "unresolved");
     }
   }
 
@@ -282,7 +339,7 @@ export function listingContinuation(html: string, pageUrl: string): ListingConti
     currentStart = Number(current.searchParams.get("start") ?? "0");
     currentPage = Number(current.searchParams.get("page") ?? current.searchParams.get("pageNumber") ?? "1");
   } catch {
-    return continuation("unresolved", "unresolved", declaredCount, enumeratedLinks);
+    return finish("unresolved", "unresolved");
   }
 
   const best: { url: string; rank: number; found: boolean } = { url: "", rank: -1, found: false };
@@ -310,8 +367,9 @@ export function listingContinuation(html: string, pageUrl: string): ListingConti
     } catch {
       return;
     }
+    if (/Search-UpdateGrid/i.test(absolute) || /Search-UpdateGrid/i.test(href)) return;
     const accepted = acceptableListingUrl(absolute, pageUrl);
-    if (!accepted) return;
+    if (!accepted || /Search-UpdateGrid/i.test(accepted)) return;
     const parsed = new URL(accepted);
     const start = Number(parsed.searchParams.get("start") ?? "0");
     const pageNumber = Number(parsed.searchParams.get("page") ?? parsed.searchParams.get("pageNumber") ?? "0");
@@ -334,17 +392,16 @@ export function listingContinuation(html: string, pageUrl: string): ListingConti
   $("[aria-current='page']").each((_, element) => {
     if (/^\d+$/.test($(element).text().replace(/\s+/g, ""))) sawCurrentPage = true;
   });
-  if (best.found) return continuation("next", "next_page", declaredCount, enumeratedLinks, best.url);
-  if (enabledLoadMore) return continuation("unresolved", "load_more", declaredCount, enumeratedLinks);
+  if (best.found) return finish("next", "next_page", best.url);
+  if (enabledLoadMore) return finish("unresolved", "load_more");
   if (declaredCount != null) {
-    return enumerationMatchesListing(pageUrl, declaredCount, enumeratedLinks)
-      ? continuation("end", "declared_count", declaredCount, enumeratedLinks)
-      : continuation("unresolved", "declared_mismatch", declaredCount, enumeratedLinks);
+    const matched = enumerationMatchesListing(pageUrl, declaredCount, enumeratedLinks, context, sfra);
+    return matched ? finish("end", "declared_count") : finish("unresolved", declared.conflict ? "declared_conflict" : "declared_mismatch");
   }
-  if (disabledForward) return continuation("unresolved", declared.conflict ? "declared_conflict" : "unresolved", null, enumeratedLinks);
-  if (sawEarlierPage) return continuation("end", "earlier_page", null, enumeratedLinks);
-  if (disabledTerminator && sawCurrentPage) return continuation("end", "disabled_pager", null, enumeratedLinks);
-  return continuation("unresolved", declared.conflict ? "declared_conflict" : "unresolved", null, enumeratedLinks);
+  if (disabledForward) return finish("unresolved", declared.conflict ? "declared_conflict" : "unresolved");
+  if (sawEarlierPage) return finish("end", "earlier_page");
+  if (disabledTerminator && sawCurrentPage) return finish("end", "disabled_pager");
+  return finish("unresolved", declared.conflict ? "declared_conflict" : "unresolved");
 }
 
 export type AssignedStop = "completed_category" | "partial_sample" | "interrupted" | "access_denied" | "cancelled";

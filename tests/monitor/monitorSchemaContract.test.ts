@@ -22,6 +22,7 @@ const RETAILER_RECOVERY_NAME = "20261207033000_preserve_companion_retailer_cover
 const WEEKLY_INDICATOR_NAME = "20261209170000_create_athena_monitor_weekly_indicators.sql";
 const WEEKLY_PRIVILEGE_NAME = "20261209201500_restrict_weekly_indicator_service_role.sql";
 const WEEKLY_CATEGORY_IDENTITY_NAME = "20261209214500_weekly_indicator_category_identity.sql";
+const WEEKLY_ORGANIZATION_SCOPE_NAME = "20261210145000_weekly_indicator_organization_scope.sql";
 const MIGRATION = `supabase/migrations/${MIGRATION_NAME}`;
 const ORIGINAL_MIGRATION_SHA256 = "6a4865a833a5f62f95ba1bb5d5feafc9fb0105dd29ff705341f152c99b8d6529";
 
@@ -49,6 +50,7 @@ describe("Monitor schema source contract — not a PostgreSQL runtime test", () 
       WEEKLY_INDICATOR_NAME,
       WEEKLY_PRIVILEGE_NAME,
       WEEKLY_CATEGORY_IDENTITY_NAME,
+      WEEKLY_ORGANIZATION_SCOPE_NAME,
     ]);
     assert.equal(
       createHash("sha256").update(readFileSync(join(ROOT, MIGRATION))).digest("hex"),

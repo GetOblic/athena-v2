@@ -1,4 +1,5 @@
-import { parseSfraProduct } from "../../adapters/sfra";
+import { popularityRuleForRetailerHost } from "@/services/monitor/wsi/browserSfraCapabilities";
+import { parseSfraProduct, parseSfraSelectedColorVariants } from "../../adapters/sfra";
 import { assignmentStorageKey, commitAssignmentProgress, type AssignmentProgress, type PriorRetailerOutcome } from "./assignmentState";
 import { runAssignedCollection } from "./assignedCollection";
 import { COMPANION_COLLECTION_BOUNDS, assessCategoryDiscovery } from "./collectionPlan";
@@ -212,7 +213,10 @@ function readFamily(
   if (!hasExtractableProduct(parsed.family)) {
     return { ok: false, error: "Extraction is unavailable on this page." };
   }
-  return { observation: toObservation(parsed.family, readSfraPatternLabels(html)) };
+  const observation = toObservation(parsed.family, readSfraPatternLabels(html));
+  const variants = parseSfraSelectedColorVariants(html);
+  if (variants.length > 0) observation.variants = variants;
+  return { observation };
 }
 
 async function extractCurrent(): Promise<CompanionResult> {
@@ -627,6 +631,7 @@ async function collectAssigned(): Promise<CompanionResult> {
     categoryUrls: assignment.categoryUrls,
     retailerId: page.retailerId,
     deadlineAt,
+    popularityRule: popularityRuleForRetailerHost(page.retailerId),
     onDiagnostic: (event) => {
       if (event.kind === "listing") listingPage += 1;
       const patch: Parameters<typeof writeDiagnostic>[0] = { jobId, sourceId, generation, listingPage };
@@ -696,6 +701,8 @@ async function collectAssigned(): Promise<CompanionResult> {
           lengths: family.lengthOptions,
           imageUrl: family.imageUrl,
           observedAt: family.observedAt,
+          ...(family.variants && family.variants.length > 0 ? { variants: family.variants } : {}),
+          ...(family.popularity ? { popularity: family.popularity } : {}),
         })),
       };
       let response: Record<string, unknown> = { ok: false };
@@ -794,6 +801,9 @@ async function collectAssigned(): Promise<CompanionResult> {
       naturalEnd: report.naturalEnd,
       safetyBoundHit: report.safetyBoundHit,
       accessDenied: report.accessDenied,
+      reason: report.coverageReason,
+      declaredListingCount: report.declaredListingCount,
+      enumeratedProductLinks: report.enumeratedProductLinks,
     })),
   );
   await writeDiagnostic({
