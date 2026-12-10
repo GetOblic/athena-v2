@@ -2121,6 +2121,8 @@ export function MonitorWorkspace({
                     commercialReadings={commercialReadings}
                     analysisPicks={analysisPicks}
                     analysisWatching={analysisWatching}
+                    modelsAnalyzed={selectedJob ? selectedJob.progress.familiesAnalyzed : null}
+                    detectedOpportunities={selectedJob?.detectedOpportunities ?? null}
                   />
                 </>
               ) : null}

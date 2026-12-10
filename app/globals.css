@@ -43,6 +43,13 @@ body {
   }
 }
 
+/* Same-page commercial summary shortcuts. Offset clears the top of the viewport. */
+@media (prefers-reduced-motion: no-preference) {
+  html:has([data-commercial-summary]) {
+    scroll-behavior: smooth;
+  }
+}
+
 /* Unlayered so it overrides Google's injected .pac-logo::after attribution. */
 .pac-container.pac-logo::after {
   display: none !important;

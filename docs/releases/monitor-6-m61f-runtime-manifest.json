@@ -1,0 +1,157 @@
+{
+  "release": "monitor-6-m61f",
+  "gate": "M6.1F",
+  "parentSha": "cdfbc7d8cc3823532cdc86d626378f568f0e4c07",
+  "parentBuildId": "dy7GSxhrMNmoxzr2O9Cvh",
+  "sessionWorktree": "/Users/laurentcohen/Athena/athena-v3-monitor-6",
+  "pushed": false,
+  "webOnly": true,
+  "databaseMigrationExecutedByThisRelease": false,
+  "databaseWrites": false,
+  "manualV2Active": true,
+  "manualV2Changed": false,
+  "autonomousAcquisitionActive": false,
+  "environmentChanged": false,
+  "extensionChanged": false,
+  "mainWorkerChanged": false,
+  "monitorWorkerChanged": false,
+  "workerActivationRequired": false,
+  "scope": "Accepted Monitor-6 commercial presentation: unmatched real weekly products stay off the scored grid, the commercial summary links to the sections already on the page, and watching cards use the integrated recommendation header. Scoring, Pick selection, weekly persistence, and acquisition stay as released.",
+  "webOnlyReason": "Changed code is compiled into the Next.js web server and client. selectCommercialCatalog runs on the customer read in the web process and only adds an optional display field from sizes and lengths already stored on public observations. commercialLanguage is used by the results UI and the customer API explanation path. The Monitor worker executes dist/worker/athenaMonitorWorker.js, which is not rebuilt or transferred. No migration, worker restart, or acquisition is required.",
+  "excluded": [
+    "Monitor worker bundle and process",
+    "Main intelligence worker bundle and process",
+    "Chrome extension",
+    "Environment files",
+    "Database migrations and writes",
+    "Prototype, tests, and test data are not transferred",
+    "Autonomous idle acquisition remains disconnected"
+  ],
+  "webRuntimeFiles": [
+    {
+      "path": "app/globals.css",
+      "bytes": 1221,
+      "sha256": "167a3c577e20afe261160d23fb24218172aaa324be6ae9f52b4108863b220b39"
+    },
+    {
+      "path": "components/monitor/IntelligenceProductCard.tsx",
+      "bytes": 10971,
+      "sha256": "3207bb7eadbf3262cc22ba0cea843ccbdaf93f314cb52464925e6b1851018b1d"
+    },
+    {
+      "path": "components/monitor/IntelligenceResults.tsx",
+      "bytes": 30248,
+      "sha256": "762d6b1bcff1518ee7c739bb0b3fcd7bd56846a8ea871d86bcdf374353d6b830"
+    },
+    {
+      "path": "components/monitor/MonitorWorkspace.tsx",
+      "bytes": 94537,
+      "sha256": "7763628eb22986feede122ee8e9886ebde908680d7503972e86c3cfc251c1134"
+    },
+    {
+      "path": "lib/monitor/commercialIntelligence.ts",
+      "bytes": 4283,
+      "sha256": "cb935fac59ddda15f2f11fd7b3bd4f21594acc8c45517f6c4b6b021370974694"
+    },
+    {
+      "path": "lib/monitor/commercialLanguage.ts",
+      "bytes": 14355,
+      "sha256": "2cf5887ad7cedbf898176258f66c8d88e0a8d5fa44af9bc3bf6f4c1d516da29d"
+    },
+    {
+      "path": "lib/tenantI18n/monitorCopy.ts",
+      "bytes": 279103,
+      "sha256": "5c36a73e479eb2a5b01b14a2f6a4e0973ee89dec51a55c3f6cbbe99bfc1aeaff"
+    },
+    {
+      "path": "services/monitor/wsi/commercialCatalog.ts",
+      "bytes": 3068,
+      "sha256": "69cd8fc315d34edbbe3c00da3808cabc27efce32b600b3f755f20d1301e4f5c1"
+    }
+  ],
+  "validationFilesNotTransferred": [
+    {
+      "path": "tests/monitor/athenaPicks.test.ts",
+      "bytes": 32254,
+      "sha256": "5fdc4bf21e96187a7f598148c25e765c351b5797b3658b90c576dd8e7e4dd92b"
+    },
+    {
+      "path": "tests/monitor/commercialIntelligence.test.ts",
+      "bytes": 47628,
+      "sha256": "4b684e26695fe763137112dfc177ea499a66a108656a9c277705d8b4db09281d"
+    }
+  ],
+  "unchangedGuards": [
+    {
+      "path": "workers/athenaMonitorWorker.ts",
+      "bytes": 15010,
+      "sha256": "65192d5f2db982fab87238f47572f701d2b1f15e8e992244d89f4a550c3b873b"
+    },
+    {
+      "path": "workers/athenaWorker.ts",
+      "bytes": 6759,
+      "sha256": "8fff70428263ed0f77c0ff8182236d98e13f46e774a0444ab8e055124af4fa56"
+    },
+    {
+      "path": "services/monitor/wsi/weeklyAcquisition.ts",
+      "bytes": 27428,
+      "sha256": "c0e2eee4a8a8650b9d6810952aa05989a1c5d9c20d5957e4fb96b2b4cf04fb30"
+    },
+    {
+      "path": "services/monitor/wsi/weeklyAcquisitionGate.ts",
+      "bytes": 1194,
+      "sha256": "0339916f7f6e1d9fdef96cc7dd3fe17d62b0f14039778e2711d942b7006944a4"
+    },
+    {
+      "path": "services/monitor/wsi/weeklyIndicator.ts",
+      "bytes": 39644,
+      "sha256": "17a53f35c198b76ba2044928648a5b2af38414565c590f62bb7e8e1377c03f6e"
+    },
+    {
+      "path": "services/monitor/monitorCustomerApi.ts",
+      "bytes": 49810,
+      "sha256": "b8d292a028909ef456ca40cdc051c1e415f78a451abaa38e6bfea94f408e5a64"
+    },
+    {
+      "path": "services/monitor/monitorService.ts",
+      "bytes": 50534,
+      "sha256": "30f887c15e7c0c8ae8ddacd25273d6cfec670b5c8877b684fd95caf9b2d61573"
+    },
+    {
+      "path": "services/monitor/wsi/commercialProjection.ts",
+      "bytes": 13065,
+      "sha256": "fd2bbcc81232b6e054493b47eabb524f3ed38ec85078e520b253b7f698b3bae0"
+    },
+    {
+      "path": "lib/monitor/athenaPicks.ts",
+      "bytes": 7495,
+      "sha256": "4a35c4fe7b4d1a831ab94633920f78c1c989f95112f272f68f774d15df4bead0"
+    },
+    {
+      "path": "ecosystem.config.cjs",
+      "bytes": 1977,
+      "sha256": "38573fd6c43e46ad8f106791f036decb24885ac56be3d9fd84b23e7bd4d82dd4"
+    },
+    {
+      "path": "ecosystem.monitor-worker.config.cjs",
+      "bytes": 3095,
+      "sha256": "284a5fec1e3efe638da6748b1383e0dbeec676dc7a9a674fd14f83bd61bc9ceb"
+    }
+  ],
+  "deployment": {
+    "productionRoot": "/home/master/applications/esusfxktea/public_html",
+    "publicUrl": "https://athena-v2.getoblic.com",
+    "restartProcesses": [
+      "athena-v2"
+    ],
+    "protectedProcesses": [
+      "athena-v2-worker",
+      "athena-v2-monitor-worker"
+    ],
+    "rebuildInsideLiveApplication": false,
+    "buildMonitorWorker": false,
+    "rsyncDelete": false,
+    "executeMigrations": false,
+    "pm2Save": false
+  }
+}

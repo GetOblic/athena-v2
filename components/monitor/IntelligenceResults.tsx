@@ -1,7 +1,8 @@
 "use client";
 
 import { BESTSELLER_SCORE_COLOR, IntelligenceProductCard, ScoreIndicator, type IntelligenceCardModel } from "@/components/monitor/IntelligenceProductCard";
-import { alsoWorthWatching, commercialExplanation, type PickEntry } from "@/lib/monitor/athenaPicks";
+import { alsoWorthWatching, commercialExplanation, validatedPopularity, type PickEntry } from "@/lib/monitor/athenaPicks";
+import { watchingRecommendation } from "@/lib/monitor/commercialLanguage";
 import { commercialReadingCategory } from "@/lib/monitor/commercialFixtures";
 import { findCommercialReading, sameCommercialProduct } from "@/lib/monitor/commercialMatch";
 import { commercialJoinKey, type CommercialReading } from "@/lib/monitor/commercialIntelligence";
@@ -21,6 +22,7 @@ import {
 import { interpolateTenantMessage } from "@/lib/tenantI18n/interpolate";
 import type { TenantMessages } from "@/lib/tenantI18n/types";
 import { monitorFieldClass, monitorFocus, monitorMotion, monitorSecondaryClass as secondaryClass } from "@/components/monitor/monitorInteraction";
+import { ChevronDown } from "lucide-react";
 
 const fieldClass = `mt-1 ${monitorFieldClass}`;
 
@@ -94,6 +96,8 @@ export function IntelligenceResults({
   commercialReadings = [],
   analysisPicks = [],
   analysisWatching = [],
+  modelsAnalyzed = null,
+  detectedOpportunities = null,
 }: {
   copy: TenantMessages["monitor"];
   locale: string;
@@ -131,6 +135,10 @@ export function IntelligenceResults({
   commercialReadings?: readonly CommercialReading[];
   analysisPicks?: readonly PickEntry[];
   analysisWatching?: readonly CommercialReading[];
+  /** Authoritative analyzed-model count for this execution. Never derived from the current page. */
+  modelsAnalyzed?: number | null;
+  /** Unfiltered qualifying opportunity count when the loaded execution already has one. */
+  detectedOpportunities?: number | null;
 }) {
   const view = copy.intelligence.resultsView;
   const coversProduct = (reading: CommercialReading, card: { sourceId: string; productUrl: string | null }) =>
@@ -151,8 +159,10 @@ export function IntelligenceResults({
     return !results.some((card) => coversProduct(reading, card));
   });
   const watching = latest ? alsoWorthWatching([...analysisWatching, ...fixtureReadings]) : [];
+  const analyzedModels = wholeCount(modelsAnalyzed);
+  const opportunityCount = wholeCount(detectedOpportunities) ?? total;
   const listedCommercial = unmatchedCommercial.filter(
-    (reading) => !watching.some((item) => sameCommercialProduct(reading, item)),
+    (reading) => reading.qaFixture === true && !watching.some((item) => sameCommercialProduct(reading, item)),
   );
   const executionLabel = scope.execution === "historical" ? view.scopeHistorical : scope.execution === "latest" ? view.scopeLatest : "";
   const categoryOptions = filterCategories
@@ -217,7 +227,7 @@ export function IntelligenceResults({
   return (
     <section data-intelligence-results data-results-selection="ready" aria-busy={loading}>
       {monitorSelector}
-      <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+      <div id="models-analyzed" className="mb-4 flex scroll-mt-24 flex-wrap items-end justify-between gap-3">
         <div>
           {scope.monitorName ? (
             <p className="text-sm font-medium text-[#ff6600]" data-results-monitor>
@@ -243,13 +253,25 @@ export function IntelligenceResults({
               {view.scopeCategories}: {[scope.wholeCatalog ? copy.progress.wholeCatalog : "", ...scope.categories].filter(Boolean).join(", ")}
             </p>
           ) : null}
-          <p className="mt-1 text-sm text-white/60" data-opportunity-count={total}>
-            {formatOpportunityCount(total, view.opportunityCountOne, view.opportunityCount)}
-          </p>
         </div>
       </div>
+      {latest ? (
+        <CommercialSummary
+          copy={copy}
+          modelsAnalyzed={analyzedModels}
+          opportunities={opportunityCount}
+          picks={picks.length}
+          watching={watching.length}
+          destinations={{
+            models: true,
+            opportunities: true,
+            picks: picks.length > 0,
+            watching: watching.length > 0,
+          }}
+        />
+      ) : null}
       {picks.length > 0 ? (
-        <section className="mb-4 rounded-[24px] border border-[#ff6600]/50 bg-white/[0.04] p-4" data-athena-picks data-picks-count={picks.length}>
+        <section id="athena-picks" className="mb-4 scroll-mt-24 rounded-[24px] border border-[#ff6600]/50 bg-white/[0.04] p-4" data-athena-picks data-picks-count={picks.length}>
           <h3 className="text-xl font-semibold text-white">{copy.commercial.picksTitle}</h3>
           <p className="mt-1 max-w-3xl text-sm leading-6 text-white/60">{copy.commercial.picksSupport}</p>
           <ol className="mt-4 space-y-2">
@@ -266,6 +288,15 @@ export function IntelligenceResults({
           </ol>
         </section>
       ) : null}
+      <section id="detected-opportunities" className="mb-4 scroll-mt-24" data-detected-opportunities>
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h3 className="text-xl font-semibold text-white">{copy.commercial.opportunitiesTitle}</h3>
+          <p className="text-sm font-semibold tabular-nums text-[#ff6600]" data-opportunity-count={opportunityCount}>
+            {formatOpportunityCount(opportunityCount, view.opportunityCountOne, view.opportunityCount)}
+          </p>
+        </div>
+        <p className="mt-1 max-w-3xl text-sm leading-6 text-white/60">{copy.commercial.opportunitiesSupport}</p>
+      </section>
       <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3" data-score-distribution>
         {SCORE_TIERS.map((score) => {
           const selected = exactScore === score;
@@ -446,40 +477,172 @@ export function IntelligenceResults({
       </div>
       {watching.length > 0 ? (
         <section className="mt-10 border-t border-white/10 pt-8" data-also-worth-watching data-watching-count={watching.length}>
-          <h3 className="text-lg font-semibold text-white">{copy.commercial.watchingTitle}</h3>
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h3 id="worth-watching" className="scroll-mt-24 text-xl font-semibold text-white">{copy.commercial.watchingTitle}</h3>
+            <p className="text-sm font-semibold tabular-nums text-[#ff6600]" data-watching-visible={watching.length}>
+              {watching.length}
+            </p>
+          </div>
           <p className="mt-2 max-w-3xl text-sm leading-6 text-white/60">{copy.commercial.watchingSupport}</p>
-          <div className="mt-6 grid grid-cols-1 items-start gap-8 sm:grid-cols-2 xl:grid-cols-3">
+          <div className="mt-6 grid grid-cols-1 items-stretch gap-x-8 gap-y-8 sm:grid-cols-2 sm:gap-y-0 xl:grid-cols-3" data-watching-grid>
             {watching.map((reading, index) => {
-              const explanation = commercialExplanation(reading, copy.commercial, locale);
+              const recommendation = watchingRecommendation(reading, validatedPopularity(reading), copy.commercial, locale);
               return (
-                <div
+                <IntelligenceProductCard
                   key={commercialJoinKey(reading.sourceId, reading.productUrl) ?? reading.productUrl}
-                  className="flex min-w-0 flex-col gap-3 self-start [&_article]:h-auto"
-                  data-watching-order={index + 1}
-                >
-                  {explanation ? (
-                    <p className="text-sm leading-6 text-white/70 hyphens-none break-normal" data-pick-explanation>
-                      {explanation}
-                    </p>
-                  ) : null}
-                  <IntelligenceProductCard
-                    card={commercialOnlyCard(reading, copy.commercial.catalogUntitled)}
-                    copy={view}
-                    locale={locale}
-                    imageUnavailable={copy.states.imageUnavailable}
-                    openProduct={copy.results.openProduct}
-                    observedAt={copy.results.observedAt}
-                    changeLabels={copy.changes}
-                    commercial={reading}
-                    commercialCopy={copy.commercial}
-                    unscoredLabel={copy.evolution.noScore}
-                  />
-                </div>
+                  card={commercialOnlyCard(reading, copy.commercial.catalogUntitled)}
+                  copy={view}
+                  locale={locale}
+                  imageUnavailable={copy.states.imageUnavailable}
+                  openProduct={copy.results.openProduct}
+                  observedAt={copy.results.observedAt}
+                  changeLabels={copy.changes}
+                  commercial={reading}
+                  commercialCopy={copy.commercial}
+                  unscoredLabel={copy.commercial.popularitySignal}
+                  recommendation={recommendation}
+                  watchingOrder={index + 1}
+                />
               );
             })}
           </div>
         </section>
       ) : null}
+    </section>
+  );
+}
+
+function wholeCount(value: number | null | undefined): number | null {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : null;
+}
+
+const SUMMARY_ANCHORS = {
+  models: "models-analyzed",
+  opportunities: "detected-opportunities",
+  picks: "athena-picks",
+  watching: "worth-watching",
+} as const;
+
+/** Hash-only navigation. The current query string stays on the same page. */
+export function commercialSummaryLocation(current: { pathname: string; search: string }, id: string): string {
+  return `${current.pathname}${current.search}#${id}`;
+}
+
+function onCommercialSummaryNavigate(event: React.MouseEvent<HTMLAnchorElement>) {
+  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+  const hash = event.currentTarget.getAttribute("href") ?? "";
+  const id = hash.startsWith("#") ? hash.slice(1) : "";
+  const target = id ? document.getElementById(id) : null;
+  if (!target) {
+    event.preventDefault();
+    return;
+  }
+  event.preventDefault();
+  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  target.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
+  const next = commercialSummaryLocation(window.location, id);
+  if (`${window.location.pathname}${window.location.search}${window.location.hash}` !== next) {
+    window.history.pushState(null, "", next);
+  }
+}
+
+function CommercialSummary({
+  copy,
+  modelsAnalyzed,
+  opportunities,
+  picks,
+  watching,
+  destinations,
+}: {
+  copy: TenantMessages["monitor"];
+  modelsAnalyzed: number | null;
+  opportunities: number;
+  picks: number;
+  watching: number;
+  destinations: { models: boolean; opportunities: boolean; picks: boolean; watching: boolean };
+}) {
+  const metrics = [
+    {
+      metric: "models" as const,
+      value: modelsAnalyzed == null ? "—" : String(modelsAnalyzed),
+      label: copy.intelligence.modelsAnalyzed,
+      navLabel: copy.commercial.summaryNavModels,
+      count: modelsAnalyzed,
+      available: destinations.models,
+    },
+    {
+      metric: "opportunities" as const,
+      value: String(opportunities),
+      label: copy.intelligence.detectedOpportunities,
+      navLabel: copy.commercial.summaryNavOpportunities,
+      count: opportunities,
+      available: destinations.opportunities,
+    },
+    {
+      metric: "picks" as const,
+      value: String(picks),
+      label: copy.commercial.picksTitle,
+      navLabel: copy.commercial.summaryNavPicks,
+      count: picks,
+      available: destinations.picks,
+    },
+    {
+      metric: "watching" as const,
+      value: String(watching),
+      label: copy.commercial.summaryWatching,
+      navLabel: copy.commercial.summaryNavWatching,
+      count: watching,
+      available: destinations.watching,
+    },
+  ];
+  return (
+    <section
+      data-commercial-summary
+      className="mb-5 rounded-[24px] border border-white/10 border-l-[#ff6600] bg-white/[0.03] p-3 sm:p-4"
+      style={{ borderLeftWidth: 3 }}
+    >
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+        {metrics.map((item) => {
+          const href = item.available ? `#${SUMMARY_ANCHORS[item.metric]}` : null;
+          const body = (
+            <>
+              <p className="text-2xl font-semibold tracking-tight text-white tabular-nums">{item.value}</p>
+              <p className={`mt-1 flex items-center gap-1 text-xs font-medium ${href ? "text-[#ff6600]" : "text-white/70"}`}>
+                <span>{item.label}</span>
+                {href ? (
+                  <ChevronDown
+                    aria-hidden
+                    data-summary-direction="down"
+                    className="h-3.5 w-3.5 shrink-0 motion-safe:transition-transform motion-safe:duration-150 motion-safe:group-hover:translate-y-0.5"
+                  />
+                ) : null}
+              </p>
+            </>
+          );
+          const countAttr = item.count == null ? {} : { "data-summary-count": item.count };
+          if (!href) {
+            return (
+              <article key={item.metric} data-commercial-metric={item.metric} className="min-w-0 px-1 py-1" {...countAttr}>
+                {body}
+              </article>
+            );
+          }
+          return (
+            <a
+              key={item.metric}
+              href={href}
+              data-commercial-metric={item.metric}
+              data-summary-anchor={SUMMARY_ANCHORS[item.metric]}
+              aria-label={item.navLabel}
+              className={`group block h-full min-w-0 rounded-2xl px-1 py-1 no-underline hover:bg-[#ff6600]/10 ${monitorMotion} ${monitorFocus}`}
+              onClick={onCommercialSummaryNavigate}
+              {...countAttr}
+            >
+              {body}
+            </a>
+          );
+        })}
+      </div>
     </section>
   );
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { Eye } from "lucide-react";
 
 import { CommercialIndicators } from "@/components/monitor/CommercialIndicators";
 import type { CommercialReading } from "@/lib/monitor/commercialIntelligence";
@@ -134,6 +135,38 @@ export type IntelligenceCardModel = Omit<CustomerIntelligenceResult, "score" | "
   observedAt: string | null;
 };
 
+export type WatchingCardRecommendation = {
+  heading: string;
+  position: string;
+  explanation: string;
+  variantDimension: "size" | "variant";
+};
+
+function RecommendationHeader({ recommendation }: { recommendation: WatchingCardRecommendation }) {
+  return (
+    <header
+      data-watching-recommendation
+      data-variant-dimension={recommendation.variantDimension}
+      className="rounded-t-[24px] border-b border-[#ff6600]/30 bg-[#ff6600]/[0.09] px-4 py-3"
+    >
+      <div className="flex items-center gap-2 text-[#ff6600]">
+        <Eye className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+        <p className="text-[10px] font-semibold uppercase tracking-[0.16em]">{recommendation.heading}</p>
+      </div>
+      {recommendation.position ? (
+        <p className="mt-2 text-lg font-semibold leading-6 tracking-tight text-white hyphens-none break-normal" data-watching-position>
+          {recommendation.position}
+        </p>
+      ) : null}
+      {recommendation.explanation ? (
+        <p className="mt-1.5 text-sm leading-6 text-white/80 hyphens-none break-normal" data-pick-explanation>
+          {recommendation.explanation}
+        </p>
+      ) : null}
+    </header>
+  );
+}
+
 export function IntelligenceProductCard({
   card,
   copy,
@@ -147,6 +180,8 @@ export function IntelligenceProductCard({
   unscoredLabel,
   athenaPick = false,
   pickBadge = "",
+  recommendation = null,
+  watchingOrder,
 }: {
   card: IntelligenceCardModel;
   copy: TenantMessages["monitor"]["intelligence"]["resultsView"];
@@ -160,6 +195,8 @@ export function IntelligenceProductCard({
   unscoredLabel?: string;
   athenaPick?: boolean;
   pickBadge?: string;
+  recommendation?: WatchingCardRecommendation | null;
+  watchingOrder?: number;
 }) {
   const category = card.category ? humanCategoryLabel(card.category) : "—";
   const summaryPrice = [card.priceAmount, card.currency].filter(Boolean).join(" ");
@@ -168,13 +205,18 @@ export function IntelligenceProductCard({
   const hideSummaryPrice = weeklyShowsPrice && (summaryPrice.length === 0 || summaryPrice === weeklyPrice);
   const observedDate = card.observedAt ? new Date(card.observedAt) : null;
   const observedLabel = observedDate && !Number.isNaN(observedDate.getTime()) ? observedDate.toLocaleString(locale) : null;
+  const integrated = recommendation != null;
   return (
     <article
       id={`intelligence-${card.observationId}`}
       data-intelligence-card={card.observationId}
       data-v1-score={card.score ? "present" : "absent"}
-      className="flex h-full flex-col overflow-hidden rounded-[24px] border border-white/10 bg-[var(--athena-card)]"
+      data-watching-order={watchingOrder}
+      data-integrated-recommendation={integrated ? "true" : undefined}
+      className={`flex h-full min-w-0 flex-col rounded-[24px] border border-white/10 bg-[var(--athena-card)] ${integrated ? "sm:row-span-2 sm:mb-8 sm:grid sm:grid-rows-subgrid" : "overflow-hidden"}`}
     >
+      {recommendation ? <RecommendationHeader recommendation={recommendation} /> : null}
+      <div className={integrated ? "flex min-w-0 flex-1 flex-col overflow-hidden rounded-b-[24px]" : "contents"}>
       <div className="relative">
         <ProductPortrait src={card.imageUrl} alt={card.productName} unavailable={imageUnavailable} />
         {athenaPick && pickBadge ? <PickBadge label={pickBadge} /> : null}
@@ -187,6 +229,14 @@ export function IntelligenceProductCard({
             classification={classificationText(card.score.classificationKey, copy)}
             label={copy.bestsellerScore}
           />
+        ) : integrated ? (
+          <p
+            className="inline-flex w-fit items-center rounded-full border border-[#ff6600]/40 bg-[#ff6600]/10 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-[#ff6600]"
+            data-v1-score="absent"
+            data-popularity-signal
+          >
+            {unscoredLabel}
+          </p>
         ) : (
           <p className="text-xs text-white/55" data-v1-score="absent">
             {unscoredLabel}
@@ -225,6 +275,7 @@ export function IntelligenceProductCard({
             {openProduct}
           </a>
         ) : null}
+      </div>
       </div>
     </article>
   );

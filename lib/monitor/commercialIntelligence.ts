@@ -74,6 +74,11 @@ export type CommercialCatalog = {
   productName: string | null;
   imageUrl: string | null;
   category: string | null;
+  /**
+   * Set only when the stored extraction for this color page lists sizes
+   * and does not also list a length axis. Absent means the axis is not confirmed.
+   */
+  variantDimension?: "size";
 };
 
 export type CommercialReading = {

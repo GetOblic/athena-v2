@@ -16,7 +16,16 @@ export type StoredCommercialProduct = {
   categoryName: string | null;
   observedAt: string;
   canonicalUrl: string;
+  /** Already stored on the public observation. Not copied into the customer catalog. */
+  sizes?: readonly string[] | null;
+  lengths?: readonly string[] | null;
 };
+
+function explicitSizeAxis(row: Pick<StoredCommercialProduct, "sizes" | "lengths">): boolean {
+  const sizes = (row.sizes ?? []).filter((label) => label.trim().length > 0);
+  const lengths = (row.lengths ?? []).filter((label) => label.trim().length > 0);
+  return sizes.length > 0 && lengths.length === 0;
+}
 
 export function categoryNamesFrom(
   categories: readonly { categoryKey: string; displayName: string | null | undefined }[],
@@ -72,5 +81,6 @@ export function selectCommercialCatalog(
     productName: chosen.productName,
     imageUrl: chosen.imageUrl,
     category: chosen.row.categoryName?.trim() || null,
+    ...(explicitSizeAxis(chosen.row) ? { variantDimension: "size" as const } : {}),
   };
 }

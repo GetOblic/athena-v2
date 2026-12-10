@@ -31,6 +31,8 @@ import { MonitorOperationError } from "../../services/monitor/monitorErrors";
 import { readCommercialObservations } from "../../services/monitor/monitorCustomerApi";
 import { normalizeSupportedWebsite } from "../../services/monitor/monitorWebsiteIdentity";
 import { categoryKeyFromUrl } from "../../services/monitor/monitorWebsiteIdentity";
+import type { CommercialReading } from "../../lib/monitor/commercialIntelligence";
+import type { CustomerIntelligenceResult } from "../../lib/monitor/intelligenceResult";
 import type { SolusquareVariantReading } from "../../services/monitor/solusquareProduct";
 import type { SharedMonitorSource } from "../../services/monitor/monitorTypes";
 import {
@@ -151,7 +153,76 @@ async function sharedSource(store: ReturnType<typeof createFoundation>["store"])
   return store.ensureSharedSource(source);
 }
 
-function resultsCard(url: string) {
+function realWeeklyReading(url: string, name: string, category: string, position = 1): CommercialReading {
+  const reading: CommercialReading = {
+    ...COMMERCIAL_FIXTURE_INITIAL,
+    productUrl: url,
+    catalog: { productName: name, imageUrl: null, category },
+    popularity: [{ ...COMMERCIAL_FIXTURE_INITIAL.popularity[0]!, category, position, denominator: 20 }],
+  };
+  delete reading.qaFixture;
+  return reading;
+}
+
+function renderCommercialGrid({
+  execution,
+  card,
+  readings,
+  picks,
+  watching,
+}: {
+  execution: "latest" | "historical";
+  card: CustomerIntelligenceResult;
+  readings: readonly CommercialReading[];
+  picks: readonly { result: CustomerIntelligenceResult; reading: CommercialReading | null }[];
+  watching: readonly CommercialReading[];
+}) {
+  return renderToStaticMarkup(
+    createElement(IntelligenceResults, {
+      copy: en.monitor,
+      locale: "en",
+      loading: false,
+      results: [card],
+      total: 1,
+      page: 1,
+      pageCount: 1,
+      level: "all",
+      sort: "score",
+      website: "",
+      category: "",
+      maxPrice: "",
+      change: "",
+      exactScore: null,
+      distribution: { exceptional: 1, strong: 0, emerging: 0 },
+      filterSources: [],
+      filterCategories: [],
+      scope: {
+        monitorName: "Toscane",
+        execution,
+        retailers: ["Toscane"],
+        categories: ["Pantalons"],
+        wholeCatalog: false,
+        executedAt: "2026-12-09T20:10:38.245Z",
+      },
+      onLevel: () => undefined,
+      onSort: () => undefined,
+      onWebsite: () => undefined,
+      onCategory: () => undefined,
+      onMaxPrice: () => undefined,
+      onChange: () => undefined,
+      onExactScore: () => undefined,
+      onApply: () => undefined,
+      onReset: () => undefined,
+      onPage: () => undefined,
+      selection: "ready",
+      commercialReadings: readings,
+      analysisPicks: picks,
+      analysisWatching: watching,
+    }),
+  );
+}
+
+function resultsCard(url: string): CustomerIntelligenceResult {
   return {
     observationId: "obs-coat",
     sourceId: "toscane",
@@ -424,6 +495,59 @@ describe("commercial readings", () => {
     ]);
     assert.equal(insecure[0]?.catalog?.productName, "Tregging uni");
     assert.equal(insecure[0]?.catalog?.imageUrl, null);
+  });
+
+  it("names sizes only when the stored color page confirms a size axis", () => {
+    const pants = "fr/la-collection/pantalons-grandes-tailles-c-6.htm";
+    const cycle = isoWeekCycleKey(NOW);
+    const canonical = "https://www.toscane-boutique.fr/fr/pantalons/toscane/tregging-uni-p-9330-coul-2.htm";
+    const project = (sizes: string[] | null, lengths: string[] | null) => {
+      const current = observed({
+        id: "93939393-9393-4939-8939-939393939394",
+        familyId: "9330",
+        url: canonical,
+        cycleKey: cycle,
+        categoryKeys: [pants],
+        price: "59.95",
+        acquiredAt: NOW,
+        popularity: [popularity(pants, 1, 60, NOW)],
+      });
+      const [reading] = readingsFromWeeklyCycles([
+        {
+          registeredSourceId: "toscane",
+          retailer: "Toscane",
+          allowedCategoryKeys: [pants],
+          current: [current],
+          previous: [],
+          earlier: [],
+          catalogRows: new Map([
+            [
+              "9330",
+              [
+                {
+                  familyId: "9330",
+                  productName: "Tregging uni",
+                  imageUrl: "https://www.toscane-boutique.fr/images/9330.jpg",
+                  categoryName: "Pantalons",
+                  observedAt: NOW,
+                  canonicalUrl: canonical,
+                  sizes,
+                  lengths,
+                },
+              ],
+            ],
+          ]),
+        },
+      ]);
+      return reading;
+    };
+    const sized = project(["36", "38", "40", "42", "44"], null);
+    assert.equal(sized?.catalog?.variantDimension, "size");
+    assert.doesNotMatch(JSON.stringify(sized), /"sizes"|"lengths"/);
+    assert.equal(project(["36"], ["32"])?.catalog?.variantDimension, undefined);
+    assert.equal(project([], null)?.catalog?.variantDimension, undefined);
+    assert.equal(project(["  "], null)?.catalog?.variantDimension, undefined);
+    assert.equal(project(null, null)?.catalog?.variantDimension, undefined);
   });
 
   it("isolates selected categories and full-account organizations", async () => {
@@ -850,8 +974,100 @@ describe("commercial presentation", () => {
     assert.match(watching, /Chemise flockée/);
     assert.match(watching, /https:\/\/www\.toscane-boutique\.fr\/images\/7343\.jpg/);
     assert.doesNotMatch(watching, /Chemise Flockee/);
-    assert.match(watching, /3rd in retailer popularity ranking \(20 color-specific listings\)/);
+    assert.match(watching, /Why Athena is watching/);
+    assert.match(watching, /#3 out of 20 listings/);
+    assert.match(watching, /Ranked #3 in the retailer(?:&#x27;|')s popularity ranking\./);
+    assert.match(watching, /Available in four colors or patterns, with two of five observed variants available\./);
+    assert.match(watching, /One observed variant has an unknown state\./);
+    assert.match(watching, /One observed variant has conflicting availability\./);
+    assert.doesNotMatch(watching, /3rd in retailer popularity ranking/);
+    const headerAt = watching.indexOf("data-watching-recommendation");
+    const portraitAt = watching.indexOf("data-product-portrait");
+    const cardAt = watching.indexOf("data-intelligence-card");
+    assert.ok(cardAt >= 0 && headerAt > cardAt && portraitAt > headerAt);
+    assert.match(watching, /data-popularity-denominator="20"/);
+    assert.match(watching, /Retailer ranking of color-specific listings/);
     assert.doesNotMatch(watching, /Color-card|0 unavailable/);
+  });
+
+  it("keeps unmatched real weekly readings out of the scored grid", () => {
+    const scoredUrl = "https://www.toscane-boutique.fr/fr/pantalons/toscane/tregging-uni-p-9330-coul-12.htm";
+    const card = resultsCard(scoredUrl);
+    const matched = realWeeklyReading(
+      "https://www.toscane-boutique.fr/fr/pantalons/toscane/tregging-uni-p-9330-coul-2.htm",
+      "Tregging uni",
+      "Pantalons",
+    );
+    const unmatched = realWeeklyReading(
+      "https://www.toscane-boutique.fr/fr/robes/unmatched-real-weekly",
+      "Unmatched Real Weekly",
+      "Robes",
+      8,
+    );
+    const watches = ["Pantalons", "Robes", "Jupes", "Manteaux", "Vestes", "Chemisiers"].map((category, index) =>
+      realWeeklyReading(
+        `https://www.toscane-boutique.fr/fr/${category.toLowerCase()}/watching-${index + 1}`,
+        `Watching ${index + 1}`,
+        category,
+      ),
+    );
+    const latest = renderCommercialGrid({
+      execution: "latest",
+      card,
+      readings: [matched, unmatched, COMMERCIAL_FIXTURE_MISSING],
+      picks: [{ result: card, reading: matched }],
+      watching: watches,
+    });
+    assert.ok(latest.indexOf("data-athena-picks") < latest.indexOf("data-score-distribution"));
+    assert.match(latest, /data-athena-pick="obs-coat"/);
+    assert.match(latest, /data-reset-filters/);
+    assert.match(latest, /data-source-filter/);
+    assert.match(latest, /data-category-filter/);
+    const list = latest.slice(latest.indexOf("data-intelligence-list"), latest.indexOf("data-results-pagination"));
+    assert.equal(list.match(/data-intelligence-card=/g)?.length, 2);
+    const scored = list.slice(0, list.indexOf("qa-fixture-missing"));
+    assert.match(scored, /data-intelligence-card="obs-coat"/);
+    assert.match(scored, /data-commercial-indicators/);
+    assert.match(scored, /data-v1-score="present"/);
+    assert.doesNotMatch(scored, /data-v1-score="absent"/);
+    assert.match(list, /qa-fixture-missing/);
+    assert.match(list, /QA fixture data/);
+    assert.doesNotMatch(list, /unmatched-real-weekly|Watching 1/);
+    assert.ok(latest.indexOf("data-intelligence-list") < latest.indexOf("data-results-pagination"));
+    assert.ok(latest.indexOf("data-results-pagination") < latest.indexOf("data-also-worth-watching"));
+    const watching = latest.slice(latest.indexOf("data-also-worth-watching"));
+    assert.match(watching, /data-watching-count="6"/);
+    assert.equal(watching.match(/data-watching-order=/g)?.length, 6);
+    for (const index of [1, 2, 3, 4, 5, 6]) {
+      assert.match(watching, new RegExp(`Watching ${index}`));
+      assert.doesNotMatch(list, new RegExp(`watching-${index}`));
+    }
+    assert.doesNotMatch(watching, /unmatched-real-weekly|qa-fixture-missing/);
+    const quiet = renderCommercialGrid({
+      execution: "latest",
+      card,
+      readings: [matched, unmatched, COMMERCIAL_FIXTURE_MISSING],
+      picks: [{ result: card, reading: matched }],
+      watching: [],
+    });
+    assert.doesNotMatch(quiet, /data-also-worth-watching|Also Worth Watching/);
+    assert.match(quiet, /data-athena-picks/);
+    assert.match(quiet, /qa-fixture-missing/);
+    assert.doesNotMatch(quiet, /unmatched-real-weekly/);
+    const historical = renderCommercialGrid({
+      execution: "historical",
+      card,
+      readings: [matched, unmatched, COMMERCIAL_FIXTURE_MISSING],
+      picks: [{ result: card, reading: matched }],
+      watching: watches,
+    });
+    assert.doesNotMatch(historical, /data-athena-picks|data-also-worth-watching/);
+    assert.match(historical, /data-intelligence-card="obs-coat"/);
+    assert.match(historical, /data-commercial-indicators/);
+    assert.match(historical, /qa-fixture-missing/);
+    assert.match(historical, /data-results-pagination/);
+    assert.match(historical, /data-reset-filters/);
+    assert.doesNotMatch(historical, /unmatched-real-weekly|Watching 1/);
   });
 
   it("adds comparable weekly changes to Market Evolution and leaves the first cycle unmarked", () => {

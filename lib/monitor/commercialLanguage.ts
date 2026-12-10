@@ -142,3 +142,213 @@ export function commercialSentenceText(
     .map((sentence) => (/[.!?…]$/.test(sentence) ? sentence : `${sentence}.`))
     .join(" ");
 }
+
+/** Customer header for Also Worth Watching. Indicator sentences stay on the V2 tiles. */
+export type WatchingRecommendationCopy = {
+  watchingWhy: string;
+  watchingPositionOne: string;
+  watchingPositionMany: string;
+  watchingRankFirst: string;
+  watchingRankPlace: string;
+  watchingMovedFirst: string;
+  watchingMoved: string;
+  watchingUnchanged: string;
+  watchingBreadthOne: string;
+  watchingBreadthMany: string;
+  watchingWithAllSizeOne: string;
+  watchingWithAllSizeMany: string;
+  watchingWithPartialSize: string;
+  watchingWithNoneSizeOne: string;
+  watchingWithNoneSizeMany: string;
+  watchingWithAllVariantOne: string;
+  watchingWithAllVariantMany: string;
+  watchingWithPartialVariant: string;
+  watchingWithNoneVariantOne: string;
+  watchingWithNoneVariantMany: string;
+  watchingOnlyAllSizeOne: string;
+  watchingOnlyAllSizeMany: string;
+  watchingOnlyPartialSize: string;
+  watchingOnlyNoneSizeOne: string;
+  watchingOnlyNoneSizeMany: string;
+  watchingOnlyAllVariantOne: string;
+  watchingOnlyAllVariantMany: string;
+  watchingOnlyPartialVariant: string;
+  watchingOnlyNoneVariantOne: string;
+  watchingOnlyNoneVariantMany: string;
+  watchingUnknownSizeOne: string;
+  watchingUnknownSizeMany: string;
+  watchingUnknownVariantOne: string;
+  watchingUnknownVariantMany: string;
+  watchingConflictSizeOne: string;
+  watchingConflictSizeMany: string;
+  watchingConflictVariantOne: string;
+  watchingConflictVariantMany: string;
+  watchingAlsoRankedOne: string;
+  watchingAlsoRankedMany: string;
+  watchingNumbersBreadth: string;
+  watchingNumbersSize: string;
+  watchingNumbersVariant: string;
+};
+
+export type WatchingRecommendation = {
+  heading: string;
+  position: string;
+  explanation: string;
+  variantDimension: "size" | "variant";
+};
+
+function spellCount(count: number, words: string): string {
+  if (!Number.isInteger(count) || count < 0) return String(count);
+  const word = words.split("|")[count];
+  return word && word.trim() ? word.trim() : String(count);
+}
+
+function finishSentence(text: string, locale: string): string {
+  const trimmed = text.trim();
+  if (!trimmed) return "";
+  const capitalized = trimmed.charAt(0).toLocaleUpperCase(locale) + trimmed.slice(1);
+  return /[.!?…]$/.test(capitalized) ? capitalized : `${capitalized}.`;
+}
+
+function confirmedVariantDimension(reading: CommercialReading): "size" | "variant" {
+  return reading.catalog?.variantDimension === "size" ? "size" : "variant";
+}
+
+export function watchingRecommendation(
+  reading: CommercialReading | null,
+  positions: readonly RankedPosition[],
+  copy: WatchingRecommendationCopy,
+  locale = "en",
+): WatchingRecommendation | null {
+  if (!reading) return null;
+  const variantDimension = confirmedVariantDimension(reading);
+  const ranked = positions
+    .filter(
+      (row) =>
+        Number.isInteger(row.position) &&
+        Number.isInteger(row.denominator) &&
+        row.position >= 1 &&
+        row.denominator >= 1 &&
+        row.position <= row.denominator,
+    )
+    .map((row) => ({ ...row }))
+    .sort((left, right) => left.position - right.position || left.denominator - right.denominator);
+  const primary = ranked[0] ?? null;
+  const position = primary
+    ? interpolateTenantMessage(primary.denominator === 1 ? copy.watchingPositionOne : copy.watchingPositionMany, {
+        position: String(primary.position),
+        denominator: String(primary.denominator),
+      })
+    : "";
+  const sentences: string[] = [];
+  if (primary) {
+    sentences.push(finishSentence(rankSentence(primary, copy), locale));
+    for (const extra of ranked.slice(1)) {
+      sentences.push(
+        finishSentence(
+          interpolateTenantMessage(extra.denominator === 1 ? copy.watchingAlsoRankedOne : copy.watchingAlsoRankedMany, {
+            position: String(extra.position),
+            denominator: String(extra.denominator),
+          }),
+          locale,
+        ),
+      );
+    }
+  }
+  const breadth = breadthClause(reading, copy);
+  const availability = availabilityClause(reading, copy, variantDimension);
+  if (breadth && availability.joined) sentences.push(finishSentence(`${breadth}, ${availability.joined}`, locale));
+  else if (breadth) sentences.push(finishSentence(breadth, locale));
+  else if (availability.alone) sentences.push(finishSentence(availability.alone, locale));
+  for (const extra of availability.extras) sentences.push(finishSentence(extra, locale));
+  return {
+    heading: copy.watchingWhy,
+    position,
+    explanation: sentences.filter(Boolean).join(" "),
+    variantDimension,
+  };
+}
+
+function rankSentence(row: RankedPosition, copy: WatchingRecommendationCopy): string {
+  const prior = row.priorPosition;
+  const moved = prior != null && Number.isInteger(prior) && prior >= 1;
+  if (moved && prior === row.position) return copy.watchingUnchanged;
+  if (moved && row.position === 1) return interpolateTenantMessage(copy.watchingMovedFirst, { prior: String(prior) });
+  if (moved) {
+    return interpolateTenantMessage(copy.watchingMoved, { prior: String(prior), position: String(row.position) });
+  }
+  if (row.position === 1) return copy.watchingRankFirst;
+  return interpolateTenantMessage(copy.watchingRankPlace, { position: String(row.position) });
+}
+
+function breadthClause(reading: CommercialReading, copy: WatchingRecommendationCopy): string | null {
+  const colors = reading.breadth.colorCount;
+  if ((reading.breadth.state !== "observed" && reading.breadth.state !== "cached") || colors == null || colors < 1) {
+    return null;
+  }
+  if (colors === 1) return copy.watchingBreadthOne;
+  return interpolateTenantMessage(copy.watchingBreadthMany, { count: spellCount(colors, copy.watchingNumbersBreadth) });
+}
+
+function availabilityClause(
+  reading: CommercialReading,
+  copy: WatchingRecommendationCopy,
+  dimension: "size" | "variant",
+): { joined: string | null; alone: string | null; extras: string[] } {
+  const empty = { joined: null, alone: null, extras: [] as string[] };
+  const availability = reading.availability;
+  if (availability.state !== "observed" || availability.confirmedInventory !== false) return empty;
+  const available = availability.available;
+  const unavailable = availability.unavailable;
+  const unknown = availability.unknown;
+  const conflicting = availability.conflicting;
+  if (available == null || unavailable == null || unknown == null || conflicting == null) return empty;
+  if ([available, unavailable, unknown, conflicting].some((count) => !Number.isInteger(count) || count < 0)) return empty;
+  const total = available + unavailable + unknown + conflicting;
+  if (total <= 0) return empty;
+  const size = dimension === "size";
+  const numbers = size ? copy.watchingNumbersSize : copy.watchingNumbersVariant;
+  const count = spellCount(total, numbers);
+  const availableWord = spellCount(available, numbers);
+  let joined: string;
+  let alone: string;
+  if (available === total) {
+    if (total === 1) {
+      joined = size ? copy.watchingWithAllSizeOne : copy.watchingWithAllVariantOne;
+      alone = size ? copy.watchingOnlyAllSizeOne : copy.watchingOnlyAllVariantOne;
+    } else {
+      joined = interpolateTenantMessage(size ? copy.watchingWithAllSizeMany : copy.watchingWithAllVariantMany, { count });
+      alone = interpolateTenantMessage(size ? copy.watchingOnlyAllSizeMany : copy.watchingOnlyAllVariantMany, { count });
+    }
+  } else if (available === 0) {
+    if (total === 1) {
+      joined = size ? copy.watchingWithNoneSizeOne : copy.watchingWithNoneVariantOne;
+      alone = size ? copy.watchingOnlyNoneSizeOne : copy.watchingOnlyNoneVariantOne;
+    } else {
+      joined = interpolateTenantMessage(size ? copy.watchingWithNoneSizeMany : copy.watchingWithNoneVariantMany, { count });
+      alone = interpolateTenantMessage(size ? copy.watchingOnlyNoneSizeMany : copy.watchingOnlyNoneVariantMany, { count });
+    }
+  } else {
+    const values = { available: availableWord, count };
+    joined = interpolateTenantMessage(size ? copy.watchingWithPartialSize : copy.watchingWithPartialVariant, values);
+    alone = interpolateTenantMessage(size ? copy.watchingOnlyPartialSize : copy.watchingOnlyPartialVariant, values);
+  }
+  const extras: string[] = [];
+  if (unknown === 1) extras.push(size ? copy.watchingUnknownSizeOne : copy.watchingUnknownVariantOne);
+  else if (unknown > 1) {
+    extras.push(
+      interpolateTenantMessage(size ? copy.watchingUnknownSizeMany : copy.watchingUnknownVariantMany, {
+        count: spellCount(unknown, numbers),
+      }),
+    );
+  }
+  if (conflicting === 1) extras.push(size ? copy.watchingConflictSizeOne : copy.watchingConflictVariantOne);
+  else if (conflicting > 1) {
+    extras.push(
+      interpolateTenantMessage(size ? copy.watchingConflictSizeMany : copy.watchingConflictVariantMany, {
+        count: spellCount(conflicting, numbers),
+      }),
+    );
+  }
+  return { joined, alone, extras };
+}
