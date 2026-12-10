@@ -16,6 +16,8 @@ export type MonitorPageFetch = (input: {
   status: number;
   bodyText: string | null;
   errorCode?: string;
+  /** Seconds from a Retry-After header. Absent unless the response carried one. */
+  retryAfterSeconds?: number | null;
 }>;
 
 export type MonitorAdapterCategory = {
@@ -75,7 +77,7 @@ export type MonitorScopeRequest =
     };
 
 export interface MonitorProductionAdapter {
-  id: "solusquare" | "sfra";
+  id: "solusquare" | "sfra" | "shopify";
   version: string;
   recognizes(sourceId: string): boolean;
   discoverCategories(input: {

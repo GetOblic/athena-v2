@@ -1,0 +1,253 @@
+{
+  "release": "monitor-6-m65c",
+  "gate": "M6.5C",
+  "accepts": "M6.5B",
+  "parentSha": "5fb07eeb5395f761c53bd4473f6899f8cd1b9ffc",
+  "parentBuildId": "dDptMvA3aFmvMEl_XKTQX",
+  "sessionWorktree": "/Users/laurentcohen/Athena/athena-v3-monitor-6",
+  "pushed": false,
+  "deployed": false,
+  "migrationRequired": false,
+  "migrationExecuted": false,
+  "productionChanged": false,
+  "privateWeeklyWrites": "on",
+  "privateWeeklyWritesEnv": "ATHENA_MONITOR_PRIVATE_WEEKLY_WRITES",
+  "privateWeeklyWritesAction": "preserve",
+  "acquisitionAllowlist": "toscane,armand-thiery,pamela-scott",
+  "acquisitionAllowlistEnv": "ATHENA_MONITOR_WEEKLY_ACQUISITION",
+  "acquisitionAllowlistAction": "monitor-worker-only",
+  "autonomousWeeklyScheduling": "off",
+  "sourceUnchangedFromAcceptedM65b": true,
+  "regressionBaseline": "626/626 PASS. Reused from the accepted M6.5B validation. The accepted source file list is unchanged, so the regression suite was not repeated.",
+  "webOnly": false,
+  "mainWorkerChanged": false,
+  "monitorWorkerEntryChanged": false,
+  "monitorWorkerRebuildRequired": true,
+  "transferWorkerBundle": true,
+  "workerActivationRequired": true,
+  "workerActivationReason": "workers/athenaMonitorWorker.ts is unchanged and already walks the allowlist for a claimed job. weeklyAcquisition.ts now calls the Shopify adapter, and monitorHttp.ts returns Retry-After to that path, so the dedicated Monitor bundle must be rebuilt from those imports. The idle loop still does not call autonomous weekly acquisition. The main Athena worker does not import these modules.",
+  "webDeploymentRequired": true,
+  "webDeploymentReason": "Pamela Scott registration, the reusable Shopify adapter, and the product-card popularity contract run inside the Next.js server. Copying TypeScript without a Next.js build would leave the previous compiled read path active.",
+  "storageBaseline": {
+    "publicWeeklyRows": 684,
+    "privateWeeklyRows": 199,
+    "finalizedManifestRetailers": ["toscane", "armand-thiery", "bonobo", "breal"]
+  },
+  "scope": "Accepted M6.5B reusable Shopify adapter and Pamela Scott configuration. Pamela Scott is a feasible server-side Shopify source with twenty permanent collection handles. Collection ids and the product-grid section id are learned at acquisition time. Listing, product, variant, and weekly acquisition use the shared Shopify primitives. Product-card popularity is a unique family rank and remains backward compatible with color-card popularity. The Monitor worker allowlist becomes toscane,armand-thiery,pamela-scott. That allowlist arms acquisition only for a claimed intelligence job. The idle loop does not call autonomous weekly acquisition. Private weekly writes stay on. No migration.",
+  "runtimeFiles": [
+    {
+      "path": "components/monitor/CommercialIndicators.tsx",
+      "bytes": 14420,
+      "sha256": "b2ba03609682bf7d5500fe66546af18a8d769fe873713339011ef9d960fc2ff0",
+      "parentSha256": "ad0eceda1b609a6fd1c2a815215cfdc3b379eb6fde6bb1ed68a7f44bc48f52ba",
+      "role": "Web customer read. A reported product-card rank uses the product-card sentence and disclaimer. A color-card rank keeps the existing color-card disclaimer."
+    },
+    {
+      "path": "lib/monitor/athenaPicks.ts",
+      "bytes": 9911,
+      "sha256": "5fea8182e7b7b294349c74d417d1c6d8dfc2c114e885b5f7fd6f5b839b7fa05d",
+      "parentSha256": "5d4b312b3394c6e6b9929e6566fed76169dc2af539e7e6fce8f6435bbe005aea",
+      "role": "Web customer read. Athena Picks and Worth Watching compare one category, rule, denominator, and granularity. A product card qualifies only when it is a unique family rank."
+    },
+    {
+      "path": "lib/monitor/commercialIntelligence.ts",
+      "bytes": 5011,
+      "sha256": "6d6d679ac6090d39e169d7cba5d64f3cbbc0f4b98407296ffc77e5eaa7302c97",
+      "parentSha256": "d51b1f24d11dcfeb3e2fa1ae251399756d5964529ee6105b7bbd20be21a8c82b",
+      "role": "Customer read types. Popularity may be a color card or a product card. A unique family rank is true only for a completed product-card universe."
+    },
+    {
+      "path": "lib/monitor/commercialLanguage.ts",
+      "bytes": 16348,
+      "sha256": "b382cc265a60020695b55472a4e46bc6b2957267e0da5b37ba330928af9497b1",
+      "parentSha256": "b7a9454e3caef7f3b78243a4de8de7fb9f907cc65b3417ce7a9f7596d24470ac",
+      "role": "Web customer read. Product-card rank sentences stay distinct from color-card rank sentences."
+    },
+    {
+      "path": "lib/tenantI18n/monitorCopy.ts",
+      "bytes": 287553,
+      "sha256": "5a5cdfc7e04dad632543bd807905b24299bd9a12b1a6edb9803ab5c5a1db73f8",
+      "parentSha256": "87ea3e9964ccbe89b42a7f545b6cbceedfdffef163e7618050d0c04fc88bcb69",
+      "role": "Web customer read. Six-language copy for the product-card popularity position and disclaimer."
+    },
+    {
+      "path": "services/monitor/intelligenceCapabilities.ts",
+      "bytes": 6330,
+      "sha256": "1b6d60bf4822dd20446f4365e6a8b741a5a947c142f27175da139c235a9b2e8b",
+      "parentSha256": "5cfb7ab6e51e355cf12c1efc12f5a6e5509dbb50d84e5092ae0b31a50486b5d1",
+      "role": "Web customer read. Pamela Scott is included in the bestseller capability set."
+    },
+    {
+      "path": "services/monitor/intelligenceNetwork.ts",
+      "bytes": 9835,
+      "sha256": "a288eb8cdd99c2ce3aa66774111d0b52d7e41782132be98b27e824c3a0c821cd",
+      "parentSha256": "dbf3b2b22f8cb3e79e5411050d8ab6904fd3aafbd8e3f0d72bbc06f636cc7682",
+      "role": "Web customer read. Pamela Scott is mapped to the fashion and apparel industry."
+    },
+    {
+      "path": "services/monitor/monitorAdapter.ts",
+      "bytes": 2908,
+      "sha256": "61b38481a0c3b65bac280f6f11ba2aade8c61f9abace01f24d5506ee184805cb",
+      "parentSha256": "7ddf28051f88523e82739f750b17523d13ab1b90fe1a560f3b025e0273e7ec9a",
+      "role": "Web and Monitor worker. The production adapter id accepts shopify, and a failed fetch may carry Retry-After seconds."
+    },
+    {
+      "path": "services/monitor/monitorHttp.ts",
+      "bytes": 5845,
+      "sha256": "5e48d8b2acadc475ca13b3b6bd82e0d3d6473804c36a66d037953ef364be6903",
+      "parentSha256": "c925b8e8c272ba27490c57d9a5d87a0533bd2eea1892cc6f3335dcb6d5c4cc1d",
+      "role": "Monitor worker. A non-success response exposes Retry-After seconds for the Shopify pacing policy. It does not schedule a request by itself."
+    },
+    {
+      "path": "services/monitor/monitorRegistry.ts",
+      "bytes": 1025,
+      "sha256": "a2606c629af515d017bb2200a18e0a510d9fa6e14aa772a6c31fa70ab84a3972",
+      "parentSha256": "f1984c28f22a2abf0650951b42599a12ad5acedfc4b351f7b382f4951f5741f1",
+      "role": "Web and Monitor worker. Registers the reusable Shopify production adapter beside Solusquare and SFRA."
+    },
+    {
+      "path": "services/monitor/monitorSources.ts",
+      "bytes": 5608,
+      "sha256": "257bbc31fbdfa35fcc9f3ec0eafad292976651280244712b3f8ada7cd7797744",
+      "parentSha256": "23ff5d801e8e2b23ed55c18bf23730874de05cd120597c0ee4c0dc76928df43b",
+      "role": "Web and Monitor worker. Registers Pamela Scott as a feasible server-side Shopify source. A category URL must be one of the configured collection handles."
+    },
+    {
+      "path": "services/monitor/shopifyAcquisition.ts",
+      "bytes": 25305,
+      "sha256": "5f0db2e3436c260db0202856b277b4532f15b0d5fa062c20e02c5679f4f05223",
+      "parentSha256": null,
+      "role": "Web and Monitor worker. Shared listing-hydrated collection walk. Collection ids and the section id are learned from the response. Pagination, repeated pages, response-size restart, and bounded Retry-After retries stay in this module."
+    },
+    {
+      "path": "services/monitor/shopifyAdapter.ts",
+      "bytes": 5603,
+      "sha256": "ccf992b33f9aa911011dfc3f775ce10823fbe38b7226fe70af864b4fa3ea1df8",
+      "parentSha256": null,
+      "role": "Web and Monitor worker. Reusable Shopify production adapter. Retailer differences stay in the source configuration."
+    },
+    {
+      "path": "services/monitor/shopifyConfig.ts",
+      "bytes": 3020,
+      "sha256": "4fc17d964e6ebbfd952382843b419caa4148aaea31b77bf8a9fd69a847ff425c",
+      "parentSha256": null,
+      "role": "Web and Monitor worker. Pamela Scott configuration: twenty permanent collection handles, Color and Size option names, and Shopify product id as the family identity. It does not fetch."
+    },
+    {
+      "path": "services/monitor/shopifyProduct.ts",
+      "bytes": 7631,
+      "sha256": "c25e87549df120dac79c67e1b7e8813b8fa5006f08c429e3e39f02af2ff3b198",
+      "parentSha256": null,
+      "role": "Web and Monitor worker. Shopify product family identity, variant matrix, availability, price, and currency normalization."
+    },
+    {
+      "path": "services/monitor/wsi/commercialProjection.ts",
+      "bytes": 14658,
+      "sha256": "9787621be1f1747a20bce66ec531ffbced6d8682935dcdc4fd52bdac8aad388d",
+      "parentSha256": "41a9e9c6ed227db02d5a45e8acaa18b9a63f68c1e4bba5b4c7fc6d97bab54f59",
+      "role": "Web customer read. A Shopify product-card popularity fact uses the confirmed best-selling ranking rule and a unique family rank. Color-card projection stays intact."
+    },
+    {
+      "path": "services/monitor/wsi/weeklyAcquisition.ts",
+      "bytes": 30065,
+      "sha256": "6a69b65d701de78ec2c10687f1309de158daf6f5a60a0d8c4fc8a088a70278fe",
+      "parentSha256": "2915893860ff7c81b463cf7f8021e36592ad647f6fc2655207b9066d93b98545",
+      "role": "Monitor worker. Shopify weekly acquisition uses the shared listing walk and stores product-card popularity. It runs only when a claimed job reaches the manual acquisition path."
+    },
+    {
+      "path": "services/monitor/wsi/weeklyAcquisitionGate.ts",
+      "bytes": 2979,
+      "sha256": "4360f99256412128e57e9447f232fa087effdf980c223996f34830060b6b4efe",
+      "parentSha256": "be6dfade9f0e529c1a7c738dfc263754c4153d6fc44f680a3d3ecb555dae52de",
+      "role": "Monitor worker. Accepts toscane, toscane and armand-thiery, or toscane, armand-thiery, and pamela-scott. Any other token stays off. The gate does not schedule an idle sweep."
+    },
+    {
+      "path": "services/monitor/wsi/weeklyIndicator.ts",
+      "bytes": 43579,
+      "sha256": "5f47eaa6cab1f84115b809cfa676e61c643f581ef726e53846564854c29ce2cb",
+      "parentSha256": "407fbc6b61c539b0050a6d90efa7dce5f14f71029e00c48056a7e95c0e7f0f3e",
+      "role": "Web and Monitor worker. A completed product-card popularity fact must be a unique family rank. Color-card facts remain a non-unique rank. Finalized rows stay immutable."
+    }
+  ],
+  "extension": {
+    "version": "0.4.1",
+    "protocol": 1,
+    "permissions": ["alarms", "storage", "scripting"],
+    "permissionsChanged": false,
+    "hostPermissionsChanged": false,
+    "storeIdentityChanged": false,
+    "zip": "prototype/monitor/chrome-companion/dist/athena-browser-assistant-0.4.1-commercial.zip",
+    "sha256": "0ef368932f7e16eed70c8cc994a74840bea7379042caef83128ed0c0698bdcbc",
+    "transferred": false,
+    "storeSubmission": false,
+    "rebuiltByThisGate": false
+  },
+  "unchangedGuards": [
+    {
+      "path": "workers/athenaMonitorWorker.ts",
+      "sha256": "88aa83f270d9600840f780cb9c79b7c4199e08dc300e4b19ec2562dfeb788a27"
+    },
+    {
+      "path": "workers/athenaWorker.ts",
+      "sha256": "8fff70428263ed0f77c0ff8182236d98e13f46e774a0444ab8e055124af4fa56"
+    },
+    {
+      "path": "ecosystem.config.cjs",
+      "sha256": "38573fd6c43e46ad8f106791f036decb24885ac56be3d9fd84b23e7bd4d82dd4"
+    },
+    {
+      "path": "ecosystem.monitor-worker.config.cjs",
+      "sha256": "284a5fec1e3efe638da6748b1383e0dbeec676dc7a9a674fd14f83bd61bc9ceb"
+    },
+    {
+      "path": "prototype/monitor/chrome-companion/manifest.json",
+      "sha256": "1bf221b5c543832a0c6e30fe7f285bdc53b283730713e391f07fb7c87654c9f1"
+    },
+    {
+      "path": "prototype/monitor/chrome-companion/build.mjs",
+      "sha256": "a0d049a2ea15bf21a7f866fe125c982de6cb528177b8869c9d198236574e4d93"
+    }
+  ],
+  "validationFilesNotTransferred": [
+    {
+      "path": "tests/monitor/guidedCreationUx.test.ts",
+      "bytes": 23921,
+      "sha256": "7ac97a43417a41f7da8d01795e7e2eb673352a8e682aa600538cf0c6529588e1"
+    },
+    {
+      "path": "tests/monitor/intelligenceFoundation.test.ts",
+      "bytes": 19335,
+      "sha256": "a94ed5ceeac0ebaeb4e94930b3aa2e176c0585486c564ba8b142e890a4a19d43"
+    },
+    {
+      "path": "tests/monitor/marketIntelligenceExperience.test.ts",
+      "bytes": 34302,
+      "sha256": "9f40fb977b5e71e978a68dd2f8ea27e4bf0123343309d3d1d6b5a58410c50ade"
+    },
+    {
+      "path": "tests/monitor/shopifyPamelaScott.test.ts",
+      "bytes": 37393,
+      "sha256": "7c9e4a6444f90c57f2f85531717044f625dba19cd760fd3c089fb9b5226a71a4"
+    }
+  ],
+  "excluded": [
+    "Main Athena worker source and dist/worker/athenaWorker.js",
+    "Main Athena worker restart",
+    "Dedicated Monitor worker entry source, because it is unchanged",
+    "Chrome extension rebuild",
+    "Chrome Web Store submission",
+    "GitHub push",
+    "Tests and fixtures",
+    "Environment files and PM2 ecosystem application",
+    "Migration and production SQL writes",
+    "Weekly row rewrite",
+    "Retailer acquisition, AI calls, and autonomous scheduling"
+  ],
+  "deployment": {
+    "productionRoot": "/home/master/applications/esusfxktea/public_html",
+    "publicUrl": "https://athena-v2.getoblic.com",
+    "method": "Isolated server-side Next.js build and one dedicated Monitor worker bundle of the production tree plus this runtime delta. Activate the new .next directory, the checksummed source files, and dist/worker/athenaMonitorWorker.js. Restart only athena-v2 and athena-v2-monitor-worker. Set ATHENA_MONITOR_WEEKLY_ACQUISITION=toscane,armand-thiery,pamela-scott on the Monitor worker only. Preserve ATHENA_MONITOR_PRIVATE_WEEKLY_WRITES=on on the web process and every other environment variable. Persist with pm2 save after the new processes are confirmed.",
+    "executed": false,
+    "authorized": true
+  }
+}

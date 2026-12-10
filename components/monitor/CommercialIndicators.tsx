@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 
 import { availabilitySentences } from "@/lib/monitor/commercialLanguage";
 import type { CommercialReading } from "@/lib/monitor/commercialIntelligence";
+import { interpolateTenantMessage } from "@/lib/tenantI18n/interpolate";
 import type { TenantMessages } from "@/lib/tenantI18n/types";
 
 type CommercialCopy = TenantMessages["monitor"]["commercial"];
@@ -63,7 +64,10 @@ function qualificationFooter(reading: CommercialReading, copy: CommercialCopy): 
   const cached = reading.evidence === "cached" || reading.breadth.state === "cached" || reading.price.origin === "cached";
   if (cached) parts.push(copy.cached);
   if (reading.availability.state === "observed") parts.push(copy.availabilityDisclaimer);
-  if (reading.popularity.some((item) => item.state === "reported")) parts.push(copy.popularityDisclaimer);
+  const reported = reading.popularity.filter((item) => item.state === "reported");
+  const units = new Set(reported.map((item) => item.granularity));
+  if (units.size === 1 && units.has("product_card")) parts.push(copy.popularityDisclaimerProduct);
+  else if (units.size === 1 && units.has("color_card")) parts.push(copy.popularityDisclaimer);
   if (hasDirectionalChange(reading)) parts.push(copy.directionalNote);
   return [...new Set(parts)].join(" · ");
 }
@@ -222,6 +226,7 @@ export function CommercialIndicators({
                   key={item.category}
                   className={`mt-1 text-[11px] leading-4 text-white/75 ${readable}`}
                   data-popularity-category={item.category}
+                  data-popularity-granularity={item.granularity}
                   data-popularity-denominator={item.denominator ?? ""}
                   data-popularity-prior={item.priorPosition ?? ""}
                   data-popularity-direction={direction ?? undefined}
@@ -235,6 +240,14 @@ export function CommercialIndicators({
                     <span className="block text-white/70">{copy.popularityIncomplete}</span>
                   )}
                   <span className="mt-1 block text-white/70">{item.category}</span>
+                  {item.granularity === "product_card" && item.position != null && item.denominator != null ? (
+                    <span className="mt-1 block text-white/55" data-popularity-unit="product_card">
+                      {interpolateTenantMessage(copy.popularityPositionProduct, {
+                        position: String(item.position),
+                        denominator: String(item.denominator),
+                      })}
+                    </span>
+                  ) : null}
                   {direction === "up" ? <span className="mt-1 block font-medium text-[#ff6600]">↑ {item.priorPosition}</span> : null}
                   {direction === "down" ? <span className="mt-1 block font-medium text-white/70">↓ {item.priorPosition}</span> : null}
                   {direction === "flat" ? <span className="mt-1 block font-medium text-white/55">{item.priorPosition}</span> : null}

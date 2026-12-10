@@ -10,6 +10,7 @@ type RankedPosition = {
   position: number;
   denominator: number;
   priorPosition: number | null;
+  granularity?: "color_card" | "product_card";
 };
 
 export type CommercialLanguageCopy = {
@@ -17,6 +18,10 @@ export type CommercialLanguageCopy = {
   popularityRankMany: string;
   popularityMovedOne: string;
   popularityMovedMany: string;
+  popularityRankOneProduct?: string;
+  popularityRankManyProduct?: string;
+  popularityMovedOneProduct?: string;
+  popularityMovedManyProduct?: string;
   breadthOne: string;
   breadthMany: string;
   evolutionChanged: string;
@@ -55,14 +60,17 @@ export function commercialSentences(
   for (const row of positions) {
     const ordinal = formatCommercialOrdinal(row.position, locale);
     const values = { ordinal, denominator: String(row.denominator) };
+    const productCard = row.granularity === "product_card";
+    const rankOne = productCard && copy.popularityRankOneProduct ? copy.popularityRankOneProduct : copy.popularityRankOne;
+    const rankMany = productCard && copy.popularityRankManyProduct ? copy.popularityRankManyProduct : copy.popularityRankMany;
+    const movedOne = productCard && copy.popularityMovedOneProduct ? copy.popularityMovedOneProduct : copy.popularityMovedOne;
+    const movedMany = productCard && copy.popularityMovedManyProduct ? copy.popularityMovedManyProduct : copy.popularityMovedMany;
     if (row.priorPosition == null) {
-      sentences.push(
-        interpolateTenantMessage(row.denominator === 1 ? copy.popularityRankOne : copy.popularityRankMany, values),
-      );
+      sentences.push(interpolateTenantMessage(row.denominator === 1 ? rankOne : rankMany, values));
       continue;
     }
     sentences.push(
-      interpolateTenantMessage(row.denominator === 1 ? copy.popularityMovedOne : copy.popularityMovedMany, {
+      interpolateTenantMessage(row.denominator === 1 ? movedOne : movedMany, {
         ...values,
         prior: formatCommercialOrdinal(row.priorPosition, locale),
       }),
@@ -164,6 +172,8 @@ export type WatchingRecommendationCopy = {
   watchingWhy: string;
   watchingPositionOne: string;
   watchingPositionMany: string;
+  watchingPositionOneProduct?: string;
+  watchingPositionManyProduct?: string;
   watchingRankFirst: string;
   watchingRankPlace: string;
   watchingMovedFirst: string;
@@ -201,6 +211,8 @@ export type WatchingRecommendationCopy = {
   watchingConflictVariantMany: string;
   watchingAlsoRankedOne: string;
   watchingAlsoRankedMany: string;
+  watchingAlsoRankedOneProduct?: string;
+  watchingAlsoRankedManyProduct?: string;
   watchingNumbersBreadth: string;
   watchingNumbersSize: string;
   watchingNumbersVariant: string;
@@ -251,10 +263,19 @@ export function watchingRecommendation(
     .sort((left, right) => left.position - right.position || left.denominator - right.denominator);
   const primary = ranked[0] ?? null;
   const position = primary
-    ? interpolateTenantMessage(primary.denominator === 1 ? copy.watchingPositionOne : copy.watchingPositionMany, {
-        position: String(primary.position),
-        denominator: String(primary.denominator),
-      })
+    ? interpolateTenantMessage(
+        primary.denominator === 1
+          ? primary.granularity === "product_card" && copy.watchingPositionOneProduct
+            ? copy.watchingPositionOneProduct
+            : copy.watchingPositionOne
+          : primary.granularity === "product_card" && copy.watchingPositionManyProduct
+            ? copy.watchingPositionManyProduct
+            : copy.watchingPositionMany,
+        {
+          position: String(primary.position),
+          denominator: String(primary.denominator),
+        },
+      )
     : "";
   const sentences: string[] = [];
   if (primary) {
@@ -262,7 +283,15 @@ export function watchingRecommendation(
     for (const extra of ranked.slice(1)) {
       sentences.push(
         finishSentence(
-          interpolateTenantMessage(extra.denominator === 1 ? copy.watchingAlsoRankedOne : copy.watchingAlsoRankedMany, {
+          interpolateTenantMessage(
+            extra.denominator === 1
+              ? extra.granularity === "product_card" && copy.watchingAlsoRankedOneProduct
+                ? copy.watchingAlsoRankedOneProduct
+                : copy.watchingAlsoRankedOne
+              : extra.granularity === "product_card" && copy.watchingAlsoRankedManyProduct
+                ? copy.watchingAlsoRankedManyProduct
+                : copy.watchingAlsoRankedMany,
+            {
             position: String(extra.position),
             denominator: String(extra.denominator),
           }),

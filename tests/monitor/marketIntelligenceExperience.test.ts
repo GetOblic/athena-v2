@@ -351,11 +351,11 @@ describe("guided monitor creation", () => {
     assert.equal((network.match(/data-network-node=/g) ?? []).length, catalog.sources.length);
     assert.equal((network.match(/data-network-link=/g) ?? []).length, catalog.sources.length);
     assert.match(network, /data-network-metric="industries"[\s\S]*?<p[^>]*>1<\/p>/);
-    assert.match(network, /data-network-metric="sources"[\s\S]*?<p[^>]*>5<\/p>/);
+    assert.match(network, /data-network-metric="sources"[\s\S]*?<p[^>]*>6<\/p>/);
     assert.match(network, /data-network-metric="capabilities"[\s\S]*?<p[^>]*>1<\/p>/);
     assert.match(network, /Fashion &amp; Apparel|Fashion & Apparel/);
     assert.match(network, /data-industry-card="fashion-apparel"/);
-    assert.match(network, /data-industry-sources="5"/);
+    assert.match(network, /data-industry-sources="6"/);
     assert.match(network, /data-industry-capabilities="1"/);
     assert.match(network, /data-capability-card="BESTSELLER_INTELLIGENCE"/);
     assert.match(network, /Create a Bestseller Monitor/);
@@ -366,8 +366,8 @@ describe("guided monitor creation", () => {
     assert.match(network, /#FF6600|#ff6600/);
     assert.match(network, /#EAB308|#eab308/);
     assert.match(network, /#94A3B8|#94a3b8/);
-    assert.equal((network.match(/data-network-source=/g) ?? []).length, 5);
-    assert.equal((network.match(/data-create-source=/g) ?? []).length, 5);
+    assert.equal((network.match(/data-network-source=/g) ?? []).length, 6);
+    assert.equal((network.match(/data-create-source=/g) ?? []).length, 6);
     assert.match(network, /https:\/\/toscane-boutique\.fr\//);
     assert.match(network, /Automatic analysis/);
     assert.match(network, /Browser-assisted intelligence/);
@@ -438,7 +438,7 @@ describe("guided monitor creation", () => {
     const catalog = customerIntelligenceCatalog();
     assert.deepEqual(networkCoverageProjection(catalog).metrics, {
       industries: 1,
-      sources: 5,
+      sources: 6,
       capabilities: 1,
     });
     const hidden = {
@@ -459,7 +459,7 @@ describe("guided monitor creation", () => {
     } as CustomerIntelligenceCatalog;
     assert.deepEqual(networkCoverageProjection(hidden).metrics, {
       industries: 1,
-      sources: 5,
+      sources: 6,
       capabilities: 1,
     });
     const fromCapability = resolveContextualCreation(catalog, {

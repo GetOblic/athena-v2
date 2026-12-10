@@ -4,6 +4,8 @@
  * ATHENA_MONITOR_WEEKLY_ACQUISITION=toscane enables Toscane only.
  * A later deployment can add Armand Thiery with
  * ATHENA_MONITOR_WEEKLY_ACQUISITION=toscane,armand-thiery.
+ * Pamela Scott joins that list only when the process is started with
+ * ATHENA_MONITOR_WEEKLY_ACQUISITION=toscane,armand-thiery,pamela-scott.
  * Any other token stays off.
  * An enabled gate arms on-demand acquisition for a claimed intelligence job.
  * It does not arm an idle sweep.
@@ -14,7 +16,7 @@ export const ATHENA_MONITOR_WEEKLY_ACQUISITION_ENV = "ATHENA_MONITOR_WEEKLY_ACQU
 
 export const WEEKLY_ACQUISITION_FIRST_SOURCE = "toscane" as const;
 
-export const WEEKLY_ACQUISITION_SERVER_SOURCES = ["toscane", "armand-thiery"] as const;
+export const WEEKLY_ACQUISITION_SERVER_SOURCES = ["toscane", "armand-thiery", "pamela-scott"] as const;
 
 export type WeeklyAcquisitionServerSource = (typeof WEEKLY_ACQUISITION_SERVER_SOURCES)[number];
 

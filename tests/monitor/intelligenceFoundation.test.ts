@@ -107,7 +107,7 @@ describe("intelligence network", () => {
     );
     assert.deepEqual(
       sources.map((source) => source.displayName),
-      ["Toscane", "Armand Thiery", "Bréal", "Bonobo", "Cache Cache"],
+      ["Toscane", "Armand Thiery", "Pamela Scott", "Bréal", "Bonobo", "Cache Cache"],
     );
     for (const registered of MONITOR_SOURCES) {
       const listed = getIntelligenceSource(registered.id);
@@ -126,7 +126,8 @@ describe("intelligence network", () => {
     }
     assert.equal(sources[0]?.requiredCustomerAcquisitionInteraction.customerActionRequired, false);
     assert.equal(sources[1]?.requiredCustomerAcquisitionInteraction.customerActionRequired, false);
-    assert.equal(sources[2]?.requiredCustomerAcquisitionInteraction.customerActionRequired, true);
+    assert.equal(sources[2]?.requiredCustomerAcquisitionInteraction.customerActionRequired, false);
+    assert.equal(sources[3]?.requiredCustomerAcquisitionInteraction.customerActionRequired, true);
   });
 
   it("rejects websites outside the authoritative registry", () => {
@@ -301,6 +302,7 @@ describe("existing configuration compatibility", () => {
       [
         { id: "toscane", acquisitionMode: "SERVER", productionAccess: "feasible", adapter: "solusquare" },
         { id: "armand-thiery", acquisitionMode: "SERVER", productionAccess: "feasible", adapter: "solusquare" },
+        { id: "pamela-scott", acquisitionMode: "SERVER", productionAccess: "feasible", adapter: "shopify" },
         { id: "breal", acquisitionMode: "BROWSER_COMPANION", productionAccess: "blocked", adapter: "sfra" },
         { id: "bonobo", acquisitionMode: "BROWSER_COMPANION", productionAccess: "blocked", adapter: "sfra" },
         { id: "cache-cache", acquisitionMode: "BROWSER_COMPANION", productionAccess: "blocked", adapter: "sfra" },

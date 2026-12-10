@@ -113,7 +113,7 @@ describe("guided creation ux", () => {
         .filter((source) => source.requiredCustomerAcquisitionInteraction.id === "browser_companion")
         .map((source) => source.id),
     );
-    assert.deepEqual(automatic.map((source) => source.displayName), ["Toscane", "Armand Thiery"]);
+    assert.deepEqual(automatic.map((source) => source.displayName), ["Toscane", "Armand Thiery", "Pamela Scott"]);
     assert.deepEqual(companion.map((source) => source.displayName), ["Bréal", "Bonobo", "Cache Cache"]);
     const creationSource = readFileSync(join(ROOT, "components/monitor/MonitorCreation.tsx"), "utf8");
     const grouping = readFileSync(join(ROOT, "lib/monitor/monitorDashboard.ts"), "utf8");

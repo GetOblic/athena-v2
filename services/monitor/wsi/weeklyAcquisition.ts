@@ -19,6 +19,9 @@ import type { MonitorStore } from "@/services/monitor/monitorStore";
 import { ATHENA_MONITOR_WORKER_DEFAULTS } from "@/services/monitor/monitorRuntime";
 import { productionAdapterFor } from "@/services/monitor/monitorRegistry";
 import { getMonitorSource } from "@/services/monitor/monitorSources";
+import { readShopifyCategory } from "@/services/monitor/shopifyAdapter";
+import { shopifyConfigFor } from "@/services/monitor/shopifyConfig";
+import type { ShopifyNormalizedProduct } from "@/services/monitor/shopifyProduct";
 import { readArmandThieryListing, readSolusquarePopularityListing } from "@/services/monitor/solusquareAdapter";
 import { parseSolusquareProduct, type SolusquareVariantReading } from "@/services/monitor/solusquareProduct";
 import type { MonitorSelection } from "@/services/monitor/monitorTypes";
@@ -40,6 +43,7 @@ import {
   type WeeklyCoverageStatus,
   type WeeklyIndicatorRecord,
   type WeeklyManifestRecord,
+  type PopularityWalkCards,
   type WeeklyPopularityFact,
   type WeeklyProductRecord,
   type WeeklyVariantFact,
@@ -84,7 +88,7 @@ export type WeeklyAcquisitionReport = {
   publicObservationInserts: number;
 };
 
-type ListedFamily = { familyId: string; productUrl: string };
+type ListedFamily = { familyId: string; productUrl: string; hydrated?: ShopifyNormalizedProduct };
 
 type RequestedMonitor = {
   monitorId: string;
@@ -309,6 +313,9 @@ export async function acquireWeeklySource(input: {
    * Absent preserves the autonomous union for V3/V4 research.
    */
   requestedMonitor?: RequestedMonitor;
+  /** Test override. Production Shopify requests keep the two-second gap. */
+  shopifyRequestGapMs?: number;
+  shopifySleep?: (ms: number) => Promise<void>;
 }): Promise<WeeklyAcquisitionReport> {
   const cycleKey = isoWeekCycleKey(input.now);
   const ownerId = randomUUID();
@@ -366,7 +373,7 @@ export async function acquireWeeklySource(input: {
   }
   const defined = getMonitorSource(input.registeredSourceId);
   const adapter = productionAdapterFor(input.registeredSourceId);
-  if (!defined || !adapter || adapter.id !== "solusquare") {
+  if (!defined || !adapter || (adapter.id !== "solusquare" && adapter.id !== "shopify")) {
     return empty("skipped", "inactive_source", [], shared.id, null);
   }
   const sourceId = shared.id;
@@ -503,8 +510,35 @@ export async function acquireWeeklySource(input: {
 
       const families = new Map<string, ListedFamily>();
       let listingComplete = categoryUrl != null;
-      const walks: Awaited<ReturnType<typeof readSolusquarePopularityListing>>[] = [];
-      if (categoryUrl && input.registeredSourceId === "armand-thiery") {
+      const walks: PopularityWalkCards[] = [];
+      const shopifyConfig = adapter.id === "shopify" ? shopifyConfigFor(input.registeredSourceId) : null;
+      if (categoryUrl && adapter.id === "shopify") {
+        if (!shopifyConfig) listingComplete = false;
+        else {
+          const walked = await readShopifyCategory({
+            config: shopifyConfig,
+            categoryUrl,
+            scopeKey: key,
+            acquiredAt: input.now,
+            fetchPage,
+            timeoutMs,
+            signal: input.signal,
+            requestGapMs: input.shopifyRequestGapMs,
+            sleep: input.shopifySleep,
+          });
+          if (!walked.json.complete) listingComplete = false;
+          for (const product of walked.products) {
+            if (!families.has(product.productId)) {
+              families.set(product.productId, {
+                familyId: product.productId,
+                productUrl: product.productUrl,
+                hydrated: product,
+              });
+            }
+          }
+          if (walked.storefront.popularity) walks.push(walked.storefront.popularity);
+        }
+      } else if (categoryUrl && input.registeredSourceId === "armand-thiery") {
         const walked = await readArmandThieryListing({
           startUrl: categoryUrl,
           categoryKey: key,
@@ -566,7 +600,14 @@ export async function acquireWeeklySource(input: {
         let priceAmount: string | number | null = null;
         let currency: string | null = null;
         let variantRows: SolusquareVariantReading[] | null = null;
-        if (sharedPage) {
+        const hydrated = family.hydrated;
+        if (hydrated) {
+          canonicalUrl = hydrated.productUrl;
+          colorIds = hydrated.colorIds;
+          priceAmount = hydrated.sharedPriceAmount;
+          currency = hydrated.currency;
+          variantRows = hydrated.variantRows;
+        } else if (sharedPage) {
           canonicalUrl = sharedPage.canonicalUrl.startsWith("https://") ? sharedPage.canonicalUrl : family.productUrl;
           colorIds = sharedPage.payload.colors?.ids ?? null;
           priceAmount = sharedPage.payload.price?.amount ?? null;
@@ -593,7 +634,7 @@ export async function acquireWeeklySource(input: {
         }
         const popularity: WeeklyPopularityFact[] = [];
         for (const walk of walks) {
-          const fact = popularityFactForFamily(walk, family.familyId);
+          const fact = popularityFactForFamily(walk, family.familyId, adapter.id === "shopify" ? "product_card" : "color_card");
           if (fact) popularity.push(fact);
         }
         observed.push({

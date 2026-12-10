@@ -15,6 +15,15 @@ import { isHardDeniedMonitorUrl } from "@/services/monitor/monitorSources";
 
 const MAX_REDIRECTS = 4;
 
+function retryAfterSeconds(header: string | null): number | null {
+  if (!header) return null;
+  const trimmed = header.trim();
+  if (/^\d+$/.test(trimmed)) return Number(trimmed);
+  const date = Date.parse(trimmed);
+  if (Number.isNaN(date)) return null;
+  return Math.max(0, Math.ceil((date - Date.now()) / 1000));
+}
+
 export type MonitorResourceTracker = {
   readonly closed: boolean;
   signalForRequest(): AbortSignal;
@@ -122,7 +131,14 @@ export function createMonitorPageFetch(resources: MonitorResourceTracker): Monit
           continue;
         }
         if (!response.ok) {
-          return { ok: false, finalUrl: currentUrl, status: response.status, bodyText: null, errorCode: `HTTP_${response.status}` };
+          return {
+            ok: false,
+            finalUrl: currentUrl,
+            status: response.status,
+            bodyText: null,
+            errorCode: `HTTP_${response.status}`,
+            retryAfterSeconds: retryAfterSeconds(response.headers.get("retry-after")),
+          };
         }
         const bodyText = await readLimited(response, DEEP_SCRAPE_CRAWL_POLICY.maxResponseBytes);
         if (bodyText == null) {

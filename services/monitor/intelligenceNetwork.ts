@@ -81,6 +81,7 @@ function supportedCapabilityIds(sourceId: string): readonly string[] {
 const SOURCE_INDUSTRY_IDS = new Map<string, string>([
   ["toscane", FASHION_AND_APPAREL_INDUSTRY_ID],
   ["armand-thiery", FASHION_AND_APPAREL_INDUSTRY_ID],
+  ["pamela-scott", FASHION_AND_APPAREL_INDUSTRY_ID],
   ["breal", FASHION_AND_APPAREL_INDUSTRY_ID],
   ["bonobo", FASHION_AND_APPAREL_INDUSTRY_ID],
   ["cache-cache", FASHION_AND_APPAREL_INDUSTRY_ID],

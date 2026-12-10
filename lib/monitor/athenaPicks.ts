@@ -27,6 +27,7 @@ export type ValidatedPopularity = {
   position: number;
   denominator: number;
   priorPosition: number | null;
+  granularity: "color_card" | "product_card";
 };
 
 export type PickEntry = {
@@ -41,6 +42,7 @@ type RankKey = {
   category: string;
   rule: string;
   denominator: number;
+  granularity: "color_card" | "product_card";
   position: number;
 };
 
@@ -56,8 +58,8 @@ function isValidated(
   return (
     item.state === "reported" &&
     item.verifiedSales === false &&
-    item.uniqueFamilyRank === false &&
-    item.granularity === "color_card" &&
+    ((item.granularity === "color_card" && item.uniqueFamilyRank === false) ||
+      (item.granularity === "product_card" && item.uniqueFamilyRank === true)) &&
     typeof item.position === "number" &&
     typeof item.denominator === "number" &&
     Number.isInteger(item.position) &&
@@ -86,6 +88,7 @@ export function validatedPopularity(reading: CommercialReading | null | undefine
       position: item.position,
       denominator: item.denominator,
       priorPosition: item.priorPosition,
+      granularity: item.granularity,
     });
   }
   return rows;
@@ -101,7 +104,8 @@ function singleUniverse(pool: readonly ValidatedPopularity[]): ValidatedPopulari
   const categories = new Set(pool.map((row) => row.categoryIdentity));
   const rules = new Set(pool.map((row) => row.rankingRule ?? ""));
   const denominators = new Set(pool.map((row) => row.denominator));
-  if (categories.size !== 1 || rules.size !== 1 || denominators.size !== 1) return null;
+  const granularities = new Set(pool.map((row) => row.granularity));
+  if (categories.size !== 1 || rules.size !== 1 || denominators.size !== 1 || granularities.size !== 1) return null;
   return [...pool].sort((left, right) => left.position - right.position)[0] ?? null;
 }
 
@@ -137,6 +141,7 @@ function rankKey(
     category: chosen.categoryIdentity,
     rule: chosen.rankingRule ?? "",
     denominator: chosen.denominator,
+    granularity: chosen.granularity,
     position: chosen.position,
   };
 }
@@ -146,7 +151,8 @@ function sameUniverse(left: RankKey, right: RankKey): boolean {
     left.sourceId === right.sourceId &&
     left.category === right.category &&
     left.rule === right.rule &&
-    left.denominator === right.denominator
+    left.denominator === right.denominator &&
+    left.granularity === right.granularity
   );
 }
 
@@ -238,7 +244,7 @@ export function alsoWorthWatching(
   });
   const groups = new Map<string, typeof rows>();
   for (const row of rows) {
-    const id = `${row.key.sourceId}\u0000${row.key.category}\u0000${row.key.rule}\u0000${row.key.denominator}`;
+    const id = `${row.key.sourceId}\u0000${row.key.category}\u0000${row.key.rule}\u0000${row.key.denominator}\u0000${row.key.granularity}`;
     const group = groups.get(id) ?? [];
     group.push(row);
     groups.set(id, group);

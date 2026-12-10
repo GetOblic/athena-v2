@@ -32,6 +32,9 @@ export type WeeklyObservationOutcome = (typeof WEEKLY_OBSERVATION_OUTCOMES)[numb
 export const WEEKLY_VARIANT_STATES = ["AVAILABLE", "UNAVAILABLE", "UNKNOWN", "CONFLICTING"] as const;
 export type WeeklyVariantState = (typeof WEEKLY_VARIANT_STATES)[number];
 
+export const POPULARITY_GRANULARITIES = ["color_card", "product_card"] as const;
+export type PopularityGranularity = (typeof POPULARITY_GRANULARITIES)[number];
+/** Existing color-card rankings keep this value. Product-card rankings name themselves. */
 export const POPULARITY_GRANULARITY = "color_card" as const;
 
 const FORBIDDEN_PAYLOAD_KEYS = new Set([
@@ -62,11 +65,15 @@ export type WeeklyPopularityFact = {
   scopeKey: string;
   position: number | null;
   denominator: number | null;
-  granularity: typeof POPULARITY_GRANULARITY;
+  granularity: PopularityGranularity;
   sortValidated: boolean;
   complete: boolean;
   acquiredAt: string;
-  representsUniqueFamilyRank: false;
+  /**
+   * Color cards are not one family. A product card may assert a unique family rank
+   * only when the completed universe contains that family once.
+   */
+  representsUniqueFamilyRank: boolean;
   representsVerifiedSales: false;
 };
 
@@ -455,6 +462,7 @@ export function comparePrice(input: {
 export function popularityFactForFamily(
   walk: PopularityWalkCards,
   familyId: string,
+  granularity: PopularityGranularity = POPULARITY_GRANULARITY,
 ): WeeklyPopularityFact | null {
   const mine = walk.cards.filter((card) => card.familyId === familyId);
   if (mine.length === 0) return null;
@@ -485,15 +493,18 @@ export function popularityFactForFamily(
     }
     if (absolutes.length > 0) position = Math.min(...absolutes);
   }
+  const productCard = granularity === "product_card";
+  const uniqueFamily = mine.length === 1;
+  const complete = usable && position != null && (!productCard || uniqueFamily);
   return {
     scopeKey: walk.scopeKey,
-    position: usable ? position : null,
-    denominator: usable ? walk.denominator : null,
-    granularity: POPULARITY_GRANULARITY,
+    position: complete ? position : null,
+    denominator: complete ? walk.denominator : null,
+    granularity,
     sortValidated: walk.sortValidated,
-    complete: usable && position != null,
+    complete,
     acquiredAt: walk.acquiredAt,
-    representsUniqueFamilyRank: false,
+    representsUniqueFamilyRank: productCard && complete,
     representsVerifiedSales: false,
   };
 }
@@ -526,6 +537,8 @@ export function comparePopularityScopes(
         earlier.denominator != null &&
         later.denominator != null &&
         earlier.denominator === later.denominator &&
+        earlier.granularity === later.granularity &&
+        earlier.representsUniqueFamilyRank === later.representsUniqueFamilyRank &&
         earlier.representsVerifiedSales === false &&
         later.representsVerifiedSales === false,
     );
@@ -1142,7 +1155,19 @@ export function assertWeeklyRecord(record: WeeklyIndicatorRecord): void {
   }
   if (popularity) {
     for (const fact of popularity) {
-      if (fact.granularity !== "color_card" || fact.representsVerifiedSales !== false) {
+      if (
+        (fact.granularity !== "color_card" && fact.granularity !== "product_card") ||
+        fact.representsVerifiedSales !== false
+      ) {
+        throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+      }
+      if (fact.granularity === "color_card" && fact.representsUniqueFamilyRank !== false) {
+        throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+      }
+      if (fact.granularity === "product_card" && fact.complete && fact.representsUniqueFamilyRank !== true) {
+        throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+      }
+      if (fact.granularity === "product_card" && !fact.complete && fact.representsUniqueFamilyRank !== false) {
         throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
       }
       if (fact.complete && (fact.position == null || fact.denominator == null || !fact.sortValidated)) {

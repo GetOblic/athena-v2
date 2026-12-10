@@ -67,8 +67,9 @@ export type CommercialPopularityPosition = {
   priorPosition: number | null;
   comparable: boolean;
   verifiedSales: false;
-  uniqueFamilyRank: false;
-  granularity: "color_card";
+  /** False for a color card. True only for a product card whose completed universe proved one family. */
+  uniqueFamilyRank: boolean;
+  granularity: "color_card" | "product_card";
   state: "reported" | "incomplete" | "missing" | "unsupported";
 };
 

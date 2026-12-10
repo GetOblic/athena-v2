@@ -29,7 +29,14 @@ export const FUTURE_INTELLIGENCE_CAPABILITIES = [
   { id: "PRODUCT_LIFECYCLE_INTELLIGENCE", displayName: "Product Lifecycle Intelligence" },
 ] as const;
 
-const BESTSELLER_SOURCE_IDS = new Set(["toscane", "armand-thiery", "bonobo", "breal", "cache-cache"]);
+const BESTSELLER_SOURCE_IDS = new Set([
+  "toscane",
+  "armand-thiery",
+  "pamela-scott",
+  "bonobo",
+  "breal",
+  "cache-cache",
+]);
 
 export type IntelligenceCapabilityAvailability = "available" | "unavailable";
 

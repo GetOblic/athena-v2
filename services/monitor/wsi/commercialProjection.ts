@@ -19,6 +19,7 @@ import {
 import type { MonitorSelection } from "@/services/monitor/monitorTypes";
 import { categoryKeyFromUrl } from "@/services/monitor/monitorWebsiteIdentity";
 import { selectCommercialCatalog, type StoredCommercialProduct } from "@/services/monitor/wsi/commercialCatalog";
+import { shopifyConfigFor } from "@/services/monitor/shopifyConfig";
 import { browserPopularitySupport, browserSfraCapability } from "@/services/monitor/wsi/browserSfraCapabilities";
 import { isoWeekCycleKey, type WeeklyIndicatorRecord, type WeeklyProductRecord, type WeeklyVariantState } from "@/services/monitor/wsi/weeklyIndicator";
 
@@ -204,14 +205,15 @@ function popularityOf(
       const earlier = (prior?.payload.popularity ?? []).find(
         (item) => item.scopeKey === fact.scopeKey && allowed.has(item.scopeKey),
       );
+      const colorCard = fact.granularity === "color_card" && fact.representsUniqueFamilyRank === false;
+      const productCard = fact.granularity === "product_card" && fact.representsUniqueFamilyRank === true;
       const reported =
         fact.complete &&
         fact.sortValidated &&
         fact.position != null &&
         fact.denominator != null &&
         fact.representsVerifiedSales === false &&
-        fact.representsUniqueFamilyRank === false &&
-        fact.granularity === "color_card";
+        (colorCard || productCard);
       const earlierReported =
         earlier != null &&
         earlier.complete &&
@@ -219,10 +221,13 @@ function popularityOf(
         earlier.position != null &&
         earlier.denominator != null &&
         earlier.denominator === fact.denominator &&
+        earlier.granularity === fact.granularity &&
+        earlier.representsUniqueFamilyRank === fact.representsUniqueFamilyRank &&
         earlier.representsVerifiedSales === false;
       const rankingRule =
         browserSfraCapability(current.registeredSourceId)?.popularityRuleId ??
-        (current.registeredSourceId === "armand-thiery" ? "ventes" : null);
+        (current.registeredSourceId === "armand-thiery" ? "ventes" : null) ??
+        (shopifyConfigFor(current.registeredSourceId) ? "best-selling" : null);
       return {
         category: categoryPresentation(fact.scopeKey, names),
         // The display label stays on `category`. Comparability uses the stored scope and the confirmed rule.
@@ -232,8 +237,8 @@ function popularityOf(
         priorPosition: reported && earlierReported ? earlier.position : null,
         comparable: Boolean(reported && earlierReported),
         verifiedSales: false as const,
-        uniqueFamilyRank: false as const,
-        granularity: "color_card" as const,
+        uniqueFamilyRank: productCard,
+        granularity: productCard ? ("product_card" as const) : ("color_card" as const),
         state: reported ? ("reported" as const) : ("incomplete" as const),
       };
     })

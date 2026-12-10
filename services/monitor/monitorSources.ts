@@ -1,17 +1,20 @@
 /**
  * Known Monitor sources.
  * Toscane and Armand Thiery are server-side Solusquare sources.
- * Armand Thiery weekly acquisition stays off until the worker allowlist names it.
+ * Pamela Scott is a server-side Shopify source. Its collection ids are resolved when acquired.
+ * Armand Thiery and Pamela Scott weekly acquisition stay off until the worker allowlist names them.
  * SFRA brands stay registered so saved configuration can name them,
  * and execution marks them blocked without a network request.
  * Category shapes follow the Gate 2 prototype classifiers.
  */
 
+import { shopifyConfigFor } from "@/services/monitor/shopifyConfig";
+
 export const MONITOR_PRODUCTION_ACCESS = ["feasible", "blocked"] as const;
 
 export type MonitorProductionAccess = (typeof MONITOR_PRODUCTION_ACCESS)[number];
 
-export type MonitorSourceAdapter = "solusquare" | "sfra";
+export type MonitorSourceAdapter = "solusquare" | "sfra" | "shopify";
 
 export const MONITOR_ACQUISITION_MODES = ["SERVER", "BROWSER_COMPANION"] as const;
 
@@ -43,6 +46,15 @@ export const MONITOR_SOURCES: readonly MonitorSourceDefinition[] = [
     displayName: "Armand Thiery",
     registrableDomain: "armandthiery.fr",
     adapter: "solusquare",
+    productionAccess: "feasible",
+    blockedReason: null,
+    acquisitionMode: "SERVER",
+  },
+  {
+    id: "pamela-scott",
+    displayName: "Pamela Scott",
+    registrableDomain: "pamelascott.com",
+    adapter: "shopify",
     productionAccess: "feasible",
     blockedReason: null,
     acquisitionMode: "SERVER",
@@ -135,6 +147,12 @@ export function isMonitorCategoryUrl(sourceId: string, rawUrl: string): boolean 
   const path = decodeURIComponent(parsed.pathname);
   if (source.adapter === "sfra") {
     return SFRA_CATEGORY.test(path) && !SFRA_PRODUCT.test(path);
+  }
+  if (source.adapter === "shopify") {
+    const config = shopifyConfigFor(source.id);
+    if (!config || parsed.search || parsed.hash) return false;
+    const handle = path.replace(/\/+$/, "").match(/^\/collections\/([a-z0-9]+(?:-[a-z0-9]+)*)$/)?.[1] ?? null;
+    return Boolean(handle && config.collectionHandles.includes(handle));
   }
   return (
     SOLUSQUARE_CATEGORY.test(path) &&

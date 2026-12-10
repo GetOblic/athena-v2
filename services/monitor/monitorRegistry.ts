@@ -5,11 +5,13 @@
 
 import type { MonitorProductionAdapter } from "@/services/monitor/monitorAdapter";
 import { sfraProductionAdapter } from "@/services/monitor/sfraAdapter";
+import { shopifyProductionAdapter } from "@/services/monitor/shopifyAdapter";
 import { solusquareProductionAdapter } from "@/services/monitor/solusquareAdapter";
 import { getMonitorSource } from "@/services/monitor/monitorSources";
 
 const ADAPTERS: readonly MonitorProductionAdapter[] = [
   solusquareProductionAdapter,
+  shopifyProductionAdapter,
   sfraProductionAdapter,
 ];
 
