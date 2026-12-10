@@ -1,0 +1,156 @@
+{
+  "release": "monitor-6-m63i5",
+  "gate": "M6.3I5",
+  "parentSha": "cb6b355b1927c1383c416dace578d4bbb86e8237",
+  "parentBuildId": "Z4stRF7tdCTb8zCYnakyU",
+  "sessionWorktree": "/Users/laurentcohen/Athena/athena-v3-monitor-6",
+  "pushed": false,
+  "deployed": false,
+  "migrationRequired": false,
+  "migrationExecuted": false,
+  "productionChanged": false,
+  "privateWeeklyWrites": "on",
+  "privateWeeklyWritesEnv": "ATHENA_MONITOR_PRIVATE_WEEKLY_WRITES",
+  "privateWeeklyWritesAction": "preserve",
+  "toscaneAcquisition": "toscane",
+  "toscaneAcquisitionAction": "preserve",
+  "regressionBaseline": "608/608 PASS. Prior accepted baseline was 604/604. This gate adds four terminal-evidence tests. Web TypeScript PASS. Monitor TypeScript PASS. Diff check PASS.",
+  "webOnly": false,
+  "mainWorkerChanged": false,
+  "monitorWorkerEntryChanged": false,
+  "monitorWorkerRebuildRequired": false,
+  "transferWorkerBundle": false,
+  "webDeploymentRequired": true,
+  "webDeploymentReason": "The completion decision runs in the Browser Assistant. Production ingest already accepts a declared_count finish and ignores unknown completion keys, so category completion itself does not need a web deploy. The new renderedCount and renderedCountDisagrees fields are retained only by lib/monitor/coverageDiagnostic.ts. That parser change is the web runtime delta. The Next.js application was not rebuilt and was not deployed.",
+  "scope": "Shared SFRA terminal gate. A secondary paging-product-dyn-size disagreement no longer blocks declared_count when the declared total is valid, the pagination offset and continuity are established, every color card has an identity, the final-page unique color cards equal the expected remainder, offset plus that remainder equals the declared total, and the global unique color-card identities equal the declared total. The rendered-count check remains for every other terminal page. Missing identity, duplicate identity, pagination gap, premature termination, and declared-total conflict stay rejected. Bonobo popularity stays unsupported. Bréal popularity uses the same gate and is accepted only after confirmed Meilleures_ventes sorting and a complete traversal. Missing color-level size evidence stays disclosed. Weekly eligibility rules are unchanged. No historical execution is rewritten.",
+  "webRuntimeFiles": [
+    {
+      "path": "lib/monitor/coverageDiagnostic.ts",
+      "bytes": 14295,
+      "sha256": "a171f555705f751359f59b15bb11036df981b94c747697bc40cf9b82f40602b4",
+      "role": "Web server ingest. Keeps the optional secondary rendered counter and its disagreement. A 0.4.0 finish, and an earlier 0.4.1 finish that omits the fields, still parses. An unbounded counter is dropped and does not discard the completion record."
+    }
+  ],
+  "extension": {
+    "version": "0.4.1",
+    "protocol": 1,
+    "permissions": ["alarms", "storage", "scripting"],
+    "permissionsChanged": false,
+    "hostPermissionsChanged": false,
+    "storeIdentityChanged": false,
+    "directory": "prototype/monitor/chrome-companion/dist/commercial",
+    "zip": "prototype/monitor/chrome-companion/dist/athena-browser-assistant-0.4.1-commercial.zip",
+    "sha256": "0ef368932f7e16eed70c8cc994a74840bea7379042caef83128ed0c0698bdcbc",
+    "transferred": false,
+    "storeSubmission": false,
+    "rebuiltByThisGate": true,
+    "developmentBundle": "prototype/monitor/chrome-companion/content.js",
+    "developmentBundleSha256": "383026b5d9496ebde6ec0747b5b8f67d19de9eb6f5c8501a452ca73d7b65f85f",
+    "commercialContentSha256": "5f8cef7734c6cccf59a4cb965744e3759a05edf1b50381a112c4209f39962e58"
+  },
+  "extensionSource": [
+    {
+      "path": "prototype/monitor/chrome-companion/src/collectionPlan.ts",
+      "bytes": 20966,
+      "sha256": "d3aba79ec736f3dc9b34ed87de25df20aff6b27ab021f22389f1201d8e5d6b4a"
+    },
+    {
+      "path": "prototype/monitor/chrome-companion/src/assignedCollection.ts",
+      "bytes": 18934,
+      "sha256": "a55bbbfe8348e5bd7e7a44e56097ee9aac9387789b2062cb55d2371cea0ac09e"
+    },
+    {
+      "path": "prototype/monitor/chrome-companion/src/popularityListing.ts",
+      "bytes": 8299,
+      "sha256": "f660eacaf35d63d70b09c4aff6dd4f280247d216af3b68a0254102677dfb4647"
+    }
+  ],
+  "unchangedGuards": [
+    {
+      "path": "workers/athenaWorker.ts",
+      "sha256": "8fff70428263ed0f77c0ff8182236d98e13f46e774a0444ab8e055124af4fa56"
+    },
+    {
+      "path": "workers/athenaMonitorWorker.ts",
+      "sha256": "65192d5f2db982fab87238f47572f701d2b1f15e8e992244d89f4a550c3b873b"
+    },
+    {
+      "path": "ecosystem.config.cjs",
+      "sha256": "38573fd6c43e46ad8f106791f036decb24885ac56be3d9fd84b23e7bd4d82dd4"
+    },
+    {
+      "path": "ecosystem.monitor-worker.config.cjs",
+      "sha256": "284a5fec1e3efe638da6748b1383e0dbeec676dc7a9a674fd14f83bd61bc9ceb"
+    },
+    {
+      "path": "services/monitor/monitorService.ts",
+      "sha256": "4dcb549c8306a278bd0a47c29ea22a90c44df1b8ff8d08ae3d809219607b2948"
+    },
+    {
+      "path": "services/monitor/monitorCompanionIngest.ts",
+      "sha256": "e4775cf21de3f4aa38a5737d8be37ce172a8ef850b016e3de99b9aa3f91ce1a6"
+    },
+    {
+      "path": "services/monitor/wsi/weeklyAcquisition.ts",
+      "sha256": "c0e2eee4a8a8650b9d6810952aa05989a1c5d9c20d5957e4fb96b2b4cf04fb30"
+    },
+    {
+      "path": "services/monitor/wsi/weeklyAcquisitionGate.ts",
+      "sha256": "0339916f7f6e1d9fdef96cc7dd3fe17d62b0f14039778e2711d942b7006944a4"
+    },
+    {
+      "path": "services/monitor/wsi/weeklyIndicator.ts",
+      "sha256": "407fbc6b61c539b0050a6d90efa7dce5f14f71029e00c48056a7e95c0e7f0f3e"
+    },
+    {
+      "path": "services/monitor/wsi/browserWeeklyPersistence.ts",
+      "sha256": "dd5ef22665e62dc05e10f65596b1b758ee1bcf9931a0f969241ffb60c5adf99a"
+    },
+    {
+      "path": "lib/monitor/worthWatchingSummary.ts",
+      "sha256": "e623688f66c38009ae31ac1ff914f0530b028070d44ad2952efaf754d012d481"
+    },
+    {
+      "path": "lib/monitor/companionCommandProtocol.ts",
+      "sha256": "bd110958f645ed1d7abe247b54165935db377389c59781b55d7a31c92a492f8a"
+    },
+    {
+      "path": "prototype/monitor/chrome-companion/build.mjs",
+      "sha256": "a0d049a2ea15bf21a7f866fe125c982de6cb528177b8869c9d198236574e4d93"
+    },
+    {
+      "path": "prototype/monitor/chrome-companion/manifest.json",
+      "sha256": "1bf221b5c543832a0c6e30fe7f285bdc53b283730713e391f07fb7c87654c9f1"
+    }
+  ],
+  "validationFilesNotTransferred": [
+    {
+      "path": "tests/monitor/m63i2SfraCompletion.test.ts",
+      "sha256": "d0a28aba524ceb648c1aa86b0dd71c61d42e467d85e4b29879759c03abd0345f"
+    },
+    {
+      "path": "tests/monitor/gateM48bCommercialDistribution.test.ts",
+      "sha256": "b29b9ae0ca2a2a033403f0a2fa09e09aee869cddf466dc478b0983328bb5f903"
+    }
+  ],
+  "excluded": [
+    "Main Athena worker source and bundle",
+    "Monitor worker source and dist/worker/athenaMonitorWorker.js",
+    "Worker restart",
+    "Chrome Web Store submission",
+    "GitHub push",
+    "Next.js production build",
+    "Production deployment",
+    "Tests",
+    "Environment files and PM2 ecosystem application",
+    "Migration and production SQL writes",
+    "Retailer acquisition and AI calls"
+  ],
+  "deployment": {
+    "productionRoot": "/home/master/applications/esusfxktea/public_html",
+    "publicUrl": "https://athena-v2.getoblic.com",
+    "executed": false,
+    "authorized": false,
+    "awaitingOrchestratorAcceptance": true
+  }
+}

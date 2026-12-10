@@ -236,7 +236,38 @@ export type ListingContinuationContext = {
   knownPageSize?: number | null;
   /** Units already enumerated on earlier pages of this category. Omitted by legacy callers. */
   enumeratedBefore?: number;
+  /**
+   * Color-card identities from earlier pages.
+   * Used only to decide whether a secondary rendered-count disagreement can be waived.
+   * Omitted by legacy callers, which cannot prove the global total on a later page.
+   */
+  priorColorIdentities?: ReadonlySet<string>;
 };
+
+/**
+ * The secondary `.paging-product-dyn-size` counter may disagree with unique color cards.
+ * That disagreement stays diagnostic when pagination and the unique identities already
+ * prove the declared total. It still blocks every other terminal page.
+ */
+function renderedDisagreementWaived(
+  declared: number,
+  offset: number,
+  cards: number,
+  identities: readonly string[],
+  context: ListingContinuationContext,
+): boolean {
+  if (context.enumeratedBefore == null || context.enumeratedBefore !== offset) return false;
+  if (cards >= MONITOR_LIMITS.maxProductUrls) return false;
+  if (declared < offset || cards !== declared - offset || offset + cards !== declared) return false;
+  const prior = context.priorColorIdentities;
+  if (prior == null) {
+    if (offset !== 0) return false;
+    return new Set(identities).size === declared;
+  }
+  const global = new Set(prior);
+  for (const id of identities) global.add(id);
+  return global.size === declared;
+}
 
 /**
  * Color-card offset is the completion quantity when SFRA paging is present.
@@ -247,14 +278,20 @@ function enumerationClause(
   declared: number,
   enumeratedLinks: number,
   context: ListingContinuationContext,
-  sfra: { cards: number | null; dynSize: number | null; missingIdentity: number },
+  sfra: { cards: number | null; dynSize: number | null; missingIdentity: number; identities: readonly string[] },
 ): CompletionClause {
   const offset = listingOffset(pageUrl, context.knownPageSize ?? null);
   if (offset == null) return "offset_unknown";
   if (context.enumeratedBefore != null && context.enumeratedBefore !== offset) return "offset_gap";
   if (sfra.cards != null) {
     if (sfra.missingIdentity > 0) return "missing_card_identity";
-    if (sfra.dynSize != null && sfra.dynSize !== sfra.cards) return "rendered_count_disagrees";
+    const renderedDisagrees = sfra.dynSize != null && sfra.dynSize !== sfra.cards;
+    if (
+      renderedDisagrees &&
+      !renderedDisagreementWaived(declared, offset, sfra.cards, sfra.identities, context)
+    ) {
+      return "rendered_count_disagrees";
+    }
     if (sfra.cards >= MONITOR_LIMITS.maxProductUrls) return "page_bound";
     return offset + sfra.cards === declared ? "declared_count" : "card_total_disagrees";
   }
@@ -301,6 +338,7 @@ function continuation(
   identity: ListingIdentityKind,
   offset: number | null,
   colorIds: readonly string[],
+  rendered: { count: number | null; disagrees: boolean },
   url?: string,
 ): ListingContinuation {
   const expectedFinalCount =
@@ -321,6 +359,8 @@ function continuation(
       uniqueIdentities: null,
       identity,
       termination: evidence,
+      renderedCount: rendered.count,
+      renderedCountDisagrees: rendered.disagrees,
     },
   };
   return url ? { ...base, url } : base;
@@ -343,17 +383,36 @@ export function listingContinuation(
     cards: cards ? cards.identities.length : null,
     dynSize: sfraPagingDynSize($),
     missingIdentity: cards?.missingIdentity ?? 0,
+    identities: cards?.identities ?? [],
   };
   const pageUnits = sfra.cards ?? enumeratedLinks;
   const identity: ListingIdentityKind = sfra.cards != null ? "color_card" : "product_link";
   const colorIds = cards?.identities ?? [];
+  const rendered = {
+    count: identity === "color_card" ? sfra.dynSize : null,
+    disagrees: identity === "color_card" && sfra.dynSize != null && sfra.dynSize !== sfra.cards,
+  };
   const offset = listingOffset(pageUrl, context.knownPageSize ?? null);
   const finish = (
     kind: ListingContinuation["kind"],
     evidence: ListingEvidence,
     clause: CompletionClause,
     url?: string,
-  ) => continuation(kind, evidence, declaredCount, enumeratedLinks, pageSize, pageUnits, clause, identity, offset, colorIds, url);
+  ) =>
+    continuation(
+      kind,
+      evidence,
+      declaredCount,
+      enumeratedLinks,
+      pageSize,
+      pageUnits,
+      clause,
+      identity,
+      offset,
+      colorIds,
+      rendered,
+      url,
+    );
   const nextHref = $("a[rel='next']").attr("href") ?? $("link[rel='next']").attr("href") ?? null;
   if (nextHref && !/Search-UpdateGrid/i.test(nextHref)) {
     try {

@@ -15,6 +15,7 @@ import {
   parseCategoryCoverageDiagnostic,
 } from "../../lib/monitor/coverageDiagnostic";
 import type { CommercialReading } from "../../lib/monitor/commercialIntelligence";
+import { availabilitySentences } from "../../lib/monitor/commercialLanguage";
 import { summarizeWorthWatching } from "../../lib/monitor/worthWatchingSummary";
 import { decodeSfraDataUrl } from "../../prototype/monitor/adapters/sfra";
 import { companionCategoryFinish, runAssignedCollection } from "../../prototype/monitor/chrome-companion/src/assignedCollection";
@@ -166,6 +167,8 @@ describe("shared SFRA completion correction", () => {
     assert.equal(closed.evidence, "declared_count");
     assert.equal(closed.completion.expectedFinalCount, 26);
     assert.equal(closed.completion.actualFinalCount, 26);
+    assert.equal(closed.completion.renderedCount, 26);
+    assert.equal(closed.completion.renderedCountDisagrees, false);
   });
 
   it("closes a Bonobo-style three-page listing when the carried page size is recovered", async () => {
@@ -325,7 +328,7 @@ describe("shared SFRA completion correction", () => {
         srule: "Meilleures_ventes",
         sort: "confirmed",
       }),
-      2: listingPage({ total: 6, count: 2, start: 5, dyn: 4, srule: "Meilleures_ventes", sort: "confirmed" }),
+      2: listingPage({ total: 6, count: 1, start: 5, dyn: 4, srule: "Meilleures_ventes", sort: "confirmed" }),
     };
     const rejected = await collect({
       categoryUrl: BREAL,
@@ -357,6 +360,171 @@ describe("shared SFRA completion correction", () => {
   });
 });
 
+describe("secondary rendered-count evidence", () => {
+  it("completes the live Bonobo remainder 108 + 26 = 134 when the display counter disagrees", async () => {
+    const pages = {
+      1: listingPage({ total: 134, count: 54, start: 1, dyn: 54, nextHref: "?page=2", nextStart: 54, pageSize: 54 }),
+      2: listingPage({ total: 134, count: 54, start: 55, dyn: 54, nextHref: "?page=3", nextStart: 108, pageSize: 54 }),
+      3: listingPage({ total: 134, count: 26, start: 109, dyn: 54 }),
+    };
+    const finalUrl = `${BONOBO}?page=3`;
+    const prior = new Set(Array.from({ length: 108 }, (_, index) => pid(index + 1)));
+    const terminal = listingContinuation(pages[3], finalUrl, {
+      knownPageSize: 54,
+      enumeratedBefore: 108,
+      priorColorIdentities: prior,
+    });
+    assert.equal(terminal.kind, "end");
+    assert.equal(terminal.evidence, "declared_count");
+    assert.equal(terminal.completion.clause, "declared_count");
+    assert.equal(terminal.completion.expectedFinalCount, 26);
+    assert.equal(terminal.completion.actualFinalCount, 26);
+    assert.equal(terminal.completion.declaredTotal, 134);
+    assert.equal(terminal.completion.identity, "color_card");
+    assert.equal(terminal.completion.renderedCount, 54);
+    assert.equal(terminal.completion.renderedCountDisagrees, true);
+    const withoutContinuity = listingContinuation(pages[3], finalUrl, { knownPageSize: 54 });
+    assert.equal(withoutContinuity.kind, "unresolved");
+    assert.equal(withoutContinuity.evidence, "declared_mismatch");
+    assert.equal(withoutContinuity.completion.clause, "rendered_count_disagrees");
+
+    const { result, fetched } = await collect({ categoryUrl: BONOBO, retailerId: "bonoboplanet.com", pages });
+    const category = result.categories[0];
+    assert.equal(result.completeCategoryCoverage, true);
+    assert.equal(category?.coverageReason, "natural_end");
+    assert.equal(category?.pagesRead, 3);
+    assert.equal(category?.declaredListingCount, 134);
+    assert.equal(category?.enumeratedProductLinks, 134);
+    assert.equal(category?.completion?.clause, "declared_count");
+    assert.equal(category?.completion?.expectedFinalCount, 26);
+    assert.equal(category?.completion?.actualFinalCount, 26);
+    assert.equal(category?.completion?.declaredTotal, 134);
+    assert.equal(category?.completion?.uniqueIdentities, 134);
+    assert.equal(category?.completion?.identity, "color_card");
+    assert.equal(category?.completion?.renderedCount, 54);
+    assert.equal(category?.completion?.renderedCountDisagrees, true);
+    assert.equal(category?.popularity.attempted, false);
+    assert.equal(category?.popularity.terminalReason, "not_provided");
+    assert.equal(category?.popularity.ranking, "rejected");
+    assert.equal(fetched.filter((url) => url.includes(".html")).length, 134);
+    assert.equal(fetched.some((url) => url.includes("Search-UpdateGrid")), false);
+    const finish = parseCategoryCoverageDiagnostic(companionCategoryFinish(category!));
+    assert.equal(finish?.reason, "natural_end");
+    assert.equal(finish?.completion?.renderedCount, 54);
+    assert.equal(finish?.completion?.renderedCountDisagrees, true);
+    assert.equal(JSON.stringify(finish).includes(pid(1)), false);
+  });
+
+  it("rejects the same remainder when an authoritative condition fails", async () => {
+    const shortPages = {
+      1: listingPage({ total: 134, count: 54, start: 1, dyn: 54, nextHref: "?page=2", nextStart: 54, pageSize: 54 }),
+      2: listingPage({ total: 134, count: 54, start: 55, dyn: 54, nextHref: "?page=3", nextStart: 108, pageSize: 54 }),
+      3: listingPage({ total: 134, count: 25, start: 109, dyn: 54 }),
+    };
+    const short = await collect({ categoryUrl: BONOBO, retailerId: "bonoboplanet.com", pages: shortPages });
+    assert.equal(short.result.completeCategoryCoverage, false);
+    assert.equal(short.result.categories[0]?.coverageReason, "declared_mismatch");
+    assert.equal(short.result.categories[0]?.completion?.clause, "rendered_count_disagrees");
+    assert.equal(short.result.categories[0]?.completion?.actualFinalCount, 25);
+    assert.equal(short.result.categories[0]?.completion?.renderedCountDisagrees, true);
+
+    const overlapped = {
+      1: listingPage({ total: 134, count: 54, start: 1, dyn: 54, nextHref: "?page=2", nextStart: 54, pageSize: 54 }),
+      2: listingPage({ total: 134, count: 54, start: 55, dyn: 54, nextHref: "?page=3", nextStart: 108, pageSize: 54 }),
+      3: listingPage({ total: 134, count: 26, start: 108, dyn: 54 }),
+    };
+    const duplicate = await collect({ categoryUrl: BONOBO, retailerId: "bonoboplanet.com", pages: overlapped });
+    assert.equal(duplicate.result.completeCategoryCoverage, false);
+    assert.equal(duplicate.result.categories[0]?.completion?.clause, "rendered_count_disagrees");
+    assert.equal(duplicate.result.categories[0]?.completion?.uniqueIdentities, 133);
+    assert.equal(duplicate.result.categories[0]?.completion?.actualFinalCount, 26);
+
+    const gapped = listingContinuation(listingPage({ total: 134, count: 26, start: 109, dyn: 54 }), `${BONOBO}?page=3`, {
+      knownPageSize: 54,
+      enumeratedBefore: 0,
+      priorColorIdentities: new Set(Array.from({ length: 108 }, (_, index) => pid(index + 1))),
+    });
+    assert.equal(gapped.completion.clause, "offset_gap");
+    assert.equal(gapped.evidence, "declared_mismatch");
+
+    const missing = listingContinuation(
+      `<span class="paging-product-max-size">134</span>
+        <span class="paging-product-dyn-size">54</span>
+        <div class="product-grid">${cards(25, 109)}<div class="product product-tile"><a href="/robe-missing.html">Missing</a></div></div>`,
+      `${BONOBO}?page=3`,
+      {
+        knownPageSize: 54,
+        enumeratedBefore: 108,
+        priorColorIdentities: new Set(Array.from({ length: 108 }, (_, index) => pid(index + 1))),
+      },
+    );
+    assert.equal(missing.completion.clause, "missing_card_identity");
+
+    const premature = await collect({
+      categoryUrl: BONOBO,
+      retailerId: "bonoboplanet.com",
+      pages: {
+        1: listingPage({ total: 134, count: 54, start: 1, dyn: 40 }),
+      },
+    });
+    assert.equal(premature.result.completeCategoryCoverage, false);
+    assert.equal(premature.result.categories[0]?.completion?.clause, "rendered_count_disagrees");
+  });
+
+  it("accepts a confirmed Bréal popularity walk when only the secondary counter disagrees", async () => {
+    const sales = {
+      1: listingPage({
+        total: 6,
+        count: 4,
+        start: 1,
+        dyn: 4,
+        nextHref: "?srule=Meilleures_ventes&page=2",
+        nextStart: 4,
+        pageSize: 4,
+        srule: "Meilleures_ventes",
+        sort: "confirmed",
+      }),
+      2: listingPage({ total: 6, count: 2, start: 5, dyn: 4, srule: "Meilleures_ventes", sort: "confirmed" }),
+    };
+    const breal = await collect({
+      categoryUrl: BREAL,
+      retailerId: "breal.net",
+      pages: sales,
+      popularityPages: sales,
+      popularityRule: "Meilleures_ventes",
+    });
+    assert.equal(breal.result.completeCategoryCoverage, true);
+    assert.equal(breal.result.categories[0]?.completion?.clause, "declared_count");
+    assert.equal(breal.result.categories[0]?.completion?.renderedCount, 4);
+    assert.equal(breal.result.categories[0]?.completion?.renderedCountDisagrees, true);
+    assert.equal(breal.result.categories[0]?.completion?.uniqueIdentities, 6);
+    assert.equal(breal.result.categories[0]?.popularity.sortConfirmed, true);
+    assert.equal(breal.result.categories[0]?.popularity.terminalReason, "declared_count");
+    assert.equal(breal.result.categories[0]?.popularity.ranking, "accepted");
+    assert.equal(breal.result.categories[0]?.popularity.enumeratedDenominator, 6);
+    assert.equal(breal.result.families.every((item) => item.popularity?.complete === true), true);
+    assert.equal(breal.result.families.every((item) => item.popularity?.ruleId === "Meilleures_ventes"), true);
+  });
+
+  it("keeps missing color-level size evidence visible", () => {
+    const reading = watchingReading();
+    reading.availability = {
+      confirmedInventory: false,
+      state: "observed",
+      available: 4,
+      unavailable: 1,
+      unknown: 0,
+      conflicting: 0,
+      observedColors: 1,
+      knownColors: 2,
+    };
+    const text = availabilitySentences(reading, getTenantMessages("en").monitor.commercial).join(" ");
+    assert.match(text, /Size evidence covers 1 of 2 colors/);
+    assert.equal(reading.availability.observedColors, 1);
+    assert.equal(reading.availability.knownColors, 2);
+  });
+});
+
 describe("bounded completion diagnostics", () => {
   it("persists the terminal clause and drops unbounded or legacy-incompatible noise", async () => {
     const pages = {
@@ -367,6 +535,8 @@ describe("bounded completion diagnostics", () => {
     const finish = companionCategoryFinish(result.categories[0]!);
     const parsed = parseCategoryCoverageDiagnostic(finish);
     assert.equal(parsed?.completion?.clause, "declared_count");
+    assert.equal(parsed?.completion?.renderedCount, 1);
+    assert.equal(parsed?.completion?.renderedCountDisagrees, false);
     assert.equal(parsed?.popularity?.terminalReason, "not_provided");
     assert.equal(JSON.stringify(parsed).includes("<"), false);
     assert.equal(JSON.stringify(parsed).includes(pid(1)), false);
@@ -379,6 +549,32 @@ describe("bounded completion diagnostics", () => {
     });
     assert.equal(legacy?.completion, undefined);
     assert.equal(legacy?.popularity, undefined);
+    const earlierFinish = parseCategoryCoverageDiagnostic({
+      categoryUrl: BONOBO,
+      reason: "natural_end",
+      pagesRead: 1,
+      declaredListingCount: 1,
+      enumeratedProductLinks: 1,
+      completion: {
+        clause: "declared_count",
+        expectedFinalCount: 1,
+        actualFinalCount: 1,
+        declaredTotal: 1,
+        uniqueIdentities: 1,
+        identity: "color_card",
+        termination: "declared_count",
+      },
+    });
+    assert.equal(earlierFinish?.completion?.clause, "declared_count");
+    assert.equal(earlierFinish?.completion?.renderedCount, undefined);
+    assert.equal(earlierFinish?.completion?.renderedCountDisagrees, undefined);
+    const unboundedCounter = parseCategoryCoverageDiagnostic({
+      ...finish,
+      completion: { ...finish.completion, renderedCount: 100001, renderedCountDisagrees: true },
+    });
+    assert.equal(unboundedCounter?.completion?.clause, "declared_count");
+    assert.equal(unboundedCounter?.completion?.renderedCount, undefined);
+    assert.equal(unboundedCounter?.completion?.renderedCountDisagrees, true);
     const noisy = parseCategoryCoverageDiagnostic({
       ...finish,
       completion: { ...finish.completion, clause: "<script>" },

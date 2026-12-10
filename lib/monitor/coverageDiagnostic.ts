@@ -58,6 +58,13 @@ export type ListingCompletionDiagnostic = {
   uniqueIdentities: number | null;
   identity: ListingIdentityKind;
   termination: ListingEvidenceName;
+  /**
+   * Secondary retailer display counter. It does not decide completion.
+   * Absent on a 0.4.0 finish and on an earlier 0.4.1 finish.
+   */
+  renderedCount?: number | null;
+  /** True when that counter disagrees with the unique color-card count. Absent when the finish omitted it. */
+  renderedCountDisagrees?: boolean;
 };
 
 export const POPULARITY_TERMINAL_REASONS = [
@@ -178,6 +185,7 @@ function parseCompletion(value: unknown): ListingCompletionDiagnostic | undefine
   if (record.actualFinalCount != null && actualFinalCount == null) return undefined;
   if (record.declaredTotal != null && declaredTotal == null) return undefined;
   if (record.uniqueIdentities != null && uniqueIdentities == null) return undefined;
+  const rendered = secondaryRenderedEvidence(record);
   return {
     clause: record.clause,
     expectedFinalCount: expectedFinalCount ?? null,
@@ -186,7 +194,26 @@ function parseCompletion(value: unknown): ListingCompletionDiagnostic | undefine
     uniqueIdentities: uniqueIdentities ?? null,
     identity: record.identity,
     termination: record.termination,
+    ...rendered,
   };
+}
+
+/**
+ * A missing or unbounded secondary counter is omitted.
+ * It does not discard an otherwise valid completion record.
+ */
+function secondaryRenderedEvidence(
+  record: Record<string, unknown>,
+): Pick<ListingCompletionDiagnostic, "renderedCount" | "renderedCountDisagrees"> {
+  const evidence: Pick<ListingCompletionDiagnostic, "renderedCount" | "renderedCountDisagrees"> = {};
+  if ("renderedCount" in record) {
+    const renderedCount = optionalCount(record.renderedCount, 100000);
+    if (record.renderedCount == null || renderedCount != null) evidence.renderedCount = renderedCount ?? null;
+  }
+  if ("renderedCountDisagrees" in record && typeof record.renderedCountDisagrees === "boolean") {
+    evidence.renderedCountDisagrees = record.renderedCountDisagrees;
+  }
+  return evidence;
 }
 
 function parsePopularity(value: unknown): PopularityCoverageDiagnostic | undefined {

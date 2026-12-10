@@ -419,6 +419,7 @@ export async function runAssignedCollection(input: {
       const continuation = listingContinuation(page.html, page.url, {
         knownPageSize,
         enumeratedBefore,
+        priorColorIdentities: colorIdentities,
       });
       if (continuation.pageSize != null) knownPageSize = continuation.pageSize;
       enumeratedBefore += continuation.pageUnits;

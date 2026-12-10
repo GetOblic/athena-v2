@@ -153,7 +153,11 @@ export async function collectSfraPopularity(input: {
       };
     }
     confirmed = true;
-    const context: ListingContinuationContext = { knownPageSize, enumeratedBefore };
+    const context: ListingContinuationContext = {
+      knownPageSize,
+      enumeratedBefore,
+      priorColorIdentities: new Set(positions.keys()),
+    };
     const continuation = listingContinuation(page.html, page.url, context);
     terminal = continuation;
     if (continuation.pageSize != null) knownPageSize = continuation.pageSize;
