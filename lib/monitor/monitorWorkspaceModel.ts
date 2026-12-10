@@ -529,6 +529,43 @@ export function resultsPageForRequest(input: {
   return resolveMonitorPage(input.requestedPage);
 }
 
+export type AppliedResultsFilters = {
+  sort: string;
+  level: string;
+  website: string;
+  category: string;
+  maxPrice: string;
+  change: string;
+  score: 3 | 4 | 5 | null;
+};
+
+export function clearedResultsFilters(): AppliedResultsFilters {
+  return {
+    sort: "score",
+    level: "all",
+    website: "",
+    category: "",
+    maxPrice: "",
+    change: "",
+    score: null,
+  };
+}
+
+/**
+ * Opening another Monitor drops the previous Monitor's result filters
+ * before the next results request is built.
+ */
+export function resultsFiltersForLoad(input: {
+  switchingMonitor: boolean;
+  current: AppliedResultsFilters;
+  overrides?: Partial<AppliedResultsFilters>;
+}): AppliedResultsFilters {
+  return {
+    ...(input.switchingMonitor ? clearedResultsFilters() : input.current),
+    ...input.overrides,
+  };
+}
+
 export function monitorResultsSearchParams(input: {
   page: number;
   sort: string;

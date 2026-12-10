@@ -104,8 +104,10 @@ import {
   releaseExclusiveAction,
 } from "@/lib/monitor/monitorPendingUx";
 import {
+  clearedResultsFilters,
   monitorAcquisitionKind,
   monitorResultsSearchParams,
+  resultsFiltersForLoad,
   retailerName,
   selectResultsExecution,
 } from "@/lib/monitor/monitorWorkspaceModel";
@@ -384,6 +386,7 @@ export function MonitorWorkspace({
   const [saving, setSaving] = useState(false);
   const [dismissedTaskIds, setDismissedTaskIds] = useState<string[]>([]);
   const resultsRequest = useRef(0);
+  const appliedFilters = useRef(clearedResultsFilters());
   const monitorsRef = useRef(monitors);
   const jobsRef = useRef(jobs);
   const seenActiveTasks = useRef(new Set<string>());
@@ -621,7 +624,18 @@ export function MonitorWorkspace({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [catalog, location.surface, draft.sourceIds, draft.scopes]);
 
+  appliedFilters.current = {
+    sort,
+    level,
+    website: websiteFilter,
+    category: categoryFilter,
+    maxPrice,
+    change: changeFilter,
+    score: exactScore,
+  };
+
   function clearScopedState() {
+    appliedFilters.current = clearedResultsFilters();
     setComparisonSelection([]);
     setMarketEvolution(null);
     setEvolutionEvent("");
@@ -1172,16 +1186,12 @@ export function MonitorWorkspace({
   ) {
     setResultsLoading(true);
     setResultsFailureKey((current) => (current === jobId ? null : current));
-    const applied = {
-      sort,
-      level,
-      website: websiteFilter,
-      category: categoryFilter,
-      maxPrice,
-      change: changeFilter,
-      score: exactScore,
-      ...overrides,
-    };
+    const applied = resultsFiltersForLoad({
+      switchingMonitor: false,
+      current: appliedFilters.current,
+      overrides,
+    });
+    appliedFilters.current = applied;
     const params = monitorResultsSearchParams({
       page: nextPage,
       sort: applied.sort,
@@ -1505,7 +1515,10 @@ export function MonitorWorkspace({
   const previousWorkspaceMonitor = useRef<string | null>(null);
   useEffect(() => {
     const previous = previousWorkspaceMonitor.current;
-    if (monitorSwitchClearsScopedState(previous, workspaceMonitorKey)) clearScopedState();
+    if (monitorSwitchClearsScopedState(previous, workspaceMonitorKey)) {
+      appliedFilters.current = clearedResultsFilters();
+      clearScopedState();
+    }
     if (workspaceMonitorKey) previousWorkspaceMonitor.current = workspaceMonitorKey;
   }, [workspaceMonitorKey]);
 

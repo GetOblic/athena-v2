@@ -39,6 +39,9 @@ function readingFor(
     ? picks.find((entry) => entry.result.observationId === card.observationId)
     : undefined;
   if (pick?.reading) return pick.reading;
+  // Null means this execution has no V2 reading. Do not borrow a newer monitor-level reading.
+  // An omitted reading still joins a fixture or a same-response commercial array.
+  if (card.commercial === null) return null;
   return findCommercialReading(readings, card);
 }
 

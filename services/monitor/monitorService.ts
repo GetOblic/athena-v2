@@ -267,17 +267,19 @@ export function createMonitorService(deps: {
     await requireFull(id);
     const monitor = await store.getMonitor(id, assertUuid(monitorId));
     if (!monitor) throw new MonitorOperationError("NOT_FOUND");
-    const cycles = weeklyCycleKeys(now().toISOString());
     let ownedObservations: readonly MonitorObservation[] | null = null;
+    let executionAnchor: string | null = null;
     if (executionJobId) {
       const execution = await store.getJob(id, assertUuid(executionJobId));
       if (!execution || execution.organizationId !== id || execution.monitorId !== monitor.id) {
         throw new MonitorOperationError("NOT_FOUND");
       }
+      executionAnchor = execution.completedAt ?? execution.startedAt ?? execution.createdAt;
       if (selectedExecutionOwnsPointInTimeEvidence(execution)) {
         ownedObservations = await store.listObservations(id, execution.id);
       }
     }
+    const cycles = weeklyCycleKeys(executionAnchor ?? now().toISOString());
     // A selected execution does not borrow another job. The unselected monitor view keeps the recent browser job.
     const liveJobs = executionJobId
       ? []

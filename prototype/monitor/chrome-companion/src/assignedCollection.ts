@@ -118,6 +118,7 @@ export async function runAssignedCollection(input: {
   let cancelled = false;
   let unreliableRead = false;
   let extractionFailed = false;
+  let batchRejected = false;
   let pending: Array<{ family: FamilyObservation; categoryUrl: string }> = [];
   const pendingKeys = new Set<string>();
   let pendingCategory = "";
@@ -127,18 +128,25 @@ export async function runAssignedCollection(input: {
   };
 
   const flush = async () => {
-    if (pending.length === 0) return;
+    if (pending.length === 0 || batchRejected) return;
     const batch = pending;
     pending = [];
     pendingKeys.clear();
     const timeoutMs = timeoutWithinDeadline(timeouts.batchMs, deadlineAt, now());
-    await raceTimeout(
-      input.submitBatch(
-        batch.map((item) => item.family),
-        batch[0]?.categoryUrl ?? pendingCategory,
-      ),
-      timeoutMs,
-    );
+    try {
+      await raceTimeout(
+        input.submitBatch(
+          batch.map((item) => item.family),
+          batch[0]?.categoryUrl ?? pendingCategory,
+        ),
+        timeoutMs,
+      );
+    } catch (error) {
+      batchRejected = true;
+      const message = error instanceof Error ? error.message : "batch rejected";
+      errors.push({ url: batch[0]?.categoryUrl ?? pendingCategory, message });
+      note("batch-rejected", batch[0]?.categoryUrl ?? pendingCategory, message);
+    }
   };
 
   const bounded = () =>
@@ -173,7 +181,7 @@ export async function runAssignedCollection(input: {
   };
 
   for (const categoryUrl of categories) {
-    if (accessDenied || cancelled || safetyBoundHit) break;
+    if (accessDenied || cancelled || safetyBoundHit || batchRejected) break;
     let pageUrl: string | null = categoryUrl;
     const seenPages = new Set<string>();
     pendingCategory = categoryUrl;
@@ -215,7 +223,7 @@ export async function runAssignedCollection(input: {
     let requestTimeouts = 0;
     let collectorStopReason: string | null = null;
     let categoryFamilies = 0;
-    while (pageUrl && !accessDenied && !cancelled && !safetyBoundHit) {
+    while (pageUrl && !accessDenied && !cancelled && !safetyBoundHit && !batchRejected) {
       if (seenPages.has(pageUrl) || pagesRead >= bounds.maxListingPagesPerCategory) {
         categoryBound = true;
         paginationSafetyBound = true;
@@ -360,8 +368,9 @@ export async function runAssignedCollection(input: {
           }
         }
         if (pending.length >= 10) await flush();
+        if (batchRejected) break;
       }
-      if (accessDenied || cancelled || safetyBoundHit) break;
+      if (batchRejected || accessDenied || cancelled || safetyBoundHit) break;
       const continuation = listingContinuation(page.html, page.url, {
         knownPageSize,
         enumeratedBefore,
@@ -386,6 +395,8 @@ export async function runAssignedCollection(input: {
       collectorStopReason ??= "natural_end";
       pageUrl = null;
     }
+    await flush();
+    if (batchRejected) collectorStopReason = "batch_rejected";
     let categoryId: string | null = null;
     try {
       categoryId = decodeURIComponent(new URL(categoryUrl).pathname).replace(/^\/+/, "").toLowerCase().slice(0, 200);
@@ -403,15 +414,17 @@ export async function runAssignedCollection(input: {
       enumeratedProductLinks,
       uniqueFamilies: categoryFamilies,
       naturalEndEvidence,
-      coverageReason: coverageReason({
-        accessDenied: categoryDenied,
-        requestTimeouts,
-        extractionFailures,
-        paginationSafetyBound,
-        requestSafetyBound,
-        evidence: naturalEndEvidence,
-        naturalEnd,
-      }),
+      coverageReason: batchRejected
+        ? "unconfirmed"
+        : coverageReason({
+            accessDenied: categoryDenied,
+            requestTimeouts,
+            extractionFailures,
+            paginationSafetyBound,
+            requestSafetyBound,
+            evidence: naturalEndEvidence,
+            naturalEnd,
+          }),
       paginationSafetyBound,
       requestSafetyBound,
       paginationTermination,
@@ -419,7 +432,6 @@ export async function runAssignedCollection(input: {
       requestTimeouts,
       collectorStopReason,
     });
-    await flush();
   }
 
   await flush();
@@ -432,6 +444,7 @@ export async function runAssignedCollection(input: {
     cancelled,
     unreliableRead,
     extractionFailed,
+    batchRejected,
   });
   return {
     stop: classified.stop,

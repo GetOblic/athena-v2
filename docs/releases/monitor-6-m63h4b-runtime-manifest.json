@@ -1,0 +1,171 @@
+{
+  "release": "monitor-6-m63h4b",
+  "gate": "M6.3H4B",
+  "parentSha": "c5a3afc62e3d88835fef785964552fe3a1faf8cf",
+  "parentBuildId": "ebyuNsoWI3g4LngbGHrA-",
+  "sessionWorktree": "/Users/laurentcohen/Athena/athena-v3-monitor-6",
+  "pushed": false,
+  "deployed": false,
+  "migrationExecuted": false,
+  "productionChanged": false,
+  "privateWeeklyWrites": "on",
+  "privateWeeklyWritesEnv": "ATHENA_MONITOR_PRIVATE_WEEKLY_WRITES",
+  "privateWeeklyWritesProcess": "athena-v2",
+  "privateWeeklyWritesAction": "preserve",
+  "regressionBaseline": "590/590 PASS preserved; tests were not rerun",
+  "webOnly": true,
+  "mainWorkerChanged": false,
+  "monitorWorkerEntryChanged": false,
+  "monitorWorkerBundleImportsChangedModule": true,
+  "monitorWorkerRebuildRequired": false,
+  "transferWorkerBundle": false,
+  "scope": "Accepted M6.3H4A corrections. Historical commercial readings stay on the selected execution, a rejected browser batch stops as interrupted coverage, and private browser observations may be enriched only while that execution is queued or processing. Private weekly writes stay on. The migration is frozen and unapplied.",
+  "webOnlyReason": "The Monitor worker entry is unchanged and its execution loop never calls loadCommercialGroups. That function is the only changed body inside services/monitor/monitorService.ts, and it is reached only by readCommercialObservations and readCommercialFamilyReadings in the web customer read. The worker bundle does import createMonitorService, so a rebuild would change dist/worker/athenaMonitorWorker.js even though worker claim, extraction, and finalization would not. A local bundle rebuilt at 2026-12-10 19:33 already contains executionAnchor and must not be transferred. The main worker does not import the changed modules. Web deployment recompiles the four web runtime files below. Both production worker processes stay on their current bundles and are not restarted.",
+  "webRuntimeFiles": [
+    {
+      "path": "components/monitor/IntelligenceResults.tsx",
+      "bytes": 32817,
+      "sha256": "a79a7a254c52ad2e450264132642b9a28df8d0c733f99d3a8bd2f11e915933c5",
+      "role": "web client. A null commercial reading stays null instead of borrowing a newer monitor-level reading."
+    },
+    {
+      "path": "components/monitor/MonitorWorkspace.tsx",
+      "bytes": 95465,
+      "sha256": "6100b447969cb7116b3223bbeaa2297c625a85cbc571d9209e1552c95d7bb9d0",
+      "role": "web client. Result loads use the filters applied for the current monitor."
+    },
+    {
+      "path": "lib/monitor/monitorWorkspaceModel.ts",
+      "bytes": 21313,
+      "sha256": "4f1c93f602fa0ca61b6bd4be4f3b85480fa9876fd2a3906b040c974b61c81134",
+      "role": "web client and customer request model. Not imported by either worker."
+    },
+    {
+      "path": "services/monitor/monitorService.ts",
+      "bytes": 54138,
+      "sha256": "4dcb549c8306a278bd0a47c29ea22a90c44df1b8ff8d08ae3d809219607b2948",
+      "role": "web customer read. Selected-execution commercial cycles anchor on that execution. The worker imports this module but does not call the changed function."
+    }
+  ],
+  "manualMigration": {
+    "path": "supabase/migrations/20261210191500_browser_observation_enrichment.sql",
+    "bytes": 2581,
+    "sha256": "a1db39f9d90cc4f01f10e43ae45401523905e197498eb0f4def58d8ed6a869ad",
+    "executed": false,
+    "executeFromApplication": false,
+    "compatibility": "CREATE OR REPLACE only. No new columns. The current production web already issues the two-column browser enrichment update. Applying the function before the web deploy lets that existing write succeed while the job is queued or processing, and leaves every other observation update immutable."
+  },
+  "extensionHeld": {
+    "version": "0.4.1",
+    "protocol": 1,
+    "zip": "prototype/monitor/chrome-companion/dist/athena-browser-assistant-0.4.1-commercial.zip",
+    "sha256": "2c78c4903acb24c733211379edbe094ec8943b7aea8fb8bf85a42707d40c16b6",
+    "transferred": false,
+    "storeSubmission": false,
+    "rebuiltByThisGate": false,
+    "changedSourceFiles": [
+      {
+        "path": "prototype/monitor/chrome-companion/src/assignedCollection.ts",
+        "bytes": 16971,
+        "sha256": "5cedbeac1c0a8853d98c089c48e4f7a08e81b6c9295d8aa1092a7d814fc32068"
+      },
+      {
+        "path": "prototype/monitor/chrome-companion/src/collectionPlan.ts",
+        "bytes": 17456,
+        "sha256": "41e6c89192ea9c64ce97b25759fa27e6b9ba667813a126f73069966326ce79b5"
+      }
+    ],
+    "unpackedDevelopment": {
+      "directory": "prototype/monitor/chrome-companion",
+      "ready": false,
+      "reason": "content.js and background.js are the M6.3H3 bundles. They do not contain batchRejected. The commercial content.js does. This gate does not rebuild the extension.",
+      "contentJs": {
+        "bytes": 737944,
+        "sha256": "b42a4080c9a562d3eb380e8a238f68ea57535bbfa86ea79d856a6d02d117cea7"
+      },
+      "backgroundJs": {
+        "bytes": 121568,
+        "sha256": "f56036668a9efebb1ac9ba2892593d2793c5996993a902c88ce7fefd6ca80b90"
+      }
+    }
+  },
+  "unchangedGuards": [
+    {
+      "path": "workers/athenaWorker.ts",
+      "bytes": 6759,
+      "sha256": "8fff70428263ed0f77c0ff8182236d98e13f46e774a0444ab8e055124af4fa56"
+    },
+    {
+      "path": "workers/athenaMonitorWorker.ts",
+      "bytes": 15010,
+      "sha256": "65192d5f2db982fab87238f47572f701d2b1f15e8e992244d89f4a550c3b873b"
+    },
+    {
+      "path": "ecosystem.config.cjs",
+      "bytes": 1977,
+      "sha256": "38573fd6c43e46ad8f106791f036decb24885ac56be3d9fd84b23e7bd4d82dd4"
+    },
+    {
+      "path": "ecosystem.monitor-worker.config.cjs",
+      "bytes": 3095,
+      "sha256": "284a5fec1e3efe638da6748b1383e0dbeec676dc7a9a674fd14f83bd61bc9ceb"
+    },
+    {
+      "path": "services/monitor/monitorSupabaseStore.ts",
+      "bytes": 69555,
+      "sha256": "387c5db2a22124d3a1d0453c0c54dd5d8f4d5696e0f1aef3970333b0ef814651"
+    },
+    {
+      "path": "lib/monitor/variantEvidence.ts",
+      "bytes": 6462,
+      "sha256": "80ef693dcf494d7cda1c1656e91afaa90fa1993658d4b5109e4c9ffa14973d22"
+    },
+    {
+      "path": "services/monitor/wsi/weeklyAcquisition.ts",
+      "bytes": 27428,
+      "sha256": "c0e2eee4a8a8650b9d6810952aa05989a1c5d9c20d5957e4fb96b2b4cf04fb30"
+    },
+    {
+      "path": "services/monitor/wsi/weeklyAcquisitionGate.ts",
+      "bytes": 1194,
+      "sha256": "0339916f7f6e1d9fdef96cc7dd3fe17d62b0f14039778e2711d942b7006944a4"
+    }
+  ],
+  "validationFilesNotTransferred": [
+    {
+      "path": "tests/monitor/m63h4aLiveRegression.test.ts",
+      "bytes": 28293,
+      "sha256": "eaba332e4e5aa9c475db9bbbd4bc8e916808a811c2e2a22e5509cabc2a87f067"
+    },
+    {
+      "path": "tests/monitor/monitorSchemaContract.test.ts",
+      "bytes": 11885,
+      "sha256": "ce15b1812fc230313b9337e35091e0b0476daedb66a9252366d6507ed4f097bb"
+    }
+  ],
+  "excluded": [
+    "Main Athena worker source and bundle",
+    "Monitor worker source and dist/worker/athenaMonitorWorker.js",
+    "Worker restart",
+    "Chrome Web Store submission",
+    "Unpacked development extension rebuild",
+    "Tests",
+    "Environment files and PM2 ecosystem application",
+    "Application execution of the migration"
+  ],
+  "deployment": {
+    "productionRoot": "/home/master/applications/esusfxktea/public_html",
+    "publicUrl": "https://athena-v2.getoblic.com",
+    "restartProcesses": ["athena-v2"],
+    "preservedProcesses": ["athena-v2-worker", "athena-v2-monitor-worker"],
+    "rebuildInsideLiveApplication": false,
+    "buildWeb": true,
+    "buildMonitorWorker": false,
+    "buildMainWorker": false,
+    "rsyncDelete": false,
+    "executeMigrationsFromApplication": false,
+    "pm2Save": false,
+    "preservePrivateWeeklyWrites": true,
+    "authorized": false
+  }
+}

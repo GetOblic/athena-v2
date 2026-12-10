@@ -417,9 +417,12 @@ export function classifyAssignedStop(input: {
   unreliableRead?: boolean;
   /** A product page that could not be extracted is not complete coverage. */
   extractionFailed?: boolean;
+  /** Athena rejected a batch. Accepted pages stay in the finish report. */
+  batchRejected?: boolean;
 }): { stop: AssignedStop; completeCategoryCoverage: boolean } {
   if (input.cancelled) return { stop: "cancelled", completeCategoryCoverage: false };
   if (input.accessDenied) return { stop: "access_denied", completeCategoryCoverage: false };
+  if (input.batchRejected) return { stop: "interrupted", completeCategoryCoverage: false };
   if (input.safetyBoundHit || input.unresolvedContinuation || input.unreliableRead || input.extractionFailed) {
     return { stop: "partial_sample", completeCategoryCoverage: false };
   }
