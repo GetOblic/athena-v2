@@ -1,7 +1,9 @@
 /**
  * Ranks the eligible analysis by the existing V1 order.
- * Popularity orders a tie only inside one source, category, and denominator.
- * Price and availability never change the order.
+ * Popularity orders a tie only inside one confirmed ranking universe:
+ * retailer, stable category identity, ranking rule, and denominator.
+ * A display label is not that identity. Price and availability never change the order.
+ * The full equal-score pool is ordered before the shortlist is cut.
  */
 
 import { commercialSentenceText, type CommercialLanguageCopy } from "@/lib/monitor/commercialLanguage";
@@ -19,6 +21,9 @@ export type CommercialExplanationCopy = CommercialLanguageCopy;
 
 export type ValidatedPopularity = {
   category: string;
+  categoryIdentity: string;
+  rankingRule: string | null;
+  stableIdentity: boolean;
   position: number;
   denominator: number;
   priorPosition: number | null;
@@ -27,11 +32,14 @@ export type ValidatedPopularity = {
 export type PickEntry = {
   result: CustomerIntelligenceResult;
   reading: CommercialReading | null;
+  /** Assigned category identities for this family. Not the V1 breadcrumb. */
+  categoryIds?: readonly string[];
 };
 
 type RankKey = {
   sourceId: string;
   category: string;
+  rule: string;
   denominator: number;
   position: number;
 };
@@ -67,8 +75,14 @@ export function validatedPopularity(reading: CommercialReading | null | undefine
     if (!isValidated(item)) continue;
     const category = categoryLabel(item.category);
     if (!category) continue;
+    const identity = item.rankingCategory?.trim() || "";
+    const rule = item.rankingRule?.trim() || "";
+    const stableIdentity = identity.length > 0 && rule.length > 0;
     rows.push({
       category,
+      categoryIdentity: stableIdentity ? identity : category,
+      rankingRule: stableIdentity ? rule : null,
+      stableIdentity,
       position: item.position,
       denominator: item.denominator,
       priorPosition: item.priorPosition,
@@ -77,29 +91,63 @@ export function validatedPopularity(reading: CommercialReading | null | undefine
   return rows;
 }
 
-function rankingPosition(category: string | null, positions: readonly ValidatedPopularity[]): ValidatedPopularity | null {
-  if (positions.length === 0) return null;
-  const pool = category ? positions.filter((row) => row.category === category) : positions;
+function labelPool(breadcrumb: string | null, positions: readonly ValidatedPopularity[]): ValidatedPopularity[] {
+  if (!breadcrumb) return [...positions];
+  return positions.filter((row) => row.category === breadcrumb);
+}
+
+function singleUniverse(pool: readonly ValidatedPopularity[]): ValidatedPopularity | null {
   if (pool.length === 0) return null;
-  const categories = new Set(pool.map((row) => row.category));
+  const categories = new Set(pool.map((row) => row.categoryIdentity));
+  const rules = new Set(pool.map((row) => row.rankingRule ?? ""));
   const denominators = new Set(pool.map((row) => row.denominator));
-  if (categories.size !== 1 || denominators.size !== 1) return null;
+  if (categories.size !== 1 || rules.size !== 1 || denominators.size !== 1) return null;
   return [...pool].sort((left, right) => left.position - right.position)[0] ?? null;
 }
 
-function rankKey(sourceId: string, category: string | null, positions: readonly ValidatedPopularity[]): RankKey | null {
-  const chosen = rankingPosition(category, positions);
+/**
+ * A confirmed browser rank is comparable by its stored category identity and rule.
+ * Server rankings and label-only fixtures keep the previous display-label selection.
+ * The V1 breadcrumb is not compared with a popularity label.
+ */
+function selectRank(
+  breadcrumb: string | null,
+  positions: readonly ValidatedPopularity[],
+  assignedCategoryIds?: readonly string[],
+): ValidatedPopularity | null {
+  if (positions.length === 0) return null;
+  const stable = positions.filter((row) => row.stableIdentity);
+  if (stable.length === 0) return singleUniverse(labelPool(breadcrumb, positions));
+  const assigned = new Set((assignedCategoryIds ?? []).map((id) => id.trim()).filter((id) => id.length > 0));
+  const matched = assigned.size > 0 ? stable.filter((row) => assigned.has(row.categoryIdentity)) : [];
+  if (matched.length > 0) return singleUniverse(matched);
+  return singleUniverse(stable);
+}
+
+function rankKey(
+  sourceId: string,
+  breadcrumb: string | null,
+  positions: readonly ValidatedPopularity[],
+  assignedCategoryIds?: readonly string[],
+): RankKey | null {
+  const chosen = selectRank(breadcrumb, positions, assignedCategoryIds);
   if (!chosen) return null;
   return {
     sourceId,
-    category: chosen.category,
+    category: chosen.categoryIdentity,
+    rule: chosen.rankingRule ?? "",
     denominator: chosen.denominator,
     position: chosen.position,
   };
 }
 
 function sameUniverse(left: RankKey, right: RankKey): boolean {
-  return left.sourceId === right.sourceId && left.category === right.category && left.denominator === right.denominator;
+  return (
+    left.sourceId === right.sourceId &&
+    left.category === right.category &&
+    left.rule === right.rule &&
+    left.denominator === right.denominator
+  );
 }
 
 /**
@@ -152,7 +200,12 @@ export function rankQualifyingOpportunities(entries: readonly PickEntry[]): Pick
   }
   return bands.flatMap((band) =>
     sortComparableRuns(band, (entry) =>
-      rankKey(entry.result.sourceId, categoryLabel(entry.result.category), validatedPopularity(entry.reading)),
+      rankKey(
+        entry.result.sourceId,
+        categoryLabel(entry.result.category),
+        validatedPopularity(entry.reading),
+        entry.categoryIds,
+      ),
     ),
   );
 }
@@ -185,7 +238,7 @@ export function alsoWorthWatching(
   });
   const groups = new Map<string, typeof rows>();
   for (const row of rows) {
-    const id = `${row.key.sourceId}\u0000${row.key.category}\u0000${row.key.denominator}`;
+    const id = `${row.key.sourceId}\u0000${row.key.category}\u0000${row.key.rule}\u0000${row.key.denominator}`;
     const group = groups.get(id) ?? [];
     group.push(row);
     groups.set(id, group);

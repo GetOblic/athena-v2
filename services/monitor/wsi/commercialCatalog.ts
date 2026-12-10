@@ -8,6 +8,7 @@ import {
   publicHttpsUrl,
   type CommercialCatalog,
 } from "@/lib/monitor/commercialIntelligence";
+import type { MonitorObservation } from "@/services/monitor/monitorTypes";
 
 export type StoredCommercialProduct = {
   familyId: string;
@@ -37,6 +38,32 @@ export function categoryNamesFrom(
     names.set(category.categoryKey, name);
   }
   return names;
+}
+
+/**
+ * Display fields already stored on one execution's private observations.
+ * Size and length axes stay off this row so a catalog join cannot change the card's variant sentence.
+ * The weekly indicator payload is not an input and is not rewritten.
+ */
+export function commercialProductsFromPrivateObservations(
+  observations: readonly MonitorObservation[],
+  scope: { organizationId: string; sourceId: string },
+): StoredCommercialProduct[] {
+  const rows: StoredCommercialProduct[] = [];
+  for (const observation of observations) {
+    if (observation.organizationId !== scope.organizationId) continue;
+    if (observation.sourceId !== scope.sourceId) continue;
+    if (!observation.familyId.trim() || !observation.productUrl.trim()) continue;
+    rows.push({
+      familyId: observation.familyId,
+      productName: observation.payload.productName,
+      imageUrl: observation.payload.imageUrl,
+      categoryName: observation.payload.category,
+      observedAt: observation.observedAt,
+      canonicalUrl: observation.productUrl,
+    });
+  }
+  return rows;
 }
 
 export function catalogRowsByFamily(

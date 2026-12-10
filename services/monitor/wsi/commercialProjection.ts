@@ -19,7 +19,7 @@ import {
 import type { MonitorSelection } from "@/services/monitor/monitorTypes";
 import { categoryKeyFromUrl } from "@/services/monitor/monitorWebsiteIdentity";
 import { selectCommercialCatalog, type StoredCommercialProduct } from "@/services/monitor/wsi/commercialCatalog";
-import { browserPopularitySupport } from "@/services/monitor/wsi/browserSfraCapabilities";
+import { browserPopularitySupport, browserSfraCapability } from "@/services/monitor/wsi/browserSfraCapabilities";
 import { isoWeekCycleKey, type WeeklyIndicatorRecord, type WeeklyProductRecord, type WeeklyVariantState } from "@/services/monitor/wsi/weeklyIndicator";
 
 export type WeeklyCycleGroup = {
@@ -220,8 +220,11 @@ function popularityOf(
         earlier.denominator != null &&
         earlier.denominator === fact.denominator &&
         earlier.representsVerifiedSales === false;
+      const rankingRule = browserSfraCapability(current.registeredSourceId)?.popularityRuleId ?? null;
       return {
         category: categoryPresentation(fact.scopeKey, names),
+        // The display label stays on `category`. Comparability uses the stored scope and the confirmed rule.
+        ...(rankingRule ? { rankingCategory: fact.scopeKey, rankingRule } : {}),
         position: reported ? fact.position : null,
         denominator: reported ? fact.denominator : null,
         priorPosition: reported && earlierReported ? earlier.position : null,

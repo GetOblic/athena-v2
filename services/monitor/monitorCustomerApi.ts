@@ -695,6 +695,7 @@ function scorePickEntry(
       changes: [...changes],
     },
     reading,
+    categoryIds: item.fact.categoryIds,
   };
 }
 

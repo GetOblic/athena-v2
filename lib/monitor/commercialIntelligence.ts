@@ -53,7 +53,15 @@ export type CommercialAvailability = {
 };
 
 export type CommercialPopularityPosition = {
+  /** Customer-facing category label. It is not the ranking-universe identity. */
   category: string;
+  /**
+   * Stable category identity for a confirmed browser ranking rule.
+   * Absent on server rankings and on fixtures that only carry a display label.
+   */
+  rankingCategory?: string;
+  /** Confirmed ranking rule. Absent when this rank is not a browser sales ranking. */
+  rankingRule?: string;
   position: number | null;
   denominator: number | null;
   priorPosition: number | null;

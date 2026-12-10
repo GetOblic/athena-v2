@@ -90,6 +90,7 @@ import { getMonitorSource } from "@/services/monitor/monitorSources";
 import {
   catalogRowsByFamily,
   categoryNamesFrom,
+  commercialProductsFromPrivateObservations,
 } from "@/services/monitor/wsi/commercialCatalog";
 import {
   categoryKeysForSelection,
@@ -269,13 +270,15 @@ export function createMonitorService(deps: {
     if (!monitor) throw new MonitorOperationError("NOT_FOUND");
     let ownedObservations: readonly MonitorObservation[] | null = null;
     let executionAnchor: string | null = null;
+    let execution: Awaited<ReturnType<MonitorStore["getJob"]>> = null;
     if (executionJobId) {
-      const execution = await store.getJob(id, assertUuid(executionJobId));
+      execution = await store.getJob(id, assertUuid(executionJobId));
       if (!execution || execution.organizationId !== id || execution.monitorId !== monitor.id) {
         throw new MonitorOperationError("NOT_FOUND");
       }
       executionAnchor = execution.completedAt ?? execution.startedAt ?? execution.createdAt;
-      if (selectedExecutionOwnsPointInTimeEvidence(execution)) {
+      // One read of this execution. Completed and partial browser jobs both reuse it for catalog display.
+      if (isBrowserCompanionJob(execution)) {
         ownedObservations = await store.listObservations(id, execution.id);
       }
     }
@@ -292,7 +295,7 @@ export function createMonitorService(deps: {
       if (allowedCategoryKeys.length === 0) continue;
       const shared = await store.getSharedSourceByRegisteredId(source.sourceId);
       const retailer = getMonitorSource(source.sourceId)?.displayName ?? source.sourceId;
-      if (ownedObservations) {
+      if (ownedObservations && execution && selectedExecutionOwnsPointInTimeEvidence(execution)) {
         const pointInTime = pointInTimeBrowserProducts({
           registeredSourceId: source.sourceId,
           organizationId: id,
@@ -300,9 +303,7 @@ export function createMonitorService(deps: {
           now: now().toISOString(),
           fallbackCategoryKeys: allowedCategoryKeys,
         }).filter((record) => record.categoryKeys.some((key) => allowedCategoryKeys.includes(key)));
-        const catalog = shared
-          ? await Promise.all([store.listSharedCategories(shared.id), store.listPublicObservations(shared.id)])
-          : null;
+        const categories = shared ? await store.listSharedCategories(shared.id) : [];
         groups.push({
           registeredSourceId: source.sourceId,
           retailer,
@@ -310,19 +311,33 @@ export function createMonitorService(deps: {
           current: pointInTime,
           previous: [],
           earlier: [],
-          categoryNames: catalog ? categoryNamesFrom(catalog[0]) : undefined,
-          catalogRows: catalog ? catalogRowsByFamily(catalog[1]) : undefined,
+          categoryNames: categoryNamesFrom(categories),
+          catalogRows: catalogRowsByFamily(
+            commercialProductsFromPrivateObservations(ownedObservations ?? [], {
+              organizationId: id,
+              sourceId: source.sourceId,
+            }),
+          ),
         });
         continue;
       }
       if (!shared) continue;
       const organizationScope = weeklyReadOrganization(source.sourceId, id);
+      const privateRows =
+        ownedObservations && execution && isBrowserCompanionJob(execution)
+          ? commercialProductsFromPrivateObservations(ownedObservations, {
+              organizationId: id,
+              sourceId: source.sourceId,
+            })
+          : null;
       const [current, previous, earlier, categories, publications] = await Promise.all([
         store.listWeeklyProductIndicators(shared.id, cycles.current, organizationScope),
         store.listWeeklyProductIndicators(shared.id, cycles.previous, organizationScope),
         store.listWeeklyProductIndicators(shared.id, cycles.earlier, organizationScope),
         store.listSharedCategories(shared.id),
-        store.listPublicObservations(shared.id),
+        privateRows
+          ? Promise.resolve([] as Awaited<ReturnType<typeof store.listPublicObservations>>)
+          : store.listPublicObservations(shared.id),
       ]);
       const hasCompleteBaseline = current.some(
         (record) => record.recordKind === "product" && record.coverageStatus === "complete",
@@ -344,7 +359,7 @@ export function createMonitorService(deps: {
         previous,
         earlier,
         categoryNames: categoryNamesFrom(categories),
-        catalogRows: catalogRowsByFamily(publications),
+        catalogRows: catalogRowsByFamily(privateRows ?? publications),
       });
     }
     return groups;
