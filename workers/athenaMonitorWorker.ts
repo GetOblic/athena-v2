@@ -29,6 +29,7 @@ import { isTerminalMonitorStatus, type MonitorJob } from "@/services/monitor/mon
 import { acquireWeeklySource, shareFetchedProductPages } from "@/services/monitor/wsi/weeklyAcquisition";
 import {
   weeklyAcquisitionGate,
+  weeklyAcquisitionSourceIds,
   type WeeklyAcquisitionGate,
 } from "@/services/monitor/wsi/weeklyAcquisitionGate";
 import { isoWeekCycleKey } from "@/services/monitor/wsi/weeklyIndicator";
@@ -181,8 +182,8 @@ async function runManualWeeklyAcquisition(input: {
   shouldStop: () => boolean;
   job: MonitorJob;
 }): Promise<void> {
-  const weekly = input.weekly?.enabled === true && input.weekly.registeredSourceId === "toscane" ? input.weekly : WEEKLY_OFF;
-  if (!weekly.enabled || input.shouldStop()) return;
+  const sourceIds = weeklyAcquisitionSourceIds(input.weekly);
+  if (sourceIds.length === 0 || input.shouldStop()) return;
   const sources = input.job.configurationSnapshot?.sources;
   if (!input.job.monitorId || !sources) return;
   let nowIso: string;
@@ -192,34 +193,37 @@ async function runManualWeeklyAcquisition(input: {
   } catch {
     return;
   }
-  try {
-    const report = await acquireWeeklySource({
-      store: input.store,
-      fetchPage: input.fetchPage,
-      now: nowIso,
-      registeredSourceId: "toscane",
-      clock: () => (input.now?.() ?? new Date()).toISOString(),
-      requestedMonitor: {
+  const requestedMonitor = {
+    monitorId: input.job.monitorId,
+    sources: sources.map((source) => ({ sourceId: source.sourceId, selection: source.selection })),
+  };
+  for (const registeredSourceId of sourceIds) {
+    try {
+      const report = await acquireWeeklySource({
+        store: input.store,
+        fetchPage: input.fetchPage,
+        now: nowIso,
+        registeredSourceId,
+        clock: () => (input.now?.() ?? new Date()).toISOString(),
+        requestedMonitor,
+      });
+      console.log("[ATHENA_MONITOR_WORKER] weekly_acquisition", {
+        action: report.action,
+        reason: report.reason,
+        registeredSourceId: report.registeredSourceId,
+        cycleKey: report.cycleKey,
+        categories: report.categoryKeys.length,
+        familiesAcquired: report.familiesAcquired,
+        coverageStatus: report.coverageStatus,
         monitorId: input.job.monitorId,
-        sources: sources.map((source) => ({ sourceId: source.sourceId, selection: source.selection })),
-      },
-    });
-    console.log("[ATHENA_MONITOR_WORKER] weekly_acquisition", {
-      action: report.action,
-      reason: report.reason,
-      registeredSourceId: report.registeredSourceId,
-      cycleKey: report.cycleKey,
-      categories: report.categoryKeys.length,
-      familiesAcquired: report.familiesAcquired,
-      coverageStatus: report.coverageStatus,
-      monitorId: input.job.monitorId,
-    });
-  } catch (error) {
-    console.error("[ATHENA_MONITOR_WORKER] weekly_acquisition_failed", {
-      registeredSourceId: "toscane",
-      monitorId: input.job.monitorId,
-      message: error instanceof Error ? error.message : "unknown",
-    });
+      });
+    } catch (error) {
+      console.error("[ATHENA_MONITOR_WORKER] weekly_acquisition_failed", {
+        registeredSourceId,
+        monitorId: input.job.monitorId,
+        message: error instanceof Error ? error.message : "unknown",
+      });
+    }
   }
 }
 

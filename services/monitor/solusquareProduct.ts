@@ -24,6 +24,8 @@ export type SolusquareParse = {
   urlProdId: string | null;
   colorUrls: string[];
   variants: SolusquareVariantReading[];
+  /** Positive crossed-out price. Zero and a missing field stay null. */
+  originalPrice: number | null;
 };
 
 export function prodIdFromSolusquareUrl(rawUrl: string): string | null {
@@ -52,6 +54,21 @@ function paramsField(params: string, key: string): string | null {
   return numeric?.[1] ?? null;
 }
 
+/** A field boundary so `price` does not read `oldPrice`, and `oldPrice: 0` is not a price. */
+function boundedField(params: string, key: string): string | null {
+  const quoted = params.match(new RegExp(`(?:^|[^A-Za-z0-9_])${key}\\s*:\\s*'([^']*)'`, "i"));
+  if (quoted?.[1]) return quoted[1];
+  const numeric = params.match(new RegExp(`(?:^|[^A-Za-z0-9_])${key}\\s*:\\s*(\\d+(?:\\.\\d+)?)`, "i"));
+  return numeric?.[1] ?? null;
+}
+
+function positivePrice(raw: string | null | undefined): number | null {
+  if (!raw) return null;
+  const value = Number(raw.trim());
+  if (!Number.isFinite(value) || value <= 0) return null;
+  return value;
+}
+
 export function parseSolusquareProduct(
   html: string,
   pageUrl: string,
@@ -78,7 +95,7 @@ export function parseSolusquareProduct(
 
   const colors: Array<{ id: string | null; name: string | null }> = [];
   const seen = new Set<string>();
-  $("li[id]").each((_, element) => {
+  $("li[id], button[id]").each((_, element) => {
     const idAttr = $(element).attr("id") ?? "";
     if (!/^p\d+-\d+$/i.test(idAttr)) return;
     const params = $(element).attr("data-params") ?? "";
@@ -93,9 +110,11 @@ export function parseSolusquareProduct(
 
   const sizeLabels: string[] = [];
   const variantRows: SolusquareVariantReading[] = [];
-  $("li[data-cid], li[data-cID]").each((_, element) => {
+  $("li[data-cid], li[data-cID], button[data-cid], button[data-cID]").each((_, element) => {
     const node = $(element);
-    sizeLabels.push(node.text());
+    const label = node.clone();
+    label.find(".sr-only").remove();
+    sizeLabels.push(label.text());
     const params = node.attr("data-params") ?? "";
     const optionId = cleanText(paramsField(params, "optionID"), 40);
     const colorId = cleanText(node.attr("data-cid") ?? node.attr("data-cID"), 40);
@@ -110,6 +129,18 @@ export function parseSolusquareProduct(
       hidden: tokens.has("hidden"),
     });
   });
+
+  const selectedColor = $("li[id].selected, button[id].selected")
+    .filter((_, element) => /^p\d+-\d+$/i.test($(element).attr("id") ?? ""))
+    .first();
+  const selectedParams = selectedColor.attr("data-params") ?? "";
+  const metaPrice = positivePrice($("meta[property='product:price:amount']").attr("content"));
+  const sheetPrice = positivePrice(boundedField(sheetParams, "price"));
+  const currentPrice = metaPrice ?? sheetPrice ?? offer.price;
+  const originalPrice = positivePrice(boundedField(selectedParams, "oldPrice"));
+  const selectedImage = cleanText(boundedField(selectedParams, "prodImg"), 2000);
+  const ogImage = cleanText($("meta[property='og:image']").attr("content"), 2000);
+  const metaCurrency = cleanText($("meta[property='product:price:currency']").attr("content"), 8);
 
   const canonicalHref = $("link[rel='canonical']").attr("href");
   let productUrl = pageUrl;
@@ -139,9 +170,9 @@ export function parseSolusquareProduct(
     productName,
     category: categoryNames.length ? categoryNames.join(" > ") : null,
     productUrl,
-    imageUrl: cleanText($("meta[property='og:image']").attr("content"), 2000),
-    price: offer.price,
-    currency: offer.currency,
+    imageUrl: ogImage ?? selectedImage,
+    price: currentPrice,
+    currency: metaCurrency ?? offer.currency,
     colorPatternNames: names,
     colorPatternIds: colors.map((color) => color.id),
     distinctVariationCount: names.length,
@@ -171,5 +202,6 @@ export function parseSolusquareProduct(
     urlProdId,
     colorUrls: [...new Set(colorUrls)],
     variants: variantRows,
+    originalPrice,
   };
 }

@@ -1,0 +1,236 @@
+{
+  "release": "monitor-6-m64c",
+  "gate": "M6.4C",
+  "accepts": "M6.4B",
+  "parentSha": "49dc4d2a4f716ae09bb79035c97540ad9af01756",
+  "parentBuildId": "UynOrDxCcz-upFHL4vcpu",
+  "sessionWorktree": "/Users/laurentcohen/Athena/athena-v3-monitor-6",
+  "pushed": false,
+  "deployed": false,
+  "migrationRequired": false,
+  "migrationExecuted": false,
+  "productionChanged": false,
+  "privateWeeklyWrites": "on",
+  "privateWeeklyWritesEnv": "ATHENA_MONITOR_PRIVATE_WEEKLY_WRITES",
+  "privateWeeklyWritesAction": "preserve",
+  "acquisitionAllowlist": "toscane,armand-thiery",
+  "acquisitionAllowlistEnv": "ATHENA_MONITOR_WEEKLY_ACQUISITION",
+  "acquisitionAllowlistAction": "monitor-worker-only",
+  "autonomousWeeklyScheduling": "off",
+  "regressionBaseline": "619/619 PASS. Reused from the accepted M6.4B validation. The accepted source file list is unchanged, so the regression suite was not repeated.",
+  "webOnly": false,
+  "mainWorkerChanged": false,
+  "monitorWorkerEntryChanged": true,
+  "monitorWorkerRebuildRequired": true,
+  "transferWorkerBundle": true,
+  "workerActivationRequired": true,
+  "workerActivationReason": "The dedicated Monitor worker claims jobs and runs manual weekly acquisition. Its entry now walks every allowlisted server source, and the allowlist module accepts Armand Thiery only when the process environment names it. The main Athena worker does not import these modules.",
+  "webDeploymentRequired": true,
+  "webDeploymentReason": "Source registration, website identity, commercial projection, and the Solusquare adapter run inside the Next.js server. Copying TypeScript without a Next.js build would leave the previous compiled read path active.",
+  "storageBaseline": {
+    "publicWeeklyRows": 656,
+    "privateWeeklyRows": 199,
+    "cycle": "2026-W50",
+    "bonoboProducts": 117,
+    "bonoboManifests": 1,
+    "brealProducts": 80,
+    "brealManifests": 1,
+    "privateManifestsFinalizedComplete": true
+  },
+  "acceptedExecutions": {
+    "bonobo": "71f1f0d0-773a-45cc-b2e6-957c1838fc13",
+    "breal": "e023de27-7ff2-4588-9abb-649382bf6d3b",
+    "relaunched": false
+  },
+  "scope": "Accepted M6.4B Armand Thiery server integration. Armand Thiery is a feasible server-side Solusquare source with ten confirmed women's categories. Listing, product, variant, and weekly acquisition reuse the existing Solusquare primitives. The Monitor worker allowlist becomes toscane,armand-thiery. That allowlist arms acquisition only for a claimed intelligence job. The idle loop does not call autonomous weekly acquisition. Private weekly writes stay on. No migration.",
+  "runtimeFiles": [
+    {
+      "path": "lib/monitor/commercialIntelligence.ts",
+      "bytes": 4886,
+      "sha256": "d51b1f24d11dcfeb3e2fa1ae251399756d5964529ee6105b7bbd20be21a8c82b",
+      "parentSha256": "5de949f2cae27aaec9d9c9dc10b31e448e15af7800e939636f90b95bb1f73f14",
+      "role": "Customer read types. A popularity position may carry a confirmed ranking rule for a server sort as well as a browser sort."
+    },
+    {
+      "path": "services/monitor/intelligenceCapabilities.ts",
+      "bytes": 6299,
+      "sha256": "5cfb7ab6e51e355cf12c1efc12f5a6e5509dbb50d84e5092ae0b31a50486b5d1",
+      "parentSha256": "e32b546a1840cc12742e036d08ae135d400272984196394b5b239bb1d536f2ae",
+      "role": "Web customer read. Armand Thiery is included in the bestseller capability set."
+    },
+    {
+      "path": "services/monitor/intelligenceNetwork.ts",
+      "bytes": 9782,
+      "sha256": "dbf3b2b22f8cb3e79e5411050d8ab6904fd3aafbd8e3f0d72bbc06f636cc7682",
+      "parentSha256": "29ef73b08b5f33977ec2698324fe83a267383b5cddc3c0cbbf98ad17138419df",
+      "role": "Web customer read. Armand Thiery is mapped to the fashion and apparel industry."
+    },
+    {
+      "path": "services/monitor/monitorSources.ts",
+      "bytes": 4853,
+      "sha256": "23ff5d801e8e2b23ed55c18bf23730874de05cd120597c0ee4c0dc76928df43b",
+      "parentSha256": "46bbb93af8733e59edd4272a986f2666346a9396f8719d4b12acbec8b757c31e",
+      "role": "Web and Monitor worker. Registers Armand Thiery as a feasible server-side Solusquare source."
+    },
+    {
+      "path": "services/monitor/monitorWebsiteIdentity.ts",
+      "bytes": 4299,
+      "sha256": "33be4d69a374c6992d71b2b3cebf8843784701382769e67365cc425d7bcd39fc",
+      "parentSha256": "09aedc81006c2af36220f29cecc540536fcf8fd96dcc23abc41fd9d6c0e275e0",
+      "role": "Web and Monitor worker. Website identity follows the registered source list, including Armand Thiery."
+    },
+    {
+      "path": "services/monitor/solusquareAdapter.ts",
+      "bytes": 38665,
+      "sha256": "846ec257759724a439bdf609af24a35002888b2745dd59202c59da9a71e33db9",
+      "parentSha256": "1d5a78ad9678697de830d2cb0bba95388ab71059d62584fdc822d9d0decff7bf",
+      "role": "Web and Monitor worker. Armand Thiery listing walk over the ten confirmed women's category ids, with color-card order and currentList completion."
+    },
+    {
+      "path": "services/monitor/solusquareProduct.ts",
+      "bytes": 7844,
+      "sha256": "d968e05b54264dd5b2f6facb318c7f7efb7ebc848717f39e5bd990c2592c7c78",
+      "parentSha256": "657f8507beb7b51ab33bc8784b9dd0a5870113cbc3ee3ac06fc27c13679fdec3",
+      "role": "Web and Monitor worker. Product family identity, variant matrix, availability, and metadata for the Solusquare product page."
+    },
+    {
+      "path": "services/monitor/wsi/commercialProjection.ts",
+      "bytes": 14181,
+      "sha256": "41a9e9c6ed227db02d5a45e8acaa18b9a63f68c1e4bba5b4c7fc6d97bab54f59",
+      "parentSha256": "e5a29bdba95305f675fa2841367ff46aae00fe7c6f23367d8e8df2adf4ed4aa7",
+      "role": "Web customer read. Armand Thiery popularity uses the confirmed ventes ranking rule."
+    },
+    {
+      "path": "services/monitor/wsi/weeklyAcquisition.ts",
+      "bytes": 28197,
+      "sha256": "2915893860ff7c81b463cf7f8021e36592ad647f6fc2655207b9066d93b98545",
+      "parentSha256": "c0e2eee4a8a8650b9d6810952aa05989a1c5d9c20d5957e4fb96b2b4cf04fb30",
+      "role": "Monitor worker. Armand Thiery weekly acquisition uses the Armand Thiery listing walk. It runs only when a claimed job reaches the manual acquisition path."
+    },
+    {
+      "path": "services/monitor/wsi/weeklyAcquisitionGate.ts",
+      "bytes": 2820,
+      "sha256": "be6dfade9f0e529c1a7c738dfc263754c4153d6fc44f680a3d3ecb555dae52de",
+      "parentSha256": "0339916f7f6e1d9fdef96cc7dd3fe17d62b0f14039778e2711d942b7006944a4",
+      "role": "Monitor worker. Accepts toscane, or toscane and armand-thiery. Any other token stays off. The gate does not schedule an idle sweep."
+    },
+    {
+      "path": "workers/athenaMonitorWorker.ts",
+      "bytes": 15080,
+      "sha256": "88aa83f270d9600840f780cb9c79b7c4199e08dc300e4b19ec2562dfeb788a27",
+      "parentSha256": "65192d5f2db982fab87238f47572f701d2b1f15e8e992244d89f4a550c3b873b",
+      "role": "Dedicated Monitor worker entry. Manual acquisition follows the allowlist. Autonomous weekly acquisition remains uncalled by the worker loop."
+    }
+  ],
+  "extension": {
+    "version": "0.4.1",
+    "protocol": 1,
+    "permissions": ["alarms", "storage", "scripting"],
+    "permissionsChanged": false,
+    "hostPermissionsChanged": false,
+    "storeIdentityChanged": false,
+    "zip": "prototype/monitor/chrome-companion/dist/athena-browser-assistant-0.4.1-commercial.zip",
+    "sha256": "0ef368932f7e16eed70c8cc994a74840bea7379042caef83128ed0c0698bdcbc",
+    "transferred": false,
+    "storeSubmission": false,
+    "rebuiltByThisGate": false
+  },
+  "unchangedGuards": [
+    {
+      "path": "workers/athenaWorker.ts",
+      "sha256": "8fff70428263ed0f77c0ff8182236d98e13f46e774a0444ab8e055124af4fa56"
+    },
+    {
+      "path": "ecosystem.config.cjs",
+      "sha256": "38573fd6c43e46ad8f106791f036decb24885ac56be3d9fd84b23e7bd4d82dd4"
+    },
+    {
+      "path": "ecosystem.monitor-worker.config.cjs",
+      "sha256": "284a5fec1e3efe638da6748b1383e0dbeec676dc7a9a674fd14f83bd61bc9ceb"
+    },
+    {
+      "path": "prototype/monitor/chrome-companion/manifest.json",
+      "sha256": "1bf221b5c543832a0c6e30fe7f285bdc53b283730713e391f07fb7c87654c9f1"
+    },
+    {
+      "path": "prototype/monitor/chrome-companion/build.mjs",
+      "sha256": "a0d049a2ea15bf21a7f866fe125c982de6cb528177b8869c9d198236574e4d93"
+    }
+  ],
+  "validationFilesNotTransferred": [
+    {
+      "path": "tests/monitor/armandThiery.test.ts",
+      "bytes": 23117,
+      "sha256": "58d6d5fdbeb0850c354e6bb6437bb803374a45ba02b09f484674eb092d080067"
+    },
+    {
+      "path": "tests/monitor/guidedCreationUx.test.ts",
+      "bytes": 23905,
+      "sha256": "c2c2bfade141c7bab69e2245fd8e865fcfbe07be5f12cadfc11345597f30e83e"
+    },
+    {
+      "path": "tests/monitor/intelligenceFoundation.test.ts",
+      "bytes": 19110,
+      "sha256": "10dfec3953369d0278ef9cc1747849a89dcd1c0f9885423f3e71ed86c975eaf8"
+    },
+    {
+      "path": "tests/monitor/marketIntelligenceExperience.test.ts",
+      "bytes": 34302,
+      "sha256": "75eaac6a76e68496f4341e78cf72fda9fffb02fa540e912a44987ec5163c80cb"
+    },
+    {
+      "path": "tests/monitor/privateWeeklyWriteGuard.test.ts",
+      "bytes": 14728,
+      "sha256": "1967573a57a38e9c758dbdd220e28605370121cb462f3fde24f1b9c5668e165e"
+    },
+    {
+      "path": "tests/monitor/weeklyAcquisitionGate.test.ts",
+      "bytes": 4962,
+      "sha256": "cd8ddfdc5aee8151bf412b6fddcb51fb721bafec0dcbac1a58d8e714e42d37c6"
+    },
+    {
+      "path": "tests/monitor/fixtures/armand-thiery/chemisiers-page-2.html",
+      "bytes": 9139,
+      "sha256": "ab62302aa411917624f7e2c536779f3c454413090d7013d7bdee0e1f47465985"
+    },
+    {
+      "path": "tests/monitor/fixtures/armand-thiery/chemisiers.html",
+      "bytes": 23979,
+      "sha256": "e4869af1fe03fe91d11b1307dc380067932eedeb6afec60089155789d64273f0"
+    },
+    {
+      "path": "tests/monitor/fixtures/armand-thiery/home.html",
+      "bytes": 5927,
+      "sha256": "aa8fca59582b23f2e21b94915f1698fd3a89dc8b5d3eca38eccbe9e9656127ab"
+    },
+    {
+      "path": "tests/monitor/fixtures/armand-thiery/product-3490.html",
+      "bytes": 13875,
+      "sha256": "bd51a9a2c962569e3de43cc8a8e7536bcbcf77859db8f044d23952e6ab813508"
+    },
+    {
+      "path": "tests/monitor/fixtures/armand-thiery/robes-ventes.html",
+      "bytes": 13910,
+      "sha256": "0567047820139c14e75b257b99f6155ac98280fa2dd9c446d97e79fbdc54a67b"
+    }
+  ],
+  "excluded": [
+    "Main Athena worker source and dist/worker/athenaWorker.js",
+    "Main Athena worker restart",
+    "Chrome extension rebuild",
+    "Chrome Web Store submission",
+    "GitHub push",
+    "Tests and HTML fixtures",
+    "Environment files and PM2 ecosystem application",
+    "Migration and production SQL writes",
+    "Weekly row rewrite",
+    "Retailer acquisition, AI calls, and autonomous scheduling"
+  ],
+  "deployment": {
+    "productionRoot": "/home/master/applications/esusfxktea/public_html",
+    "publicUrl": "https://athena-v2.getoblic.com",
+    "method": "Isolated server-side Next.js build and one dedicated Monitor worker bundle of the production tree plus this runtime delta. Activate the new .next directory, the checksummed source files, and dist/worker/athenaMonitorWorker.js. Restart only athena-v2 and athena-v2-monitor-worker. Set ATHENA_MONITOR_WEEKLY_ACQUISITION=toscane,armand-thiery on the Monitor worker only. Preserve every other environment variable. Persist with pm2 save after the new processes are confirmed.",
+    "executed": false,
+    "authorized": true
+  }
+}

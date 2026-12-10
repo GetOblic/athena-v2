@@ -58,18 +58,30 @@ async function idlePolls(weekly: WeeklyAcquisitionGate | undefined): Promise<{ r
 
 describe("weekly acquisition gate", () => {
   it("stays off unless the value is exactly Toscane", () => {
-    assert.deepEqual(weeklyAcquisitionGate({}), { enabled: false, registeredSourceId: null });
-    assert.deepEqual(weeklyAcquisitionGate(gateEnv(undefined)), { enabled: false, registeredSourceId: null });
+    assert.deepEqual(weeklyAcquisitionGate({}), { enabled: false, registeredSourceId: null, registeredSourceIds: [] });
+    assert.deepEqual(weeklyAcquisitionGate(gateEnv(undefined)), { enabled: false, registeredSourceId: null, registeredSourceIds: [] });
     for (const value of ["", "1", "true", "yes", "on", "all", "breal", "bonobo", "cache-cache", "toscane,breal", "weekly"]) {
       assert.equal(weeklyAcquisitionGate(gateEnv(value)).enabled, false, value);
     }
     assert.deepEqual(weeklyAcquisitionGate(gateEnv("toscane")), {
       enabled: true,
       registeredSourceId: "toscane",
+      registeredSourceIds: ["toscane"],
     });
     assert.deepEqual(weeklyAcquisitionGate(gateEnv("  Toscane  ")), {
       enabled: true,
       registeredSourceId: "toscane",
+      registeredSourceIds: ["toscane"],
+    });
+    assert.deepEqual(weeklyAcquisitionGate(gateEnv("toscane,armand-thiery")), {
+      enabled: true,
+      registeredSourceId: "toscane",
+      registeredSourceIds: ["toscane", "armand-thiery"],
+    });
+    assert.deepEqual(weeklyAcquisitionGate(gateEnv("armand-thiery")), {
+      enabled: true,
+      registeredSourceId: "armand-thiery",
+      registeredSourceIds: ["armand-thiery"],
     });
   });
 

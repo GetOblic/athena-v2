@@ -19,7 +19,7 @@ import type { MonitorStore } from "@/services/monitor/monitorStore";
 import { ATHENA_MONITOR_WORKER_DEFAULTS } from "@/services/monitor/monitorRuntime";
 import { productionAdapterFor } from "@/services/monitor/monitorRegistry";
 import { getMonitorSource } from "@/services/monitor/monitorSources";
-import { readSolusquarePopularityListing } from "@/services/monitor/solusquareAdapter";
+import { readArmandThieryListing, readSolusquarePopularityListing } from "@/services/monitor/solusquareAdapter";
 import { parseSolusquareProduct, type SolusquareVariantReading } from "@/services/monitor/solusquareProduct";
 import type { MonitorSelection } from "@/services/monitor/monitorTypes";
 import { categoryKeyFromUrl } from "@/services/monitor/monitorWebsiteIdentity";
@@ -504,7 +504,25 @@ export async function acquireWeeklySource(input: {
       const families = new Map<string, ListedFamily>();
       let listingComplete = categoryUrl != null;
       const walks: Awaited<ReturnType<typeof readSolusquarePopularityListing>>[] = [];
-      if (categoryUrl) {
+      if (categoryUrl && input.registeredSourceId === "armand-thiery") {
+        const walked = await readArmandThieryListing({
+          startUrl: categoryUrl,
+          categoryKey: key,
+          registrableDomain: defined.registrableDomain,
+          fetchPage,
+          timeoutMs,
+          signal: input.signal,
+          resumeUrl: null,
+          familyLimit: Number.MAX_SAFE_INTEGER,
+          alreadySeen: new Set<string>(),
+          acquiredAt: input.now,
+        });
+        if (!walked.done) listingComplete = false;
+        for (const family of walked.families) {
+          if (!families.has(family.familyId)) families.set(family.familyId, family);
+        }
+        if (walked.popularity) walks.push(walked.popularity);
+      } else if (categoryUrl) {
         const listed = await enumerateCategory({
           adapter,
           categoryUrl,

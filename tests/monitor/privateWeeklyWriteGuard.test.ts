@@ -294,13 +294,14 @@ describe("private weekly write guard", { concurrency: false }, () => {
     assert.deepEqual(weeklyAcquisitionGate({ [ATHENA_MONITOR_PRIVATE_WEEKLY_WRITES_ENV]: "on" }), {
       enabled: false,
       registeredSourceId: null,
+      registeredSourceIds: [],
     });
     assert.deepEqual(
       weeklyAcquisitionGate({
         ATHENA_MONITOR_WEEKLY_ACQUISITION: "toscane",
         [ATHENA_MONITOR_PRIVATE_WEEKLY_WRITES_ENV]: "off",
       }),
-      { enabled: true, registeredSourceId: "toscane" },
+      { enabled: true, registeredSourceId: "toscane", registeredSourceIds: ["toscane"] },
     );
     for (const relativePath of [
       "services/monitor/wsi/weeklyAcquisition.ts",

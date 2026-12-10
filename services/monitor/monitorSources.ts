@@ -1,6 +1,7 @@
 /**
  * Known Monitor sources.
- * Toscane is the only production-feasible source in this gate.
+ * Toscane and Armand Thiery are server-side Solusquare sources.
+ * Armand Thiery weekly acquisition stays off until the worker allowlist names it.
  * SFRA brands stay registered so saved configuration can name them,
  * and execution marks them blocked without a network request.
  * Category shapes follow the Gate 2 prototype classifiers.
@@ -32,6 +33,15 @@ export const MONITOR_SOURCES: readonly MonitorSourceDefinition[] = [
     id: "toscane",
     displayName: "Toscane",
     registrableDomain: "toscane-boutique.fr",
+    adapter: "solusquare",
+    productionAccess: "feasible",
+    blockedReason: null,
+    acquisitionMode: "SERVER",
+  },
+  {
+    id: "armand-thiery",
+    displayName: "Armand Thiery",
+    registrableDomain: "armandthiery.fr",
     adapter: "solusquare",
     productionAccess: "feasible",
     blockedReason: null,

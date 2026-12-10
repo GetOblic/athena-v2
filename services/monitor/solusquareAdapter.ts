@@ -281,6 +281,21 @@ async function readListing(input: {
   familyLimit: number;
   alreadySeen: ReadonlySet<string>;
 }): Promise<MonitorAdapterResult<MonitorEnumerationValue>> {
+  if (isArmandThiery(input.registrableDomain)) {
+    const walked = await readArmandThieryListing({
+      ...input,
+      acquiredAt: new Date().toISOString(),
+    });
+    return {
+      ok: true,
+      value: {
+        families: walked.families,
+        done: walked.done,
+        resumeUrl: walked.resumeUrl,
+        ...(walked.errorCode ? { errorCode: walked.errorCode } : {}),
+      },
+    };
+  }
   const families: MonitorAdapterFamilyRef[] = [];
   const seen = new Set(input.alreadySeen);
   const origin = listingLocation(input.startUrl, input.startUrl, input.registrableDomain);
@@ -614,11 +629,258 @@ export async function readSolusquarePopularityListing(input: {
   return { ...base(), pages, cards, sortValidated: true, errorCode: "LISTING_BOUND" };
 }
 
+const ARMAND_THIERY_DOMAIN = "armandthiery.fr";
+const ARMAND_WOMENS_CATEGORY_IDS = new Set(["23", "24", "22", "19", "18", "25", "26", "21", "20", "27"]);
+const LISTING_INCOMPLETE = "LISTING_INCOMPLETE";
+
+function isArmandThiery(registrableDomain: string): boolean {
+  return registrableDomain.toLowerCase().replace(/\.$/, "") === ARMAND_THIERY_DOMAIN;
+}
+
+function listingParam(params: string, key: string): string | null {
+  const match = params.match(new RegExp(`(?:^|[^A-Za-z0-9_])${key}\\s*:\\s*(?:'([^']*)'|(\\d+))`, "i"));
+  return match?.[1] ?? match?.[2] ?? null;
+}
+
+function sameIdSet(left: readonly string[], right: readonly string[]): boolean {
+  if (left.length !== right.length) return false;
+  const seen = new Set(left);
+  if (seen.size !== right.length) return false;
+  return right.every((id) => seen.has(id));
+}
+
+/**
+ * Color-card order is the `li.prod` sequence.
+ * Sibling swatch anchors inside a card are not additional positions.
+ */
+export function solusquareColorCards(html: string, pageUrl: string): Array<{
+  familyId: string;
+  colorId: string;
+  productUrl: string;
+}> {
+  const $ = cheerio.load(html);
+  const cards: Array<{ familyId: string; colorId: string; productUrl: string }> = [];
+  $("li.prod").each((_, element) => {
+    const node = $(element);
+    const params = node.attr("data-params") ?? "";
+    const familyId = listingParam(params, "prodid");
+    const colorId = listingParam(params, "colorid");
+    if (!familyId || !colorId) return;
+    let productUrl: string | null = null;
+    node.find("a[href]").each((__, anchor) => {
+      if (productUrl) return;
+      const href = $(anchor).attr("href");
+      if (!href) return;
+      const absolute = absoluteUrl(href, pageUrl);
+      if (!absolute) return;
+      const identity = familyColorFromSolusquareProductUrl(absolute);
+      if (!identity || identity.familyId !== familyId || identity.colorId !== colorId) return;
+      productUrl = absolute;
+    });
+    if (!productUrl) return;
+    cards.push({ familyId, colorId, productUrl });
+  });
+  return cards;
+}
+
+export function solusquareCurrentListFamilies(html: string): string[] | null {
+  const $ = cheerio.load(html);
+  const value = $("input#currentList").attr("value");
+  if (value == null) return null;
+  const ids: string[] = [];
+  for (const part of value.split(",")) {
+    const match = part.trim().match(/-p-(\d+)$/i);
+    if (match?.[1]) ids.push(match[1]);
+  }
+  return ids;
+}
+
+function armandWomensCategory(category: MonitorAdapterCategory): boolean {
+  let pathname = "";
+  try {
+    pathname = decodeURIComponent(new URL(category.canonicalUrl).pathname);
+  } catch {
+    return false;
+  }
+  if (/-s-\d+/i.test(pathname) || /-tp-\d+/i.test(pathname)) return false;
+  const categoryId = pathname.match(/-c-(\d+)\.htm$/i)?.[1];
+  return categoryId != null && ARMAND_WOMENS_CATEGORY_IDS.has(categoryId);
+}
+
+export type ArmandThieryListing = {
+  families: MonitorAdapterFamilyRef[];
+  done: boolean;
+  resumeUrl: string | null;
+  errorCode?: string;
+  popularity: SolusquarePopularityWalk | null;
+  /** Unique color cards seen on this walk. Not a family count. */
+  colorCardCount: number;
+};
+
+/**
+ * One tri=ventes walk for Armand Thiery discovery and, when the sort holds, popularity.
+ * A page that does not confirm ventes still contributes families and contributes no ranks.
+ * Completion requires the natural end, forward page continuity, and the currentList family set.
+ */
+export async function readArmandThieryListing(input: {
+  startUrl: string;
+  categoryKey: string | null;
+  registrableDomain: string;
+  fetchPage: MonitorPageFetch;
+  timeoutMs: number;
+  signal?: AbortSignal;
+  resumeUrl: string | null;
+  familyLimit: number;
+  alreadySeen: ReadonlySet<string>;
+  acquiredAt: string;
+}): Promise<ArmandThieryListing> {
+  const unfinished = (
+    families: MonitorAdapterFamilyRef[],
+    resumeUrl: string | null,
+    errorCode: string | undefined,
+    colorCardCount: number,
+  ): ArmandThieryListing => ({
+    families,
+    done: false,
+    resumeUrl,
+    ...(errorCode ? { errorCode } : {}),
+    popularity: null,
+    colorCardCount,
+  });
+  const families: MonitorAdapterFamilyRef[] = [];
+  const seenFamilies = new Set(input.alreadySeen);
+  const start = withSolusquareListingSort(input.startUrl, SOLUSQUARE_POPULARITY_SORT);
+  const origin = listingLocation(start, start, input.registrableDomain);
+  if (!origin) return unfinished(families, null, PAGINATION_LOOP, 0);
+  let url: string | null = input.resumeUrl
+    ? withSolusquareListingSort(input.resumeUrl, SOLUSQUARE_POPULARITY_SORT)
+    : start;
+  const visited = new Set<string>();
+  const seenCards = new Set<string>();
+  const cardFamilies = new Set<string>();
+  const popularityCards: SolusquarePopularityCard[] = [];
+  const popularityPages: SolusquarePopularityPage[] = [];
+  let sortOk = true;
+  let listIds: string[] | null = null;
+  let listBroken = false;
+  let pages = 0;
+
+  const finish = (colorCardCount: number): ArmandThieryListing => {
+    const expected = listIds ?? [];
+    const observed = new Set(cardFamilies);
+    for (const id of input.alreadySeen) {
+      if (expected.includes(id)) observed.add(id);
+    }
+    const extra = [...cardFamilies].some((id) => !expected.includes(id));
+    const missing = expected.some((id) => !observed.has(id));
+    const consistent = !listBroken && listIds != null && listIds.length > 0 && !extra && !missing && sameIdSet(listIds, [...new Set(listIds)]);
+    if (!consistent) return unfinished(families, null, LISTING_INCOMPLETE, colorCardCount);
+    const popularity: SolusquarePopularityWalk | null =
+      sortOk && input.resumeUrl == null
+        ? {
+            requestedSort: SOLUSQUARE_POPULARITY_SORT,
+            scopeKey: input.categoryKey ?? "",
+            acquiredAt: input.acquiredAt,
+            sortValidated: true,
+            complete: true,
+            pages: popularityPages,
+            cards: popularityCards,
+            denominator: popularityCards.length,
+            granularity: "color_card",
+            representsUniqueFamilyRank: false,
+            representsVerifiedSales: false,
+            errorCode: null,
+          }
+        : null;
+    return { families, done: true, resumeUrl: null, popularity, colorCardCount };
+  };
+
+  while (url && families.length < input.familyLimit && pages < MAX_LISTING_PAGES) {
+    if (input.signal?.aborted) return unfinished(families, url, "ABORTED", seenCards.size);
+    const requested = listingLocation(url, origin.href, input.registrableDomain);
+    if (!requested || !sameListing(requested, origin) || visited.has(requested.key)) {
+      return unfinished(families, null, PAGINATION_LOOP, seenCards.size);
+    }
+    visited.add(requested.key);
+    const page = await input.fetchPage({
+      url: requested.href,
+      registrableDomain: input.registrableDomain,
+      timeoutMs: input.timeoutMs,
+      signal: input.signal,
+    });
+    if (!page.ok || !page.bodyText) {
+      return unfinished(families, requested.href, page.errorCode ?? "FETCH_FAILED", seenCards.size);
+    }
+    const landed = listingLocation(page.finalUrl, page.finalUrl, input.registrableDomain);
+    if (!landed || !sameListing(landed, origin) || landed.page !== requested.page) {
+      return unfinished(families, null, PAGINATION_LOOP, seenCards.size);
+    }
+    if (!popularitySortHolds(page.finalUrl, readSolusquareSortSelection(page.bodyText))) {
+      sortOk = false;
+      popularityCards.length = 0;
+      popularityPages.length = 0;
+    }
+    const listed = solusquareCurrentListFamilies(page.bodyText);
+    if (!listed || listed.length === 0) listBroken = true;
+    else if (!listIds) listIds = listed;
+    else if (!sameIdSet(listIds, listed)) listBroken = true;
+
+    const pageCards = solusquareColorCards(page.bodyText, landed.href);
+    let within = 0;
+    let stopped = false;
+    for (const card of pageCards) {
+      const key = `${card.familyId}:${card.colorId}`;
+      if (seenCards.has(key)) continue;
+      if (!seenFamilies.has(card.familyId) && families.length >= input.familyLimit) {
+        stopped = true;
+        break;
+      }
+      seenCards.add(key);
+      cardFamilies.add(card.familyId);
+      within += 1;
+      if (sortOk) {
+        popularityCards.push({
+          familyId: card.familyId,
+          colorId: card.colorId,
+          pageNumber: landed.page,
+          withinPagePosition: within,
+        });
+      }
+      if (!seenFamilies.has(card.familyId)) {
+        seenFamilies.add(card.familyId);
+        families.push({ familyId: card.familyId, productUrl: card.productUrl, categoryKey: input.categoryKey });
+      }
+    }
+    if (sortOk) popularityPages.push({ pageNumber: landed.page, cardCount: within });
+    const decision = decideNextListing(page.bodyText, landed.href, input.registrableDomain, origin);
+    const forward =
+      decision.kind === "forward" && decision.page === landed.page + 1 && !visited.has(decision.key)
+        ? decision
+        : null;
+    const resumeHere = withSolusquareListingSort(landed.href, SOLUSQUARE_POPULARITY_SORT);
+    const resumeNext = forward ? withSolusquareListingSort(forward.url, SOLUSQUARE_POPULARITY_SORT) : null;
+    if (families.length >= input.familyLimit) {
+      if (stopped) return unfinished(families, resumeHere, undefined, seenCards.size);
+      if (resumeNext) return unfinished(families, resumeNext, undefined, seenCards.size);
+      if (decision.kind === "complete") return finish(seenCards.size);
+      return unfinished(families, null, PAGINATION_LOOP, seenCards.size);
+    }
+    if (decision.kind === "complete") return finish(seenCards.size);
+    if (!forward) return unfinished(families, null, PAGINATION_LOOP, seenCards.size);
+    url = resumeNext;
+    pages += 1;
+  }
+  if (pages >= MAX_LISTING_PAGES && url) {
+    return unfinished(families, url, "LISTING_BOUND", seenCards.size);
+  }
+  return finish(seenCards.size);
+}
+
 export const solusquareProductionAdapter: MonitorProductionAdapter = {
   id: "solusquare",
   version: MONITOR_ADAPTER_VERSION,
   recognizes(sourceId: string): boolean {
-    return sourceId === "toscane";
+    return sourceId === "toscane" || sourceId === "armand-thiery";
   },
   async discoverCategories(input) {
     if (input.signal?.aborted) return blocked("Category discovery was aborted.");
@@ -631,7 +893,16 @@ export const solusquareProductionAdapter: MonitorProductionAdapter = {
     if (!page.ok || !page.bodyText) {
       return blocked(page.errorCode ?? "Category discovery failed.");
     }
-    const categories = discoverSolusquareCategories(page.bodyText, page.finalUrl);
+    let categories = discoverSolusquareCategories(page.bodyText, page.finalUrl);
+    if (isArmandThiery(input.registrableDomain)) {
+      const permanent = categories.filter(armandWomensCategory);
+      const keys = new Set(permanent.map((category) => categoryKeyFromUrl(category.canonicalUrl)));
+      categories = permanent.map((category) => ({
+        ...category,
+        parentCategoryKey:
+          category.parentCategoryKey && keys.has(category.parentCategoryKey) ? category.parentCategoryKey : null,
+      }));
+    }
     return { ok: true, value: { categories, complete: categories.length > 0 } };
   },
   async enumerateScope(input) {
@@ -653,7 +924,7 @@ export const solusquareProductionAdapter: MonitorProductionAdapter = {
     }
     const origin = new URL(input.scope.canonicalUrl).origin;
     const resumeIsListing = input.resumeUrl != null && !/sitemap/i.test(input.resumeUrl);
-    if (!resumeIsListing) {
+    if (!isArmandThiery(input.registrableDomain) && !resumeIsListing) {
       const products = await readSitemapProducts({
         origin,
         registrableDomain: input.registrableDomain,

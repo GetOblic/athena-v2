@@ -6,8 +6,8 @@
 
 import { MonitorOperationError } from "@/services/monitor/monitorErrors";
 import {
-  getMonitorSource,
   isHardDeniedMonitorUrl,
+  MONITOR_SOURCES,
   type MonitorSourceDefinition,
 } from "@/services/monitor/monitorSources";
 import {
@@ -103,12 +103,7 @@ export function normalizeSupportedWebsite(rawUrl: string): SupportedWebsiteIdent
 }
 
 function sourceList(): readonly MonitorSourceDefinition[] {
-  return [
-    getMonitorSource("toscane"),
-    getMonitorSource("breal"),
-    getMonitorSource("bonobo"),
-    getMonitorSource("cache-cache"),
-  ].filter((source): source is MonitorSourceDefinition => source != null);
+  return MONITOR_SOURCES;
 }
 
 const CUSTOMER_FIELD = /^(organizationId|organization_id|objective|criterion|threshold|userId|monitorId)$/i;

@@ -220,7 +220,9 @@ function popularityOf(
         earlier.denominator != null &&
         earlier.denominator === fact.denominator &&
         earlier.representsVerifiedSales === false;
-      const rankingRule = browserSfraCapability(current.registeredSourceId)?.popularityRuleId ?? null;
+      const rankingRule =
+        browserSfraCapability(current.registeredSourceId)?.popularityRuleId ??
+        (current.registeredSourceId === "armand-thiery" ? "ventes" : null);
       return {
         category: categoryPresentation(fact.scopeKey, names),
         // The display label stays on `category`. Comparability uses the stored scope and the confirmed rule.
