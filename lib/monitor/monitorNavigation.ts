@@ -254,6 +254,36 @@ export function selectLatestIntelligence(input: {
 }
 
 /**
+ * Latest Intelligence shows one execution.
+ * With no explicit job, that is the completed-analysis fallback.
+ * An explicit job is that job alone. Its commercial evidence must not come from another execution.
+ */
+export function monitorIntelligenceSelection(input: {
+  explicitJobId: string | null;
+  lastSuccessfulJobId: string | null;
+  jobs: readonly LatestIntelligenceJob[];
+}): LatestIntelligenceSelection & { displayedJobId: string | null; fallbackJobId: string | null } {
+  const selection = selectLatestIntelligence({
+    lastSuccessfulJobId: input.lastSuccessfulJobId,
+    jobs: input.jobs,
+  });
+  if (input.explicitJobId) {
+    return {
+      jobId: input.explicitJobId,
+      displayedJobId: input.explicitJobId,
+      fallbackJobId: selection.jobId,
+      authority: "none",
+      newerPartialJobId: null,
+    };
+  }
+  return {
+    ...selection,
+    displayedJobId: selection.jobId,
+    fallbackJobId: selection.jobId,
+  };
+}
+
+/**
  * Completed and partial analyses stay comparable.
  * Overlap limits stay inside the comparison itself.
  * Running, failed, blocked, and cancelled executions are not comparison choices.

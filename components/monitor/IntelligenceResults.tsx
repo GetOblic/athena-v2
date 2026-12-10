@@ -160,7 +160,8 @@ export function IntelligenceResults({
   const picks = latest
     ? analysisPicks.map((entry) => ({
         result: entry.result,
-        reading: entry.reading ?? readingFor(entry.result, commercialReadings),
+        // A null reading is this execution's answer. Do not borrow another execution's evidence.
+        reading: entry.reading !== undefined ? entry.reading : readingFor(entry.result, commercialReadings),
       }))
     : [];
   const pickIds = new Set(picks.map((entry) => entry.result.observationId));

@@ -83,7 +83,7 @@ import {
   historicalResultsTarget,
   jobsForMonitor,
   latestIntelligencePresentation,
-  selectLatestIntelligence,
+  monitorIntelligenceSelection,
   monitorHasActiveExecution,
   monitorSwitchClearsScopedState,
   networkLocation,
@@ -109,7 +109,6 @@ import {
   monitorResultsSearchParams,
   resultsFiltersForLoad,
   retailerName,
-  selectResultsExecution,
 } from "@/lib/monitor/monitorWorkspaceModel";
 import type { MonitorCustomerCategory, MonitorProgressView } from "@/lib/monitor/monitorWorkspaceModel";
 import type { TenantMessages } from "@/lib/tenantI18n/types";
@@ -402,19 +401,44 @@ export function MonitorWorkspace({
   monitorsRef.current = monitors;
   jobsRef.current = jobs;
   const selectedMonitorId = workspaceMonitorId(location);
+  const workspaceSection = location.surface === "workspace" ? location.section : null;
+  const commercialExecutionId = useMemo(() => {
+    if (location.surface !== "workspace" || location.section !== "latest" || !selectedMonitorId) return null;
+    const monitor = monitors.find((item) => item.id === selectedMonitorId) ?? null;
+    const owned = jobs.filter((job) => job.monitorId === selectedMonitorId);
+    return monitorIntelligenceSelection({
+      explicitJobId: location.jobId,
+      lastSuccessfulJobId: monitor?.lastSuccessfulJobId ?? null,
+      jobs: owned.map((job) => ({
+        id: job.id,
+        status: job.status,
+        createdAt: job.createdAt,
+        familiesAnalyzed: job.progress.familiesAnalyzed,
+      })),
+    }).displayedJobId;
+  }, [location, selectedMonitorId, monitors, jobs]);
 
   useEffect(() => {
     if (!selectedMonitorId) {
       setCommercialReadings([]);
       return;
     }
+    const latestSection = workspaceSection === "latest";
+    if (latestSection && !commercialExecutionId) {
+      setCommercialReadings([]);
+      return;
+    }
     const monitorId = selectedMonitorId;
+    const executionJobId = latestSection ? commercialExecutionId : null;
     let cancelled = false;
     setCommercialReadings([]);
     void (async () => {
       try {
-        const fixtures = developmentCommercialQa() ? "?fixtures=1" : "";
-        const response = await fetch(`/api/monitor/${monitorId}/commercial${fixtures}`, { cache: "no-store" });
+        const params = new URLSearchParams();
+        if (developmentCommercialQa()) params.set("fixtures", "1");
+        if (executionJobId) params.set("execution", executionJobId);
+        const query = params.toString();
+        const response = await fetch(`/api/monitor/${monitorId}/commercial${query ? `?${query}` : ""}`, { cache: "no-store" });
         const payload = await readPayload(response);
         if (cancelled) return;
         if (!response.ok || payload.ok !== true || payload.networkRequests !== 0 || !Array.isArray(payload.readings)) {
@@ -429,13 +453,28 @@ export function MonitorWorkspace({
     return () => {
       cancelled = true;
     };
-  }, [selectedMonitorId]);
+  }, [selectedMonitorId, workspaceSection, commercialExecutionId]);
 
   const activeJobs = useMemo(
     () => jobs.filter((job) => job.status === "queued" || job.status === "processing"),
     [jobs],
   );
   const selectedJob = jobs.find((job) => job.id === selectedJobId) ?? null;
+  const intelligenceFallbackJobId = useMemo(() => {
+    if (!selectedMonitorId) return null;
+    const monitor = monitors.find((item) => item.id === selectedMonitorId) ?? null;
+    const owned = jobs.filter((job) => job.monitorId === selectedMonitorId);
+    return monitorIntelligenceSelection({
+      explicitJobId: null,
+      lastSuccessfulJobId: monitor?.lastSuccessfulJobId ?? null,
+      jobs: owned.map((job) => ({
+        id: job.id,
+        status: job.status,
+        createdAt: job.createdAt,
+        familiesAnalyzed: job.progress.familiesAnalyzed,
+      })),
+    }).fallbackJobId;
+  }, [selectedMonitorId, monitors, jobs]);
   const resultsScope = useMemo(
     () =>
       describeResultsScope({
@@ -453,8 +492,9 @@ export function MonitorWorkspace({
             }
           : null,
         jobs,
+        fallbackJobId: intelligenceFallbackJobId,
       }),
-    [selectedJob, jobs],
+    [selectedJob, jobs, intelligenceFallbackJobId],
   );
   const selectedCatalogSources = (catalog?.sources ?? []).filter((source) => draft.sourceIds.includes(source.id));
   const mixed = selectionMixesAcquisition(
@@ -1260,7 +1300,8 @@ export function MonitorWorkspace({
   async function showLatest(monitorId: string, jobId: string | null) {
     const monitor = monitorsRef.current.find((item) => item.id === monitorId) ?? null;
     const owned = jobsForMonitor(jobsRef.current, monitorId);
-    const latest = selectLatestIntelligence({
+    const selection = monitorIntelligenceSelection({
+      explicitJobId: jobId,
       lastSuccessfulJobId: monitor?.lastSuccessfulJobId ?? null,
       jobs: owned.map((job) => ({
         id: job.id,
@@ -1269,16 +1310,9 @@ export function MonitorWorkspace({
         familiesAnalyzed: job.progress.familiesAnalyzed,
       })),
     });
-    const executionId = jobId
-      ? selectResultsExecution({
-          intent: "historical",
-          selectedJobId: null,
-          historicalJobId: jobId,
-          lastSuccessfulJobId: monitor?.lastSuccessfulJobId ?? null,
-        })
-      : latest.jobId;
-    setIntelligenceAuthority(jobId ? "none" : latest.authority);
-    setNewerPartialJobId(jobId || latest.authority !== "baseline" ? null : latest.newerPartialJobId);
+    const executionId = selection.displayedJobId;
+    setIntelligenceAuthority(selection.authority);
+    setNewerPartialJobId(selection.authority === "baseline" ? selection.newerPartialJobId : null);
     if (!executionId) {
       resultsRequest.current += 1;
       setSelectedJobId(null);
@@ -1729,22 +1763,16 @@ export function MonitorWorkspace({
   const activeForMonitor = monitorJobs.some((job) => job.status === "queued" || job.status === "processing");
   const requestedIntelligenceJobId =
     location.surface === "workspace" && location.section === "latest"
-      ? location.jobId
-        ? selectResultsExecution({
-            intent: "historical",
-            selectedJobId: null,
-            historicalJobId: location.jobId,
-            lastSuccessfulJobId: workspaceMonitor?.lastSuccessfulJobId ?? null,
-          })
-        : selectLatestIntelligence({
-            lastSuccessfulJobId: workspaceMonitor?.lastSuccessfulJobId ?? null,
-            jobs: monitorJobs.map((job) => ({
-              id: job.id,
-              status: job.status,
-              createdAt: job.createdAt,
-              familiesAnalyzed: job.progress.familiesAnalyzed,
-            })),
-          }).jobId
+      ? monitorIntelligenceSelection({
+          explicitJobId: location.jobId,
+          lastSuccessfulJobId: workspaceMonitor?.lastSuccessfulJobId ?? null,
+          jobs: monitorJobs.map((job) => ({
+            id: job.id,
+            status: job.status,
+            createdAt: job.createdAt,
+            familiesAnalyzed: job.progress.familiesAnalyzed,
+          })),
+        }).displayedJobId
       : null;
   const intelligenceView = intelligenceFrame({
     requestedJobId: requestedIntelligenceJobId,
@@ -2082,9 +2110,17 @@ export function MonitorWorkspace({
               {intelligenceView !== "loading" && intelligenceView !== "failed" && showLatestResults ? (
                 <>
                   {newerPartialJobId && intelligenceAuthority === "baseline" ? (
-                    <p className="mb-4 text-sm text-white/70" data-newer-partial-intelligence>
-                      {copy.intelligence.newerPartialAvailable}
-                    </p>
+                    <div className="mb-4 flex flex-wrap items-center gap-3" data-newer-partial-intelligence>
+                      <p className="text-sm text-white/70">{copy.intelligence.newerPartialAvailable}</p>
+                      <button
+                        type="button"
+                        className={secondaryClass}
+                        data-view-latest-available={newerPartialJobId}
+                        onClick={() => openHistoricalIntelligence(newerPartialJobId)}
+                      >
+                        {copy.intelligence.viewLatestAvailable}
+                      </button>
+                    </div>
                   ) : null}
                   {partial && (intelligenceAuthority === "partial" || selectedJob?.status === "partial") ? (
                     <p className="mb-4 text-sm text-amber-100" data-limited-coverage>

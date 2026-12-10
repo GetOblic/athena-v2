@@ -711,7 +711,7 @@ describe("Monitor customer workspace", () => {
     }
 
     const workspace = read("components/monitor/MonitorWorkspace.tsx");
-    assert.match(workspace, /selectResultsExecution\(/);
+    assert.match(workspace, /monitorIntelligenceSelection\(/);
     assert.match(workspace, /IntelligenceResults/);
     assert.doesNotMatch(workspace, /snapshotMinimumOf\(/);
     assert.doesNotMatch(workspace, /resolveDisplayedMinimum\(/);

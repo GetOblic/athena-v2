@@ -13,8 +13,8 @@ export async function GET(
 ) {
   const { id } = await context.params;
   const service = await monitorServiceForRequest();
-  const fixtures =
-    process.env.NODE_ENV !== "production" &&
-    new URL(request.url).searchParams.get("fixtures") === "1";
-  return monitorResponse(() => readCommercialObservations(service, id, { fixtures }));
+  const url = new URL(request.url);
+  const fixtures = process.env.NODE_ENV !== "production" && url.searchParams.get("fixtures") === "1";
+  const executionJobId = url.searchParams.get("execution");
+  return monitorResponse(() => readCommercialObservations(service, id, { fixtures, executionJobId }));
 }

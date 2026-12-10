@@ -131,6 +131,11 @@ export function describeResultsScope(input: {
     };
   } | null;
   jobs: readonly { id: string; monitorId: string; createdAt: string }[];
+  /**
+   * Completed-analysis fallback shown as Latest Intelligence.
+   * A newer partial execution does not make this fallback historical.
+   */
+  fallbackJobId?: string | null;
 }): ResultsScopeDescription {
   if (!input.selectedJob) {
     return {
@@ -143,6 +148,9 @@ export function describeResultsScope(input: {
     };
   }
   const latest = latestMonitorJob(input.jobs, input.selectedJob.monitorId);
+  const currentExecution =
+    input.selectedJob.id === latest?.id ||
+    (input.fallbackJobId != null && input.selectedJob.id === input.fallbackJobId);
   const retailers: string[] = [];
   const seenRetailers = new Set<string>();
   for (const source of input.selectedJob.progress.sources) {
@@ -161,7 +169,7 @@ export function describeResultsScope(input: {
   }
   return {
     monitorName: input.selectedJob.configurationSnapshot.name,
-    execution: latest?.id === input.selectedJob.id ? "latest" : "historical",
+    execution: currentExecution ? "latest" : "historical",
     retailers,
     categories,
     wholeCatalog: input.selectedJob.progress.wholeCatalog,

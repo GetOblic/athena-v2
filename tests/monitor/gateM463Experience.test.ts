@@ -428,7 +428,7 @@ describe("gate M4.6.3 consolidated experience", () => {
     );
     const workspace = readFileSync(join(ROOT, "components/monitor/MonitorWorkspace.tsx"), "utf8");
     assert.match(workspace, /showLatestRef\.current\(job\.monitorId, null\)/);
-    assert.match(workspace, /selectLatestIntelligence/);
+    assert.match(workspace, /monitorIntelligenceSelection/);
   });
 
   it("shows a dedicated overview loading surface and keeps resolved cards on a later failure", () => {

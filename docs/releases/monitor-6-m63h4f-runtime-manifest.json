@@ -1,0 +1,178 @@
+{
+  "release": "monitor-6-m63h4f",
+  "gate": "M6.3H4F",
+  "parentSha": "b2aa3243f38cf5539e91bfdc3ea096a347f3bc0e",
+  "parentBuildId": "k9K5QisvLp5dhBoCKx557",
+  "sessionWorktree": "/Users/laurentcohen/Athena/athena-v3-monitor-6",
+  "pushed": false,
+  "deployed": false,
+  "migrationRequired": false,
+  "migrationExecuted": false,
+  "productionChanged": false,
+  "privateWeeklyWrites": "on",
+  "privateWeeklyWritesEnv": "ATHENA_MONITOR_PRIVATE_WEEKLY_WRITES",
+  "privateWeeklyWritesProcess": "athena-v2",
+  "privateWeeklyWritesAction": "preserve",
+  "toscaneAcquisition": "toscane",
+  "toscaneAcquisitionAction": "preserve",
+  "regressionBaseline": "593/593 PASS. Web TypeScript PASS. Monitor TypeScript PASS. viewLatestAvailable is present in English, French, Spanish, Italian, German, and Portuguese.",
+  "webOnly": true,
+  "mainWorkerChanged": false,
+  "monitorWorkerEntryChanged": false,
+  "monitorWorkerBundleImportsChangedModule": true,
+  "monitorWorkerRebuildRequired": false,
+  "transferWorkerBundle": false,
+  "scope": "Accepted M6.3H4E default intelligence correction. With no explicit job, Latest Intelligence stays on the completed-analysis fallback and reads that execution's commercial evidence, so a newer partial execution does not label the fallback historical or hide its summary and Athena Picks. A null commercial reading stays empty. The partial execution opens directly from View latest available intelligence. Bonobo's current partial coverage is accepted. Acquisition and coverage rules are unchanged. Private weekly writes stay on. Toscane acquisition stays toscane. No migration.",
+  "webOnlyReason": "The seven web runtime files below are the customer read and presentation path. The Monitor worker entry is unchanged. It dynamically imports createMonitorService, and that module imports commercialProjection, which imports humanCategoryLabel from lib/monitor/monitorDashboard.ts. That function is unchanged. describeResultsScope and monitorIntelligenceSelection are not called by the worker. A worker rebuild would still change dist/worker/athenaMonitorWorker.js because the imported module sources changed, so this gate does not rebuild or transfer either worker bundle. The main worker does not import the changed modules. Both production worker processes stay on their current bundles and are not restarted.",
+  "webRuntimeFiles": [
+    {
+      "path": "app/api/monitor/[id]/commercial/route.ts",
+      "bytes": 702,
+      "sha256": "91516ada6a9743ef8a73cccb00ad505da5976dd957bfb1ba3e65762c1c1f0142",
+      "role": "web route. Passes the execution query parameter into the commercial read. Fixture mode stays limited to non-production."
+    },
+    {
+      "path": "components/monitor/IntelligenceResults.tsx",
+      "bytes": 32944,
+      "sha256": "1ec3c621373345af2523439cb207b91dc5f8bbe76e443b7f062eb97a11673e2b",
+      "role": "web client. A null reading is this execution's answer and is not replaced by another execution's evidence."
+    },
+    {
+      "path": "components/monitor/MonitorWorkspace.tsx",
+      "bytes": 97441,
+      "sha256": "6847c56e5b708cbf9ace8ecec9e161fcc5760b7e47518ae5203e86c12cf8c941",
+      "role": "web client. Default Latest Intelligence uses the completed fallback and requests commercial evidence for that execution. View latest available intelligence opens the newer partial execution directly."
+    },
+    {
+      "path": "lib/monitor/monitorDashboard.ts",
+      "bytes": 24233,
+      "sha256": "49198117a1655d93fd2b4395f2126b0f9220e90bc06b2e72139443a452d1784e",
+      "role": "web client and customer request model. The completed fallback remains the current execution when a newer partial exists. The worker imports this module for humanCategoryLabel, which is unchanged."
+    },
+    {
+      "path": "lib/monitor/monitorNavigation.ts",
+      "bytes": 28807,
+      "sha256": "4ec5b638f6669ee21c06a00543c48a227a8c39ac73bc23b9a49eeeb9447cecc5",
+      "role": "web client and customer request model. monitorIntelligenceSelection is the displayed job. An explicit job stays on that job alone. Not called by either worker."
+    },
+    {
+      "path": "lib/tenantI18n/monitorCopy.ts",
+      "bytes": 280648,
+      "sha256": "87ea3e9964ccbe89b42a7f545b6cbceedfdffef163e7618050d0c04fc88bcb69",
+      "role": "web copy. Adds viewLatestAvailable in English, French, Spanish, Italian, German, and Portuguese."
+    },
+    {
+      "path": "services/monitor/monitorCustomerApi.ts",
+      "bytes": 50846,
+      "sha256": "7c53fae46c251a52d91b7f3723e19aea5bcd58e53c2240fd81e5f4e3909ebc88",
+      "role": "web customer read. An execution id returns that execution's commercial family readings only. Not imported by either worker."
+    }
+  ],
+  "extensionHeld": {
+    "version": "0.4.1",
+    "protocol": 1,
+    "zip": "prototype/monitor/chrome-companion/dist/athena-browser-assistant-0.4.1-commercial.zip",
+    "sha256": "2c78c4903acb24c733211379edbe094ec8943b7aea8fb8bf85a42707d40c16b6",
+    "transferred": false,
+    "storeSubmission": false,
+    "rebuiltByThisGate": false
+  },
+  "unchangedGuards": [
+    {
+      "path": "workers/athenaWorker.ts",
+      "bytes": 6759,
+      "sha256": "8fff70428263ed0f77c0ff8182236d98e13f46e774a0444ab8e055124af4fa56"
+    },
+    {
+      "path": "workers/athenaMonitorWorker.ts",
+      "bytes": 15010,
+      "sha256": "65192d5f2db982fab87238f47572f701d2b1f15e8e992244d89f4a550c3b873b"
+    },
+    {
+      "path": "ecosystem.config.cjs",
+      "bytes": 1977,
+      "sha256": "38573fd6c43e46ad8f106791f036decb24885ac56be3d9fd84b23e7bd4d82dd4"
+    },
+    {
+      "path": "ecosystem.monitor-worker.config.cjs",
+      "bytes": 3095,
+      "sha256": "284a5fec1e3efe638da6748b1383e0dbeec676dc7a9a674fd14f83bd61bc9ceb"
+    },
+    {
+      "path": "services/monitor/monitorService.ts",
+      "bytes": 54138,
+      "sha256": "4dcb549c8306a278bd0a47c29ea22a90c44df1b8ff8d08ae3d809219607b2948"
+    },
+    {
+      "path": "services/monitor/monitorSupabaseStore.ts",
+      "bytes": 69555,
+      "sha256": "387c5db2a22124d3a1d0453c0c54dd5d8f4d5696e0f1aef3970333b0ef814651"
+    },
+    {
+      "path": "services/monitor/wsi/commercialProjection.ts",
+      "bytes": 13786,
+      "sha256": "f18c2d1eb234581a2453a59d53fc4eb7cde659419a10dfef8af5794e57405537"
+    },
+    {
+      "path": "lib/monitor/variantEvidence.ts",
+      "bytes": 6462,
+      "sha256": "80ef693dcf494d7cda1c1656e91afaa90fa1993658d4b5109e4c9ffa14973d22"
+    },
+    {
+      "path": "services/monitor/wsi/weeklyAcquisition.ts",
+      "bytes": 27428,
+      "sha256": "c0e2eee4a8a8650b9d6810952aa05989a1c5d9c20d5957e4fb96b2b4cf04fb30"
+    },
+    {
+      "path": "services/monitor/wsi/weeklyAcquisitionGate.ts",
+      "bytes": 1194,
+      "sha256": "0339916f7f6e1d9fdef96cc7dd3fe17d62b0f14039778e2711d942b7006944a4"
+    }
+  ],
+  "validationFilesNotTransferred": [
+    {
+      "path": "tests/monitor/m63h4eDefaultIntelligence.test.ts",
+      "bytes": 13748,
+      "sha256": "8cbe5bc2652da2db1a335ea758e6fa23f90b2ec3fc4d14e08b127e54cea46bcf"
+    },
+    {
+      "path": "tests/monitor/gateM463Experience.test.ts",
+      "bytes": 25435,
+      "sha256": "663bdac43f67af3b63592acbf702753db3c5670ccf5bf52e221d9b64923b4054"
+    },
+    {
+      "path": "tests/monitor/monitorWorkspace.test.ts",
+      "bytes": 37311,
+      "sha256": "e3efdd39aaf3da026fb2b5c250b4c11ede6e798a0bf337f3b23c06961b550d4a"
+    }
+  ],
+  "excluded": [
+    "Main Athena worker source and bundle",
+    "Monitor worker source and dist/worker/athenaMonitorWorker.js",
+    "Worker restart",
+    "Chrome Web Store submission",
+    "Extension tree and commercial ZIP",
+    "Tests",
+    "Environment files and PM2 ecosystem application",
+    "Migration and production SQL writes",
+    "Retailer acquisition and AI calls"
+  ],
+  "deployment": {
+    "productionRoot": "/home/master/applications/esusfxktea/public_html",
+    "publicUrl": "https://athena-v2.getoblic.com",
+    "restartProcesses": ["athena-v2"],
+    "preservedProcesses": ["athena-v2-worker", "athena-v2-monitor-worker"],
+    "preservedMonitorWorkerPid": 1191625,
+    "preservedMainWorkerPid": 7179,
+    "rebuildInsideLiveApplication": false,
+    "buildWeb": true,
+    "buildMonitorWorker": false,
+    "buildMainWorker": false,
+    "rsyncDelete": false,
+    "serverGit": false,
+    "executeMigrationsFromApplication": false,
+    "pm2Save": false,
+    "preservePrivateWeeklyWrites": true,
+    "authorized": true
+  }
+}

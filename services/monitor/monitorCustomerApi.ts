@@ -603,9 +603,18 @@ async function historicalContext(
 export async function readCommercialObservations(
   service: MonitorService,
   monitorId: string,
-  options?: { fixtures?: boolean },
+  options?: { fixtures?: boolean; executionJobId?: string | null },
 ) {
   const context = await service.authorizeOperator();
+  const executionJobId = options?.executionJobId?.trim() || null;
+  if (executionJobId) {
+    const scoped = await service.readCommercialFamilyReadings(
+      context.organizationId,
+      monitorId,
+      executionJobId,
+    );
+    return { readings: scoped.map((item) => item.reading), networkRequests: 0 as const };
+  }
   const fixtures = options?.fixtures === true && process.env.NODE_ENV !== "production";
   let readings: CommercialReading[] = [];
   try {
