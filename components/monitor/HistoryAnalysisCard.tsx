@@ -1,5 +1,6 @@
 "use client";
 
+import { commercialModelsAnalyzed } from "@/lib/monitor/familyCounts";
 import { formatOpportunityCount } from "@/lib/monitor/intelligenceResult";
 import { retailerChecklist, type RetailerChecklistState } from "@/lib/monitor/monitorNavigation";
 import type { MonitorProgressView } from "@/lib/monitor/monitorWorkspaceModel";
@@ -24,6 +25,7 @@ export type HistoryAnalysisJob = {
   > & {
     currentSourceId?: string | null;
     acquisitionMode?: MonitorProgressView["acquisitionMode"];
+    familiesSuccessful?: number | null;
   };
   createdAt: string;
   completedAt: string | null;
@@ -61,6 +63,12 @@ export function HistoryAnalysisCard({
     : job.progress.categories.join(", ");
   const when = job.completedAt ?? job.createdAt;
   const status = copy.jobStatus[job.progress.status as keyof typeof copy.jobStatus] ?? job.progress.status;
+  const analyzedModels = commercialModelsAnalyzed({
+    status: job.progress.status,
+    processed: job.progress.familiesAnalyzed,
+    familiesSuccessful: job.progress.familiesSuccessful,
+    successfulCounted: Object.prototype.hasOwnProperty.call(job.progress, "familiesSuccessful"),
+  });
   const historyState = (state: RetailerChecklistState, familiesAnalyzed: number): string => {
     const tasks = copy.tasks;
     if (state === "completed") return tasks.retailerCompleteCoverage;
@@ -125,7 +133,9 @@ export function HistoryAnalysisCard({
         </div>
         <div>
           <dt className="text-white/45">{copy.intelligence.modelsAnalyzed}</dt>
-          <dd className="mt-1 text-white" data-history-models={job.progress.familiesAnalyzed}>{job.progress.familiesAnalyzed}</dd>
+          <dd className="mt-1 text-white" data-history-models={analyzedModels ?? ""}>
+            {analyzedModels == null ? "—" : analyzedModels}
+          </dd>
         </div>
         <div>
           <dt className="text-white/45">{copy.intelligence.detectedOpportunities}</dt>

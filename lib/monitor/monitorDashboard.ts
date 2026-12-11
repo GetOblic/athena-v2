@@ -121,18 +121,28 @@ export type ResultsScopeDescription = {
   retailers: string[];
   categories: string[];
   wholeCatalog: boolean;
+  /** Completion time of the displayed execution, otherwise its creation time. */
   executedAt: string | null;
+  /** Customer status of the displayed execution. Omitted only by older fixtures. */
+  status?: string | null;
 };
 
 /**
  * Describes the one execution currently open in Results.
  * Other monitors are not added together.
  */
+function displayedExecutionAt(job: { createdAt: string; completedAt?: string | null }): string {
+  const completed = job.completedAt?.trim();
+  return completed || job.createdAt;
+}
+
 export function describeResultsScope(input: {
   selectedJob: {
     id: string;
     monitorId: string;
     createdAt: string;
+    completedAt?: string | null;
+    status?: string | null;
     configurationSnapshot: { name: string };
     progress: {
       wholeCatalog: boolean;
@@ -155,6 +165,7 @@ export function describeResultsScope(input: {
       categories: [],
       wholeCatalog: false,
       executedAt: null,
+      status: null,
     };
   }
   const latest = latestMonitorJob(input.jobs, input.selectedJob.monitorId);
@@ -183,7 +194,8 @@ export function describeResultsScope(input: {
     retailers,
     categories,
     wholeCatalog: input.selectedJob.progress.wholeCatalog,
-    executedAt: input.selectedJob.createdAt,
+    executedAt: displayedExecutionAt(input.selectedJob),
+    status: input.selectedJob.status ?? null,
   };
 }
 

@@ -485,6 +485,8 @@ export function MonitorWorkspace({
               id: selectedJob.id,
               monitorId: selectedJob.monitorId,
               createdAt: selectedJob.createdAt,
+              completedAt: selectedJob.completedAt,
+              status: selectedJob.status,
               configurationSnapshot: { name: selectedJob.configurationSnapshot.name },
               progress: {
                 wholeCatalog: selectedJob.progress.wholeCatalog,

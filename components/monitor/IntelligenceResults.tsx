@@ -29,6 +29,100 @@ const fieldClass = `mt-1 ${monitorFieldClass}`;
 
 const SCORE_TIERS: readonly ExactScoreTier[] = [5, 4, 3];
 
+const INCOMPLETE_EXECUTION = new Set(["partial", "failed", "blocked", "cancelled"]);
+
+function formatDisplayedExecution(value: string | null, locale: string): string {
+  if (!value) return "—";
+  const parsed = Date.parse(value);
+  if (!Number.isFinite(parsed)) return "—";
+  return new Date(parsed).toLocaleString(locale);
+}
+
+function DisplayedIntelligenceContext({
+  copy,
+  locale,
+  scope,
+}: {
+  copy: TenantMessages["monitor"];
+  locale: string;
+  scope: ResultsScopeDescription;
+}) {
+  const view = copy.intelligence.resultsView;
+  const incomplete = scope.status != null && INCOMPLETE_EXECUTION.has(scope.status);
+  const contextLabel =
+    scope.execution === "historical" ? view.scopeHistorical : scope.execution === "latest" ? view.scopeLatest : "";
+  const categoryText = [scope.wholeCatalog ? copy.progress.wholeCatalog : "", ...scope.categories]
+    .filter(Boolean)
+    .join(", ");
+  const statusLabel = scope.status
+    ? (copy.jobStatus[scope.status as keyof typeof copy.jobStatus] ?? scope.status)
+    : "—";
+  const chrome = incomplete
+    ? "border-amber-200/35 bg-amber-300/[0.08]"
+    : "border-[var(--athena-success)]/30 bg-[var(--athena-success)]/[0.08]";
+  const accent = incomplete ? "text-amber-100" : "text-[var(--athena-success)]";
+  return (
+    <section
+      id="models-analyzed"
+      data-intelligence-context
+      data-intelligence-context-tone={incomplete ? "warning" : "complete"}
+      data-results-execution={scope.execution}
+      className={`mb-5 scroll-mt-24 rounded-[28px] border p-5 sm:p-6 ${chrome}`}
+    >
+      {contextLabel ? (
+        <p className={`text-[11px] font-semibold uppercase tracking-[0.16em] ${accent}`} data-intelligence-context-label>
+          {contextLabel}
+        </p>
+      ) : null}
+      <h2 className="mt-2 text-2xl font-semibold tracking-tight text-white sm:text-3xl">{view.heading}</h2>
+      {scope.monitorName ? (
+        <p className="mt-1 text-sm text-white/70" data-results-monitor>
+          {scope.monitorName}
+        </p>
+      ) : null}
+      {scope.retailers.length > 0 ? (
+        <div className="mt-4" data-results-retailers>
+          <p className={`text-[11px] font-semibold uppercase tracking-[0.14em] ${accent}`}>{view.scopeRetailers}</p>
+          <ul className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1">
+            {scope.retailers.map((retailer) => (
+              <li
+                key={retailer}
+                data-results-retailer={retailer}
+                className={`text-lg font-semibold tracking-tight sm:text-xl ${incomplete ? "text-white" : "text-[var(--athena-success)]"}`}
+              >
+                {retailer}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      {categoryText ? (
+        <div className="mt-4" data-results-categories>
+          <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-white/45">{view.scopeCategories}</p>
+          <p className="mt-1 text-sm leading-6 text-white sm:text-base">{categoryText}</p>
+        </div>
+      ) : null}
+      <dl className="mt-5 grid grid-cols-1 gap-4 border-t border-white/10 pt-4 text-sm sm:grid-cols-2">
+        <div>
+          <dt className="text-[11px] font-semibold uppercase tracking-[0.14em] text-white/45">{copy.history.executedAt}</dt>
+          <dd className="mt-1 text-white" data-results-executed-at={scope.executedAt ?? ""}>
+            {formatDisplayedExecution(scope.executedAt, locale)}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-[11px] font-semibold uppercase tracking-[0.14em] text-white/45">{copy.navigation.status}</dt>
+          <dd
+            className={`mt-1 font-medium ${incomplete ? "text-amber-100" : "text-white"}`}
+            data-results-status={scope.status ?? ""}
+          >
+            {statusLabel}
+          </dd>
+        </div>
+      </dl>
+    </section>
+  );
+}
+
 function readingFor(
   card: { observationId?: string; sourceId: string; productUrl: string | null; commercial?: CommercialReading | null },
   readings: readonly CommercialReading[],
@@ -193,7 +287,6 @@ export function IntelligenceResults({
   const listedCommercial = unmatchedCommercial.filter(
     (reading) => reading.qaFixture === true && !watching.some((item) => sameCommercialProduct(reading, item)),
   );
-  const executionLabel = scope.execution === "historical" ? view.scopeHistorical : scope.execution === "latest" ? view.scopeLatest : "";
   const categoryOptions = filterCategories
     .filter((item) => !website || item.sourceId === website)
     .map((item) => ({ ...item, label: humanCategoryLabel(item.value) }))
@@ -256,34 +349,7 @@ export function IntelligenceResults({
   return (
     <section data-intelligence-results data-results-selection="ready" aria-busy={loading}>
       {monitorSelector}
-      <div id="models-analyzed" className="mb-4 flex scroll-mt-24 flex-wrap items-end justify-between gap-3">
-        <div>
-          {scope.monitorName ? (
-            <p className="text-sm font-medium text-[#ff6600]" data-results-monitor>
-              {scope.monitorName}
-            </p>
-          ) : null}
-          <h2 className="text-2xl font-semibold tracking-tight text-white">{view.heading}</h2>
-          {executionLabel ? (
-            <p className="mt-1 text-sm text-white/80" data-results-execution={scope.execution}>
-              {executionLabel}
-              {scope.execution === "historical" && scope.executedAt
-                ? ` · ${new Date(scope.executedAt).toLocaleString(locale)}`
-                : ""}
-            </p>
-          ) : null}
-          {scope.retailers.length > 0 ? (
-            <p className="mt-1 text-sm text-white/60" data-results-retailers>
-              {view.scopeRetailers}: {scope.retailers.join(", ")}
-            </p>
-          ) : null}
-          {scope.wholeCatalog || scope.categories.length > 0 ? (
-            <p className="text-sm text-white/60" data-results-categories>
-              {view.scopeCategories}: {[scope.wholeCatalog ? copy.progress.wholeCatalog : "", ...scope.categories].filter(Boolean).join(", ")}
-            </p>
-          ) : null}
-        </div>
-      </div>
+      <DisplayedIntelligenceContext copy={copy} locale={locale} scope={scope} />
       {latest ? (
         <CommercialSummary
           copy={copy}
