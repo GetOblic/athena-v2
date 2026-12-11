@@ -23,6 +23,28 @@ import { shopifyConfigFor } from "@/services/monitor/shopifyConfig";
 import { browserPopularitySupport, browserSfraCapability } from "@/services/monitor/wsi/browserSfraCapabilities";
 import { isoWeekCycleKey, type WeeklyIndicatorRecord, type WeeklyProductRecord, type WeeklyVariantState } from "@/services/monitor/wsi/weeklyIndicator";
 
+/**
+ * A completed execution can show a weekly row only when that row was already
+ * stored. createdAt is the insert, finalizedAt is the seal, and reusedAt is
+ * an explicit reuse into this cycle. acquiredAt stays the observed fact time.
+ * The comparison is exact against the execution completion instant.
+ */
+export function weeklyRecordEstablishedBy(
+  record: Pick<WeeklyIndicatorRecord, "createdAt" | "finalizedAt" | "reusedAt">,
+  completedAt: string,
+): boolean {
+  const boundary = Date.parse(completedAt);
+  if (!Number.isFinite(boundary)) return false;
+  let established = false;
+  for (const instant of [record.createdAt, record.finalizedAt, record.reusedAt]) {
+    if (instant == null || instant === "") continue;
+    const parsed = Date.parse(instant);
+    if (!Number.isFinite(parsed) || parsed > boundary) return false;
+    established = true;
+  }
+  return established;
+}
+
 export type WeeklyCycleGroup = {
   registeredSourceId: string;
   retailer: string;

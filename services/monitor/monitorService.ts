@@ -97,6 +97,7 @@ import {
   familyReadingsFromWeeklyCycles,
   readingsFromWeeklyCycles,
   weeklyCycleKeys,
+  weeklyRecordEstablishedBy,
   type WeeklyCycleGroup,
 } from "@/services/monitor/wsi/commercialProjection";
 import { weeklyReadOrganization } from "@/services/monitor/wsi/browserSfraCapabilities";
@@ -330,7 +331,7 @@ export function createMonitorService(deps: {
               sourceId: source.sourceId,
             })
           : null;
-      const [current, previous, earlier, categories, publications] = await Promise.all([
+      const [storedCurrent, storedPrevious, storedEarlier, categories, publications] = await Promise.all([
         store.listWeeklyProductIndicators(shared.id, cycles.current, organizationScope),
         store.listWeeklyProductIndicators(shared.id, cycles.previous, organizationScope),
         store.listWeeklyProductIndicators(shared.id, cycles.earlier, organizationScope),
@@ -339,6 +340,16 @@ export function createMonitorService(deps: {
           ? Promise.resolve([] as Awaited<ReturnType<typeof store.listPublicObservations>>)
           : store.listPublicObservations(shared.id),
       ]);
+      const completedAt = execution?.completedAt ?? null;
+      const current = completedAt
+        ? storedCurrent.filter((row) => weeklyRecordEstablishedBy(row, completedAt))
+        : storedCurrent;
+      const previous = completedAt
+        ? storedPrevious.filter((row) => weeklyRecordEstablishedBy(row, completedAt))
+        : storedPrevious;
+      const earlier = completedAt
+        ? storedEarlier.filter((row) => weeklyRecordEstablishedBy(row, completedAt))
+        : storedEarlier;
       const hasCompleteBaseline = current.some(
         (record) => record.recordKind === "product" && record.coverageStatus === "complete",
       );

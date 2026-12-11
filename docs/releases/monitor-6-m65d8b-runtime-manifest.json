@@ -1,0 +1,133 @@
+{
+  "release": "monitor-6-m65d8b",
+  "gate": "M6.5D8B",
+  "accepts": "M6.5D8A",
+  "parentSha": "c5df79375a1c9ab363f8ba1a3251c0c59fae059e",
+  "parentBuildId": "Tkg0g8TE3MhBWZ-q3LrKC",
+  "sessionWorktree": "/Users/laurentcohen/Athena/athena-v3-monitor-6",
+  "branch": "session/20261210-monitor-6",
+  "pushed": false,
+  "deployed": false,
+  "migrationRequired": false,
+  "migrationExecuted": false,
+  "productionSqlExecuted": false,
+  "productionChanged": false,
+  "privateWeeklyWrites": "on",
+  "privateWeeklyWritesEnv": "ATHENA_MONITOR_PRIVATE_WEEKLY_WRITES",
+  "privateWeeklyWritesAction": "preserve",
+  "acquisitionAllowlist": "toscane,armand-thiery,pamela-scott",
+  "acquisitionAllowlistEnv": "ATHENA_MONITOR_WEEKLY_ACQUISITION",
+  "acquisitionAllowlistAction": "preserve-monitor-worker-only",
+  "autonomousWeeklyScheduling": "off",
+  "sourceUnchangedFromAcceptedM65d8a": true,
+  "regressionBaseline": "639/639 PASS. Reused from the accepted M6.5D8A validation. The accepted source file list is unchanged, so the regression suite was not repeated.",
+  "webOnly": true,
+  "mainWorkerChanged": false,
+  "monitorWorkerChanged": false,
+  "monitorWorkerRebuildRequired": false,
+  "transferWorkerBundle": false,
+  "workerActivationRequired": false,
+  "workerRestart": false,
+  "webDeploymentRequired": true,
+  "webDeploymentReason": "monitorService.ts and commercialProjection.ts are on the Next.js server import graph through readCommercialFamilyReadings. The dedicated Monitor worker and the main Athena worker do not serve that historical commercial read. Copying TypeScript without a Next.js build would leave the previous compiled read path active.",
+  "historicalExecution": "80c3c48a-2837-476b-85bf-d73a71440e05",
+  "historicalCompletedAt": "2026-12-10T23:20:50.923025Z",
+  "historicalPresentationLimitation": "Deleting the original weekly rows removes their live historical V2 presentation. The restricted backup retains original bytes.",
+  "w50Recovery": {
+    "path": "docs/releases/monitor-6-m65d7-w50-recovery.sql",
+    "bytes": 24708,
+    "sha256": "834aca7a1b4b632406d7e8df11538103601733e3263b28f9ea2e06c5fda4aa11",
+    "tracked": false,
+    "transferred": false,
+    "executed": false,
+    "targetManifest": "5fa1083a-1095-4618-98e5-6f16d330721e",
+    "targetRows": "179 products + 1 partial manifest"
+  },
+  "storageBaselineExpected": {
+    "publicWeeklyRows": 864,
+    "privateWeeklyRows": 199,
+    "finalizedManifests": 12,
+    "pamelaScottPartialRows": 180,
+    "otherCompleteManifests": 11
+  },
+  "scope": "Accepted M6.5D8A historical commercial isolation. A completed execution shows a weekly row only when createdAt, finalizedAt, and reusedAt were already stored at or before that execution completion instant. acquiredAt stays the observed fact time. Unfinished executions are unchanged. No weekly row is rewritten. The prepared W50 recovery script is preserved and is not executed.",
+  "runtimeFiles": [
+    {
+      "path": "services/monitor/monitorService.ts",
+      "bytes": 55413,
+      "sha256": "37b8e7abe0d94da2e05fef96b6192840c0263e360561d1a654c6d6b216bf99dc",
+      "parentSha256": "f6ae6399417cf01386c1b786e09141d4221328076936135c8947c389cb55f4ce",
+      "role": "Web read path. After weekly rows are loaded for a completed execution, each current, previous, and earlier row must pass weeklyRecordEstablishedBy against that execution completedAt."
+    },
+    {
+      "path": "services/monitor/wsi/commercialProjection.ts",
+      "bytes": 15546,
+      "sha256": "f19a69984c65c94d5070f10972a9c4561640e5e1f033312e2734d04a011a33a1",
+      "parentSha256": "9787621be1f1747a20bce66ec531ffbced6d8682935dcdc4fd52bdac8aad388d",
+      "role": "Web read path. weeklyRecordEstablishedBy accepts a row only when every present createdAt, finalizedAt, and reusedAt is at or before the completion instant, and at least one of those instants is present."
+    }
+  ],
+  "localCommitFilesNotTransferred": [
+    {
+      "path": "tests/monitor/historicalCommercialIsolation.test.ts",
+      "bytes": 22551,
+      "sha256": "e4c1f1bc6d5896d6e7db18a84051bc7aee4bb5181db1de7609ebed0b9f50dce8",
+      "role": "Accepted isolation tests. Committed locally. Excluded from the runtime transfer."
+    }
+  ],
+  "extension": {
+    "version": "0.4.1",
+    "protocol": 1,
+    "permissions": ["alarms", "storage", "scripting"],
+    "permissionsChanged": false,
+    "hostPermissionsChanged": false,
+    "storeIdentityChanged": false,
+    "manifestSha256": "1bf221b5c543832a0c6e30fe7f285bdc53b283730713e391f07fb7c87654c9f1",
+    "transferred": false,
+    "storeSubmission": false,
+    "rebuiltByThisGate": false
+  },
+  "unchangedGuards": [
+    {
+      "path": "workers/athenaMonitorWorker.ts",
+      "sha256": "88aa83f270d9600840f780cb9c79b7c4199e08dc300e4b19ec2562dfeb788a27"
+    },
+    {
+      "path": "workers/athenaWorker.ts",
+      "sha256": "8fff70428263ed0f77c0ff8182236d98e13f46e774a0444ab8e055124af4fa56"
+    },
+    {
+      "path": "ecosystem.config.cjs",
+      "sha256": "38573fd6c43e46ad8f106791f036decb24885ac56be3d9fd84b23e7bd4d82dd4"
+    },
+    {
+      "path": "ecosystem.monitor-worker.config.cjs",
+      "sha256": "284a5fec1e3efe638da6748b1383e0dbeec676dc7a9a674fd14f83bd61bc9ceb"
+    },
+    {
+      "path": "prototype/monitor/chrome-companion/manifest.json",
+      "sha256": "1bf221b5c543832a0c6e30fe7f285bdc53b283730713e391f07fb7c87654c9f1"
+    }
+  ],
+  "excluded": [
+    "Main Athena worker source and dist/worker/athenaWorker.js",
+    "Dedicated Monitor worker source and dist/worker/athenaMonitorWorker.js",
+    "Worker rebuild and worker restart",
+    "Chrome extension rebuild",
+    "Chrome Web Store submission",
+    "GitHub push",
+    "Server-side Git operations",
+    "Tests and fixtures",
+    "docs/releases/monitor-6-m65d7-w50-recovery.sql",
+    "Environment files and PM2 ecosystem application",
+    "Database writes, migrations, and W50 recovery execution",
+    "Retailer acquisition, AI calls, and autonomous scheduling"
+  ],
+  "deployment": {
+    "productionRoot": "/home/master/applications/esusfxktea/public_html",
+    "publicUrl": "https://athena-v2.getoblic.com",
+    "method": "Isolated server-side Next.js build of the production tree plus the two runtime files. Activate the new .next directory and those two checksummed source files. Restart only athena-v2. Do not rebuild or restart either worker. Preserve ATHENA_MONITOR_WEEKLY_ACQUISITION=toscane,armand-thiery,pamela-scott on the Monitor worker and ATHENA_MONITOR_PRIVATE_WEEKLY_WRITES=on on the web process. Preserve every other environment variable and the saved PM2 recovery configuration.",
+    "executed": false,
+    "authorized": true
+  }
+}
