@@ -16,6 +16,7 @@ import {
 import type { MonitorResourceTracker } from "@/services/monitor/monitorHttp";
 import type { MonitorPageFetch } from "@/services/monitor/monitorAdapter";
 import { productionAdapterFor } from "@/services/monitor/monitorRegistry";
+import { shopifyAssignedCategoryLabel } from "@/services/monitor/shopifyAdapter";
 import { latestCoverageForScope, planSharedObservationReuse, selectionScopeKeys } from "@/services/monitor/monitorReuse";
 import { ATHENA_MONITOR_FRESHNESS, ATHENA_MONITOR_WORKER_DEFAULTS } from "@/services/monitor/monitorRuntime";
 import type { MonitorService } from "@/services/monitor/monitorService";
@@ -184,6 +185,16 @@ function rememberFamilies(
     }
   }
   return { ...cursor, familyUrls, familyCategories };
+}
+
+function sameFamilyIdentitySet(left: readonly string[], right: readonly string[]): boolean {
+  const known = new Set(left);
+  const current = new Set(right);
+  if (known.size !== current.size) return false;
+  for (const familyId of known) {
+    if (!current.has(familyId)) return false;
+  }
+  return true;
 }
 
 export async function executeMonitorJob(input: {
@@ -558,7 +569,13 @@ async function discoverSource(
   const scope = scopes[cursor.nextIndex];
   if (!scope) return { job: input.job, consumed: 0, outcome: "continue" };
   const latest = await input.store.latestDiscoveryCoverageForScope(listed.source.id, scope.key);
-  if (coverageIsFresh(latest, input.now(), input.forceFresh, input.freshRequestedAt)) {
+  const hydrationAdapter = productionAdapterFor(configured.sourceId);
+  // A fresh Shopify coverage stores family ids only. Listing evidence and product
+  // URLs live in this process, so the collection walk still has to rebuild them.
+  if (
+    coverageIsFresh(latest, input.now(), input.forceFresh, input.freshRequestedAt) &&
+    hydrationAdapter?.id !== "shopify"
+  ) {
     const job = await writeSource(
       input,
       input.job,
@@ -644,7 +661,35 @@ async function discoverSource(
       );
       return { job, consumed: 0, outcome: "continue" };
     }
-    const mergedIds = [...new Set([...priorIds, ...enumerated.value.families.map((family) => family.familyId)])];
+    const returnedIds = enumerated.value.families.map((family) => family.familyId);
+    const completedShopify = adapter.id === "shopify" && enumerated.value.done;
+    const reusingFreshShopify =
+      adapter.id === "shopify" &&
+      coverageIsFresh(latest, input.now(), input.forceFresh, input.freshRequestedAt);
+    if (reusingFreshShopify && !completedShopify) {
+      const job = await writeSource(
+        input,
+        input.job,
+        configured.sourceId,
+        {
+          status: "failed",
+          errorCode: enumerated.value.errorCode ?? "DISCOVERY_FAILED",
+          discoveryStatus: "completed",
+          discoveryCoverageId: latest?.id ?? null,
+          discoveryScopeKey: scopeKeyFor(configured.selection),
+          discoveredAt: latest?.discoveredAt ?? null,
+          familiesDiscovered: latest?.familyIds.length ?? 0,
+        },
+        cursor,
+        "discover",
+      );
+      return { job, consumed: 0, outcome: "continue" };
+    }
+    // A completed Shopify walk replaces the universe. Prior identities that this
+    // walk did not return are not carried into the completed collection.
+    const mergedIds = completedShopify
+      ? [...new Set(returnedIds)]
+      : [...new Set([...priorIds, ...returnedIds])];
     const failed = Boolean(enumerated.value.errorCode) && !enumerated.value.done;
     const publishAcquired = adapter.id === "shopify" && failed && mergedIds.length > 0;
     const nextCursor = rememberFamilies(
@@ -656,7 +701,15 @@ async function discoverSource(
       enumerated.value.families,
     );
     const coverageStatus = enumerated.value.done ? "completed" : failed ? (mergedIds.length > 0 ? "partial" : "failed") : "partial";
-    const saved = await input.service.recordSharedDiscoveryCoverage({
+    const reuseCompleted =
+      completedShopify &&
+      latest != null &&
+      reusingFreshShopify &&
+      sameFamilyIdentitySet(latest.familyIds, mergedIds);
+    const saved =
+      reuseCompleted && latest
+        ? latest
+        : await input.service.recordSharedDiscoveryCoverage({
       organizationId: input.job.organizationId,
       websiteUrl: configured.websiteUrl,
       coverage: {
@@ -991,6 +1044,10 @@ async function extractSource(
         continue;
       }
       const categoryIds = [...(membership.get(familyId) ?? [])];
+      const category =
+        adapter.id === "shopify"
+          ? shopifyAssignedCategoryLabel(categories, categoryIds)
+          : extractedProduct.value.category;
       await input.service.persistMonitorObservations({
         jobId: job.id,
         claimToken: job.claimToken ?? "",
@@ -1000,7 +1057,7 @@ async function extractSource(
             familyId: extractedProduct.value.familyId,
             productUrl: extractedProduct.value.productUrl,
             productName: extractedProduct.value.productName,
-            category: extractedProduct.value.category,
+            category,
             priceAmount: extractedProduct.value.priceAmount,
             currency: extractedProduct.value.currency,
             colorPatternIds: extractedProduct.value.colorPatternIds,

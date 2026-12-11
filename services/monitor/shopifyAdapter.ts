@@ -4,8 +4,10 @@
  * Variant evidence comes from the collection payload already read during enumeration.
  */
 
+import { selectableCategoryName } from "@/lib/monitor/categoryLabel";
 import type {
   MonitorAdapterCategory,
+  MonitorAdapterFamilyRef,
   MonitorAdapterResult,
   MonitorExtractedProduct,
   MonitorPageFetch,
@@ -50,6 +52,56 @@ function categoriesFor(config: ShopifySourceConfig): MonitorAdapterCategory[] {
     canonicalUrl: `${config.storefrontOrigin}/collections/${handle}`,
     parentCategoryKey: null,
   }));
+}
+
+/**
+ * Display name for the collections assigned to one family.
+ * Uses the stored category label contract. Multiple assigned collections stay together.
+ * A missing label stays null. This does not invent a retailer-specific name.
+ */
+export function shopifyAssignedCategoryLabel(
+  categories: readonly {
+    categoryKey: string;
+    displayName: string;
+    canonicalUrl: string;
+    discoveryStatus?: string;
+  }[],
+  categoryKeys: readonly string[],
+): string | null {
+  const labels: string[] = [];
+  const keys = [...new Set(categoryKeys)].sort((left, right) => left.localeCompare(right));
+  for (const key of keys) {
+    const category = categories.find((item) => item.categoryKey === key && item.discoveryStatus !== "removed");
+    if (!category) continue;
+    const label = selectableCategoryName(category.displayName, category.canonicalUrl);
+    if (!label || labels.includes(label)) continue;
+    labels.push(label);
+  }
+  return labels.length > 0 ? labels.join(" > ") : null;
+}
+
+function shopifyFamilies(input: {
+  products: readonly ShopifyNormalizedProduct[];
+  categoryKey: string | null;
+  alreadySeen: ReadonlySet<string>;
+  complete: boolean;
+}): MonitorAdapterFamilyRef[] {
+  const seen = new Set<string>();
+  const families: MonitorAdapterFamilyRef[] = [];
+  for (const product of input.products) {
+    // A finished walk is the authoritative collection. Identities carried forward
+    // from a previous partial discovery stay when this walk still contains them.
+    // An unfinished walk keeps the previous dedupe so the same page is not repeated.
+    if (!input.complete && input.alreadySeen.has(product.productId)) continue;
+    if (seen.has(product.productId)) continue;
+    seen.add(product.productId);
+    families.push({
+      familyId: product.productId,
+      productUrl: product.productUrl,
+      categoryKey: input.categoryKey,
+    });
+  }
+  return families;
 }
 
 function extractedProduct(product: ShopifyNormalizedProduct, category: string | null): MonitorExtractedProduct {
@@ -120,13 +172,13 @@ export const shopifyProductionAdapter: MonitorProductionAdapter = {
     });
     rememberShopifyProducts(config.sourceId, walked.products);
     // The collection walk already finished. The worker batch limits extraction, not this universe.
-    const families = walked.products
-      .filter((product) => !input.alreadySeen.has(product.productId))
-      .map((product) => ({
-        familyId: product.productId,
-        productUrl: product.productUrl,
-        categoryKey: input.scope.kind === "category" ? input.scope.categoryKey : null,
-      }));
+    // Identities absent from this walk are not added here.
+    const families = shopifyFamilies({
+      products: walked.products,
+      categoryKey: input.scope.kind === "category" ? input.scope.categoryKey : null,
+      alreadySeen: input.alreadySeen,
+      complete: walked.complete,
+    });
     return {
       ok: true,
       value: {
