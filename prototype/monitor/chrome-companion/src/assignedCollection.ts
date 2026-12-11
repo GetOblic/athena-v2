@@ -11,7 +11,17 @@ import {
   type ListingCompletionDiagnostic,
   type PopularityCoverageDiagnostic,
 } from "@/lib/monitor/coverageDiagnostic";
-import { mergeVariantEvidence } from "@/lib/monitor/variantEvidence";
+import { mergeVariantEvidence, type VariantEvidence } from "@/lib/monitor/variantEvidence";
+import {
+  createBrowserAcquisitionCounter,
+  type BrowserAcquisitionEconomics,
+  type BrowserNavigationPurpose,
+} from "@/services/monitor/acquisitionEconomics";
+import {
+  mergeRecoveredColorVariants,
+  planSfraColorRecovery,
+  type SfraAdvertisedColor,
+} from "@/services/monitor/sfraColorRecovery";
 import { MONITOR_LIMITS } from "../../limits";
 import { accessBlockReason, collectCategoryGridLinks } from "./access";
 import {
@@ -21,6 +31,7 @@ import {
   type AssignedStop,
 } from "./collectionPlan";
 import type { FamilyObservation } from "./model";
+import { registeredSfraSourceId } from "./sfraProductRead";
 import { bestFamilyCardPosition, collectSfraPopularity, popularityNotProvided } from "./popularityListing";
 import {
   ACQUISITION_TIMEOUTS_MS,
@@ -29,14 +40,24 @@ import {
   timeoutWithinDeadline,
 } from "./requestBounds";
 
-export type PageRead = { status: number; html: string; url: string };
-export type ProductRead = { observation: FamilyObservation } | { error: string } | { blocked: string };
+export type PageRead = { status: number; html: string; url: string; fetchAttempts?: number };
+export type ProductRead =
+  | {
+      observation: FamilyObservation;
+      /** Colors the retailer exposed on this page, including a null URL when none was published. */
+      advertisedColors?: readonly SfraAdvertisedColor[];
+      pageColorId?: string | null;
+    }
+  | { error: string }
+  | { blocked: string };
 
 export type AssignedCollectionResult = {
   stop: AssignedStop;
   completeCategoryCoverage: boolean;
   families: FamilyObservation[];
   errors: Array<{ url: string; message: string }>;
+  /** Measured collector opens for this walk. Total network traffic is not included. */
+  browserAcquisition: BrowserAcquisitionEconomics;
   categories: Array<{
     categoryUrl: string;
     categoryId: string | null;
@@ -115,6 +136,55 @@ function absorbColorPage(target: FamilyObservation, next: FamilyObservation): vo
   }
 }
 
+function rememberAdvertisedColors(stored: SfraAdvertisedColor[], incoming: readonly SfraAdvertisedColor[]): void {
+  const byId = new Map(stored.map((color) => [color.id, color]));
+  for (const color of incoming) {
+    const id = color.id.trim();
+    if (!id) continue;
+    const current = byId.get(id);
+    if (!current) {
+      const next = { id, name: color.name, publicUrl: color.publicUrl };
+      stored.push(next);
+      byId.set(id, next);
+      continue;
+    }
+    if (!current.publicUrl && color.publicUrl) current.publicUrl = color.publicUrl;
+  }
+}
+
+function observationVariants(family: FamilyObservation): VariantEvidence[] {
+  return (family.variants ?? []).flatMap((variant) => {
+    if (!variant.colorId) return [];
+    return [
+      {
+        colorId: variant.colorId,
+        optionId: variant.optionId,
+        lengthId: variant.lengthId,
+        state: variant.state,
+        ...(variant.observedAt ? { observedAt: variant.observedAt } : {}),
+      },
+    ];
+  });
+}
+
+function applyRecoveredVariants(family: FamilyObservation, variants: readonly VariantEvidence[]): void {
+  if (variants.length === 0) return;
+  family.variants = variants.map((variant) => ({
+    colorId: variant.colorId,
+    optionId: variant.optionId,
+    lengthId: variant.lengthId ?? null,
+    state: variant.state,
+    ...(variant.observedAt ? { observedAt: variant.observedAt } : {}),
+  }));
+}
+
+function openedColorId(read: Extract<ProductRead, { observation: FamilyObservation }>): string | null {
+  if (typeof read.pageColorId === "string" && read.pageColorId.trim()) return read.pageColorId.trim();
+  const ids = new Set(observationVariants(read.observation).map((variant) => variant.colorId));
+  if (ids.size === 1) return [...ids][0] ?? null;
+  return null;
+}
+
 export async function runAssignedCollection(input: {
   categoryUrls: readonly string[];
   retailerId: string;
@@ -147,6 +217,10 @@ export async function runAssignedCollection(input: {
   const errors: Array<{ url: string; message: string }> = [];
   const reports: AssignedCollectionResult["categories"] = [];
   let requests = 0;
+  const economics = createBrowserAcquisitionCounter();
+  const knownColors = new Map<string, SfraAdvertisedColor[]>();
+  const colorAttempts = new Map<string, number>();
+  const blockedColorUrls = new Map<string, string[]>();
   let safetyBoundHit = false;
   let unresolvedContinuation = false;
   let accessDenied = false;
@@ -202,6 +276,81 @@ export async function runAssignedCollection(input: {
     }
   };
 
+  const openPage = async (url: string, purpose: BrowserNavigationPurpose) => {
+    const started = now();
+    const kind = purpose === "listing" || purpose === "popularity" ? "listing" : "product";
+    try {
+      const page = await readPage(url, kind);
+      const attempts = typeof page.fetchAttempts === "number" ? page.fetchAttempts : null;
+      economics.recordNavigation(purpose, Math.max(0, now() - started), attempts);
+      return page;
+    } catch (error) {
+      const attempts = isAcquisitionRequestError(error) ? (error.fetchAttempts ?? null) : null;
+      economics.recordNavigation(purpose, Math.max(0, now() - started), attempts);
+      throw error;
+    }
+  };
+
+  const recoverMissingColors = async (family: FamilyObservation, read: Extract<ProductRead, { observation: FamilyObservation }>) => {
+    const sourceId = registeredSfraSourceId(input.retailerId);
+    const advertised = read.advertisedColors;
+    if (!sourceId || !family.familyId || !advertised || advertised.length === 0) return;
+    const key = family.familyId;
+    const known = knownColors.get(key) ?? [];
+    rememberAdvertisedColors(known, advertised);
+    knownColors.set(key, known);
+    const observed = observationVariants(family).map((variant) => variant.colorId);
+    const selected = openedColorId(read);
+    if (selected) observed.push(selected);
+    const blocked = blockedColorUrls.get(key) ?? [];
+    const plan = planSfraColorRecovery({
+      sourceId,
+      familyId: family.familyId,
+      knownColors: known,
+      observedColorIds: observed,
+      blockedUrls: blocked,
+      priorAttempts: colorAttempts.get(key) ?? 0,
+    });
+    economics.recordConfirmedReuse(plan.outcomes.filter((outcome) => outcome.code === "already_observed").length);
+    for (const attempt of plan.attempts) {
+      if (now() >= deadlineAt) break;
+      let page: PageRead;
+      try {
+        page = await openPage(attempt.url, "additional_color");
+      } catch (error) {
+        if (!isAcquisitionRequestError(error)) throw error;
+        blocked.push(attempt.url);
+        colorAttempts.set(key, (colorAttempts.get(key) ?? 0) + 1);
+        continue;
+      }
+      colorAttempts.set(key, (colorAttempts.get(key) ?? 0) + 1);
+      const denied = accessBlockReason(page.status, page.html);
+      if (denied || page.status < 200 || page.status >= 300) {
+        blocked.push(attempt.url);
+        continue;
+      }
+      const recovered = input.readProduct(page.html, page.url);
+      if ("blocked" in recovered || "error" in recovered || recovered.observation.retailer !== input.retailerId) {
+        blocked.push(attempt.url);
+        continue;
+      }
+      if (recovered.advertisedColors) rememberAdvertisedColors(known, recovered.advertisedColors);
+      const merged = mergeRecoveredColorVariants({
+        existing: observationVariants(family),
+        colorId: attempt.colorId,
+        reachable: true,
+        pageColorId: openedColorId(recovered),
+        pageVariants: observationVariants(recovered.observation),
+      });
+      if (merged.code !== "recovered") {
+        blocked.push(attempt.url);
+        continue;
+      }
+      applyRecoveredVariants(family, merged.variants);
+    }
+    blockedColorUrls.set(key, blocked);
+  };
+
   const stopRequested = async () => {
     const timeoutMs = timeoutWithinDeadline(timeouts.sessionMs, deadlineAt, now());
     try {
@@ -244,7 +393,7 @@ export async function runAssignedCollection(input: {
           popularityRequests += 1;
           requests += 1;
           if (requests >= bounds.maxRequests) throw new Error("request bound");
-          return readPage(url, "listing");
+          return openPage(url, "popularity");
         },
       }).catch(() => null);
       popularity = walk?.listing ?? null;
@@ -295,7 +444,7 @@ export async function runAssignedCollection(input: {
       note("listing", pageUrl);
       let page: PageRead;
       try {
-        page = await readPage(pageUrl, "listing");
+        page = await openPage(pageUrl, "listing");
       } catch (error) {
         if (!isAcquisitionRequestError(error)) throw error;
         unreliableRead = true;
@@ -347,7 +496,7 @@ export async function runAssignedCollection(input: {
         requests += 1;
         let product: PageRead;
         try {
-          product = await readPage(productUrl, "product");
+          product = await openPage(productUrl, "product_page");
         } catch (error) {
           if (!isAcquisitionRequestError(error)) throw error;
           unreliableRead = true;
@@ -412,6 +561,8 @@ export async function runAssignedCollection(input: {
             pendingKeys.add(key);
           }
         }
+        const heldFamily = held.get(key);
+        if (heldFamily) await recoverMissingColors(heldFamily.family, read);
         if (pending.length >= 10) await flush();
         if (batchRejected) break;
       }
@@ -507,6 +658,7 @@ export async function runAssignedCollection(input: {
     completeCategoryCoverage: classified.completeCategoryCoverage,
     families,
     errors,
+    browserAcquisition: economics.snapshot(),
     categories: reports,
   };
 }

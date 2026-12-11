@@ -102,6 +102,7 @@ function progressFrom(job: MonitorJob, now: string, patch: Partial<MonitorProgre
       : job.progress.acquisitionEconomics
         ? { acquisitionEconomics: job.progress.acquisitionEconomics }
         : {}),
+    ...(job.progress.browserAcquisition ? { browserAcquisition: job.progress.browserAcquisition } : {}),
   };
   return retainWeeklyEvidence(rebuilt, job.progress);
 }

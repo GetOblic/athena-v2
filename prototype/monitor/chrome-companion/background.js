@@ -128,7 +128,7 @@
   }
 
   // lib/monitor/companionCommandProtocol.ts
-  var COMPANION_VERSION = "0.4.1";
+  var COMPANION_VERSION = "0.4.2";
   var COMPANION_PROTOCOL_VERSION = 1;
 
   // prototype/monitor/chrome-companion/src/interaction.ts
@@ -2095,10 +2095,11 @@
     categories: 15e3
   };
   var AcquisitionRequestError = class extends Error {
-    constructor(kind) {
+    constructor(kind, fetchAttempts) {
       super(kind === "timeout" ? "REQUEST_TIMEOUT" : "REQUEST_NETWORK");
       this.name = "AcquisitionRequestError";
       this.kind = kind;
+      if (typeof fetchAttempts === "number") this.fetchAttempts = fetchAttempts;
     }
   };
   function isAcquisitionRequestError(error) {

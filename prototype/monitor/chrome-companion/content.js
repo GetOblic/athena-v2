@@ -51,6 +51,488 @@
     return null;
   }
 
+  // prototype/monitor/chrome-companion/src/assignmentState.ts
+  var PHASE_RANK = {
+    idle: 0,
+    collecting: 1,
+    finalizing: 2,
+    settled: 3
+  };
+  function assignmentStorageKey(jobId, sourceId) {
+    return `athenaCompanionLive:${jobId}:${sourceId}`;
+  }
+  function text(value) {
+    return typeof value === "string" && value.trim() ? value : null;
+  }
+  function count(value) {
+    return typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.floor(value) : 0;
+  }
+  function parseAssignmentProgress(value) {
+    if (!value || typeof value !== "object") return null;
+    const record = value;
+    if (typeof record.jobId !== "string" || !record.jobId) return null;
+    if (typeof record.sourceId !== "string" || !record.sourceId) return null;
+    const phase = record.phase === "collecting" || record.phase === "finalizing" || record.phase === "settled" ? record.phase : "idle";
+    const prior = record.priorOutcome === "complete" || record.priorOutcome === "limited" || record.priorOutcome === "failed" ? record.priorOutcome : null;
+    return {
+      jobId: record.jobId,
+      sourceId: record.sourceId,
+      generation: typeof record.generation === "number" && Number.isFinite(record.generation) ? record.generation : 0,
+      phase,
+      collected: count(record.collected),
+      executionCollected: count(record.executionCollected),
+      serverStatus: text(record.serverStatus),
+      nextUrl: text(record.nextUrl),
+      nextRetailer: text(record.nextRetailer),
+      priorOutcome: prior,
+      monitorName: text(record.monitorName)
+    };
+  }
+  function commitAssignmentProgress(existing, update2) {
+    const current = parseAssignmentProgress(existing);
+    if (current && current.jobId === update2.jobId && current.sourceId === update2.sourceId) {
+      if (current.generation > update2.generation) return null;
+      if (current.generation === update2.generation && PHASE_RANK[current.phase] > PHASE_RANK[update2.phase]) return null;
+    }
+    return update2;
+  }
+
+  // lib/monitor/coverageDiagnostic.ts
+  var NATURAL = /* @__PURE__ */ new Set(["declared_count", "earlier_page", "disabled_pager", "natural_end"]);
+  function coverageReason(input) {
+    if (input.accessDenied) return "access_denied";
+    if (input.requestTimeouts > 0) return "request_timeout";
+    if (input.extractionFailures > 0) return "extraction_failure";
+    if (input.paginationSafetyBound) return "pagination_safety_bound";
+    if (input.requestSafetyBound) return "request_safety_bound";
+    if (input.evidence === "load_more") return "load_more";
+    if (input.evidence === "declared_mismatch") return "declared_mismatch";
+    if (input.evidence === "declared_conflict") return "declared_conflict";
+    if (input.naturalEnd && input.evidence != null && NATURAL.has(input.evidence)) return "natural_end";
+    return "unconfirmed_natural_end";
+  }
+
+  // lib/monitor/variantEvidence.ts
+  var MERGED_VARIANT_LIMIT = 80;
+  var VARIANT_EVIDENCE_STATES = ["AVAILABLE", "UNAVAILABLE", "UNKNOWN", "CONFLICTING"];
+  function variantEvidenceKey(fact) {
+    return `${fact.colorId}\0${fact.optionId}\0${fact.lengthId ?? ""}`;
+  }
+  function isState(value) {
+    return typeof value === "string" && VARIANT_EVIDENCE_STATES.includes(value);
+  }
+  function explicitStates(state) {
+    if (state === "AVAILABLE" || state === "UNAVAILABLE") return [state];
+    if (state === "CONFLICTING") return ["AVAILABLE", "UNAVAILABLE"];
+    return [];
+  }
+  function earlierTimestamp(left, right) {
+    const leftMs = left ? Date.parse(left) : Number.NaN;
+    const rightMs = right ? Date.parse(right) : Number.NaN;
+    if (!Number.isFinite(leftMs)) return Number.isFinite(rightMs) ? right : void 0;
+    if (!Number.isFinite(rightMs)) return left;
+    return leftMs <= rightMs ? left : right;
+  }
+  function normalize(fact) {
+    const values = fact.state === "CONFLICTING" ? ["AVAILABLE", "UNAVAILABLE"] : void 0;
+    return {
+      colorId: fact.colorId,
+      optionId: fact.optionId,
+      ...fact.lengthId ? { lengthId: fact.lengthId } : {},
+      state: fact.state,
+      ...values ? { values } : {},
+      ...fact.observedAt ? { observedAt: fact.observedAt } : {}
+    };
+  }
+  function combine(current, incoming) {
+    const union = /* @__PURE__ */ new Set([...explicitStates(current.state), ...explicitStates(incoming.state)]);
+    let state = "UNKNOWN";
+    if (union.size > 1) state = "CONFLICTING";
+    else if (union.size === 1) state = [...union][0] ?? "UNKNOWN";
+    return normalize({
+      colorId: current.colorId,
+      optionId: current.optionId,
+      lengthId: current.lengthId ?? incoming.lengthId,
+      state,
+      observedAt: earlierTimestamp(current.observedAt, incoming.observedAt)
+    });
+  }
+  function readable(value, observedAt) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+    const record = value;
+    if (typeof record.colorId !== "string" || record.colorId.length === 0) return null;
+    if (typeof record.optionId !== "string" || record.optionId.length === 0) return null;
+    if (!isState(record.state)) return null;
+    const lengthId = record.lengthId == null ? null : record.lengthId;
+    if (lengthId != null && typeof lengthId !== "string") return null;
+    const stamped = typeof record.observedAt === "string" && Number.isFinite(Date.parse(record.observedAt)) ? record.observedAt : observedAt;
+    return normalize({
+      colorId: record.colorId,
+      optionId: record.optionId,
+      lengthId,
+      state: record.state,
+      ...stamped ? { observedAt: stamped } : {}
+    });
+  }
+  function mergeVariantEvidence(existing, incoming, incomingObservedAt) {
+    const byKey = /* @__PURE__ */ new Map();
+    const absorb = (fact) => {
+      const key = variantEvidenceKey(fact);
+      const current = byKey.get(key);
+      if (!current) {
+        if (byKey.size >= MERGED_VARIANT_LIMIT) return;
+        byKey.set(key, fact);
+        return;
+      }
+      byKey.set(key, combine(current, fact));
+    };
+    for (const item of existing) {
+      const fact = readable(item);
+      if (fact) absorb(fact);
+    }
+    for (const item of incoming) {
+      const fact = readable(item, incomingObservedAt);
+      if (fact) absorb(fact);
+    }
+    return [...byKey.values()].sort((left, right) => variantEvidenceKey(left).localeCompare(variantEvidenceKey(right)));
+  }
+
+  // services/monitor/acquisitionEconomics.ts
+  var ACQUISITION_ECONOMICS_VERSION = 1;
+  function whole(value) {
+    return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 1e9;
+  }
+  function createBrowserAcquisitionCounter() {
+    const state = {
+      listingAttempts: 0,
+      popularityAttempts: 0,
+      productPageAttempts: 0,
+      additionalColorAttempts: 0,
+      confirmedReuse: 0,
+      acquisitionDurationMs: 0,
+      fetches: 0,
+      transportKnown: true
+    };
+    return {
+      recordNavigation(purpose, durationMs, fetchAttempts) {
+        if (purpose === "listing") state.listingAttempts += 1;
+        else if (purpose === "popularity") state.popularityAttempts += 1;
+        else if (purpose === "product_page") state.productPageAttempts += 1;
+        else state.additionalColorAttempts += 1;
+        state.acquisitionDurationMs += guardCount(durationMs);
+        if (!state.transportKnown) return;
+        if (typeof fetchAttempts !== "number" || !Number.isInteger(fetchAttempts) || fetchAttempts < 1) {
+          state.transportKnown = false;
+          return;
+        }
+        const next2 = state.fetches + fetchAttempts;
+        if (!whole(next2)) {
+          state.transportKnown = false;
+          return;
+        }
+        state.fetches = next2;
+      },
+      recordConfirmedReuse(count3) {
+        state.confirmedReuse += guardCount(count3);
+      },
+      snapshot() {
+        const browserNavigation = state.listingAttempts + state.popularityAttempts + state.productPageAttempts + state.additionalColorAttempts;
+        const transportKnown = state.transportKnown && whole(state.fetches) && state.fetches >= browserNavigation;
+        return {
+          version: ACQUISITION_ECONOMICS_VERSION,
+          channel: "browser",
+          listingAttempts: state.listingAttempts,
+          popularityAttempts: state.popularityAttempts,
+          productPageAttempts: state.productPageAttempts,
+          additionalColorAttempts: state.additionalColorAttempts,
+          browserNavigation,
+          collectorFetches: transportKnown ? state.fetches : "NOT_RECORDED",
+          retries: transportKnown ? state.fetches - browserNavigation : "NOT_RECORDED",
+          confirmedReuse: state.confirmedReuse,
+          acquisitionDurationMs: state.acquisitionDurationMs,
+          networkTraffic: "NOT_RECORDED"
+        };
+      }
+    };
+  }
+  function guardCount(value) {
+    if (!Number.isFinite(value) || value <= 0) return 0;
+    return Math.floor(value);
+  }
+
+  // services/monitor/shopifyConfig.ts
+  var PAMELA_SCOTT_COLLECTION_HANDLES = [
+    "jackets",
+    "knits-jumpers",
+    "coats-outer-wear",
+    "dresses",
+    "bodywarmers-and-gilets",
+    "hoodies-and-sweatshirts",
+    "tops",
+    "blouses-shirts",
+    "cardigans",
+    "blazers",
+    "joggers",
+    "trousers",
+    "jeans",
+    "co-ords",
+    "jumpsuits",
+    "leggings",
+    "skirts",
+    "swimwear",
+    "shorts",
+    "lingerie"
+  ];
+
+  // services/monitor/monitorSources.ts
+  var MONITOR_SOURCES = [
+    {
+      id: "toscane",
+      displayName: "Toscane",
+      registrableDomain: "toscane-boutique.fr",
+      adapter: "solusquare",
+      productionAccess: "feasible",
+      blockedReason: null,
+      acquisitionMode: "SERVER"
+    },
+    {
+      id: "armand-thiery",
+      displayName: "Armand Thiery",
+      registrableDomain: "armandthiery.fr",
+      adapter: "solusquare",
+      productionAccess: "feasible",
+      blockedReason: null,
+      acquisitionMode: "SERVER"
+    },
+    {
+      id: "pamela-scott",
+      displayName: "Pamela Scott",
+      registrableDomain: "pamelascott.com",
+      adapter: "shopify",
+      productionAccess: "feasible",
+      blockedReason: null,
+      acquisitionMode: "SERVER"
+    },
+    {
+      id: "breal",
+      displayName: "Bréal",
+      registrableDomain: "breal.net",
+      adapter: "sfra",
+      productionAccess: "blocked",
+      blockedReason: "PRODUCTION_ACCESS_BLOCKED",
+      acquisitionMode: "BROWSER_COMPANION"
+    },
+    {
+      id: "bonobo",
+      displayName: "Bonobo",
+      registrableDomain: "bonoboplanet.com",
+      adapter: "sfra",
+      productionAccess: "blocked",
+      blockedReason: "PRODUCTION_ACCESS_BLOCKED",
+      acquisitionMode: "BROWSER_COMPANION"
+    },
+    {
+      id: "cache-cache",
+      displayName: "Cache Cache",
+      registrableDomain: "cache-cache.fr",
+      adapter: "sfra",
+      productionAccess: "blocked",
+      blockedReason: "PRODUCTION_ACCESS_BLOCKED",
+      acquisitionMode: "BROWSER_COMPANION"
+    }
+  ];
+  var BY_ID = new Map(MONITOR_SOURCES.map((source) => [source.id, source]));
+  var HARD_DENY = [
+    /\/on\/demandware\.store\//i,
+    /product-variation/i,
+    /[?&]dwvar_/i,
+    /[?&]q=/i,
+    /[?&]pid=/i,
+    /[?&]cgid=/i,
+    /[?&]pmin=/i,
+    /[?&]pmax=/i,
+    /[?&]prefn\d*=/i,
+    /[?&]prefv\d*=/i,
+    /[?&]variantid=/i,
+    /\/e_commerce\/xml\//i,
+    /\+/
+  ];
+  function getMonitorSource(sourceId) {
+    return BY_ID.get(sourceId) ?? null;
+  }
+  function hostMatchesRegistrableDomain(hostname, registrableDomain) {
+    const host = hostname.toLowerCase().replace(/\.$/, "");
+    return host === registrableDomain || host.endsWith(`.${registrableDomain}`);
+  }
+  function isHardDeniedMonitorUrl(rawUrl) {
+    return HARD_DENY.some((pattern) => pattern.test(rawUrl));
+  }
+
+  // services/monitor/canonicalProductUrl.ts
+  var CANONICAL_PRODUCT_LINK_CHECK = "static";
+  var SFRA_PRODUCT = /-\d{12,}\.html$/i;
+  var SFRA_CATEGORY = /-(?:sc|c|tp)_[0-9a-z]+$/i;
+  var SOLUSQUARE_PRODUCT = /-p-(\d+)-coul-(\d+)\.htm$/i;
+  var SOLUSQUARE_LISTING = /-(?:c-\d+|cl-\d+|page-\d+|tp-\d+|s-\d+)\.htm$/i;
+  var SHOPIFY_PRODUCT = /^\/products\/[a-z0-9]+(?:-[a-z0-9]+)*$/i;
+  var TRACKING_KEY = /^(?:utm_|fbclid$|gclid$|mc_|session$|sid$|ref$)/i;
+  function malformedQuery(rawUrl) {
+    const queryStart = rawUrl.indexOf("?");
+    if (queryStart < 0) return false;
+    const hashStart = rawUrl.indexOf("#", queryStart);
+    const search = rawUrl.slice(queryStart + 1, hashStart < 0 ? void 0 : hashStart);
+    if (search.includes("?")) return true;
+    if (!search) return false;
+    if (search.startsWith("&") || search.endsWith("&") || search.includes("&&")) return true;
+    for (const part of search.split("&")) {
+      if (!part) return true;
+      const eq2 = part.indexOf("=");
+      const key = eq2 < 0 ? part : part.slice(0, eq2);
+      const value = eq2 < 0 ? null : part.slice(eq2 + 1);
+      if (!key || value === "") return true;
+    }
+    return false;
+  }
+  function withoutTracking(parsed) {
+    const drop = [];
+    parsed.searchParams.forEach((_value, key) => {
+      if (TRACKING_KEY.test(key)) drop.push(key);
+    });
+    for (const key of drop) parsed.searchParams.delete(key);
+    parsed.hash = "";
+    parsed.username = "";
+    parsed.password = "";
+    parsed.hostname = parsed.hostname.toLowerCase();
+    let href = parsed.toString();
+    if (parsed.pathname !== "/" && href.endsWith("/")) href = href.slice(0, -1);
+    return href;
+  }
+  function product(url) {
+    return { state: "product", url, check: CANONICAL_PRODUCT_LINK_CHECK };
+  }
+  function rejected(reason) {
+    return { state: "rejected", reason, check: CANONICAL_PRODUCT_LINK_CHECK };
+  }
+  function canonicalProductLink(sourceId, rawUrl, familyId) {
+    const source = getMonitorSource(sourceId);
+    if (!source || typeof rawUrl !== "string" || !rawUrl.trim()) {
+      return { state: "unrecognized", check: CANONICAL_PRODUCT_LINK_CHECK };
+    }
+    if (malformedQuery(rawUrl.trim())) return rejected("malformed_query");
+    let parsed;
+    try {
+      parsed = new URL(rawUrl.trim());
+    } catch {
+      return rejected("invalid");
+    }
+    if (parsed.protocol !== "https:" || parsed.username || parsed.password) return rejected("invalid");
+    if (!hostMatchesRegistrableDomain(parsed.hostname, source.registrableDomain)) return rejected("wrong_origin");
+    if (isHardDeniedMonitorUrl(parsed.toString())) return rejected("hard_denied");
+    const path = decodeURIComponent(parsed.pathname);
+    const url = withoutTracking(parsed);
+    if (source.adapter === "shopify") {
+      if (/^\/collections(?:\/|$)/i.test(path)) return rejected("category_page");
+      if (!SHOPIFY_PRODUCT.test(path)) return { state: "unrecognized", check: CANONICAL_PRODUCT_LINK_CHECK };
+      return product(url);
+    }
+    if (source.adapter === "sfra") {
+      if (SFRA_PRODUCT.test(path)) {
+        const sku = path.match(/-(\d{12,})\.html$/i)?.[1] ?? "";
+        if (familyId && !sku.startsWith(familyId)) return rejected("identity_mismatch");
+        return product(url);
+      }
+      if (SFRA_CATEGORY.test(path)) return rejected("category_page");
+      return { state: "unrecognized", check: CANONICAL_PRODUCT_LINK_CHECK };
+    }
+    const solusquare = path.match(SOLUSQUARE_PRODUCT);
+    if (solusquare) {
+      if (familyId && solusquare[1] !== familyId) return rejected("identity_mismatch");
+      return product(url);
+    }
+    if (SOLUSQUARE_LISTING.test(path)) return rejected("category_page");
+    return { state: "unrecognized", check: CANONICAL_PRODUCT_LINK_CHECK };
+  }
+
+  // services/monitor/sfraColorRecovery.ts
+  var SFRA_COLOR_RECOVERY_ATTEMPT_LIMIT = 4;
+  function unique(values) {
+    const seen = /* @__PURE__ */ new Set();
+    const result = [];
+    for (const value of values) {
+      const id = value.trim();
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      result.push(id);
+    }
+    return result;
+  }
+  function acceptableProductUrl(sourceId, rawUrl, familyId) {
+    if (!rawUrl) return null;
+    const link = canonicalProductLink(sourceId, rawUrl, familyId);
+    return link.state === "product" ? link.url : null;
+  }
+  function planSfraColorRecovery(input) {
+    const observed = new Set(unique(input.observedColorIds));
+    const blocked = new Set((input.blockedUrls ?? []).map((url) => acceptableProductUrl(input.sourceId, url, input.familyId ?? null) ?? url));
+    const limit = input.attemptLimit ?? SFRA_COLOR_RECOVERY_ATTEMPT_LIMIT;
+    const remaining = Math.max(0, limit - Math.max(0, input.priorAttempts ?? 0));
+    const outcomes = [];
+    const attempts = [];
+    const seen = /* @__PURE__ */ new Set();
+    for (const color of input.knownColors) {
+      const id = color.id.trim();
+      if (!id) continue;
+      if (seen.has(id)) {
+        outcomes.push({ colorId: id, code: "duplicate_identity" });
+        continue;
+      }
+      seen.add(id);
+      if (observed.has(id)) {
+        outcomes.push({ colorId: id, code: "already_observed" });
+        continue;
+      }
+      const url = acceptableProductUrl(input.sourceId, color.publicUrl, input.familyId ?? null);
+      if (!url) {
+        outcomes.push({ colorId: id, code: "no_public_url" });
+        continue;
+      }
+      if (blocked.has(url)) {
+        outcomes.push({ colorId: id, code: "inaccessible", url });
+        continue;
+      }
+      if (attempts.length >= remaining) {
+        outcomes.push({ colorId: id, code: "attempt_limit", url });
+        continue;
+      }
+      attempts.push({ colorId: id, name: color.name, url });
+      outcomes.push({ colorId: id, code: "scheduled", url });
+    }
+    return { attempts, outcomes, requestCount: attempts.length };
+  }
+  function mergeRecoveredColorVariants(input) {
+    if (!input.reachable) return { variants: [...input.existing], code: "inaccessible" };
+    if (input.pageColorId !== input.colorId) return { variants: [...input.existing], code: "identity_mismatch" };
+    const incoming = input.pageVariants.filter((variant) => variant.colorId === input.colorId);
+    return {
+      variants: mergeVariantEvidence(input.existing, incoming),
+      code: "recovered"
+    };
+  }
+
+  // prototype/monitor/limits.ts
+  var MONITOR_LIMITS = {
+    maxFamilies: 20,
+    maxListingPages: 2,
+    maxProductUrls: 80,
+    maxRequests: 40,
+    maxConcurrency: 1,
+    delayMs: 400,
+    pageTimeoutMs: 2e4,
+    siteDeadlineMs: 8 * 6e4,
+    maxHtmlBytes: 4e6,
+    maxTextLength: 300
+  };
+
   // ../athena-v3-monitor-5/node_modules/cheerio/dist/browser/static.js
   var static_exports = {};
   __export(static_exports, {
@@ -60,7 +542,7 @@
     merge: () => merge,
     parseHTML: () => parseHTML,
     root: () => root,
-    text: () => text,
+    text: () => text2,
     xml: () => xml
   });
 
@@ -1873,7 +2355,7 @@
     const options = { ...this._options, xmlMode: true };
     return render2(this, dom, options);
   }
-  function text(elements) {
+  function text2(elements) {
     const elems = elements !== null && elements !== void 0 ? elements : this ? this.root() : [];
     let ret = "";
     for (let i = 0; i < elems.length; i++) {
@@ -3635,7 +4117,7 @@
       return !xmlMode && rboolean.test(name) ? name : elem.attribs[name];
     }
     if (elem.name === "option" && name === "value") {
-      return text(elem.children);
+      return text2(elem.children);
     }
     if (elem.name === "input" && (elem.attribs["type"] === "radio" || elem.attribs["type"] === "checkbox") && name === "value") {
       return "on";
@@ -3864,7 +4346,7 @@
           }
           return this;
         }
-        return this.attr("multiple") ? option.toArray().map((el) => text(el.children)) : option.attr("value");
+        return this.attr("multiple") ? option.toArray().map((el) => text2(el.children)) : option.attr("value");
       }
       case "button":
       case "input":
@@ -5864,7 +6346,7 @@
     prependTo: () => prependTo,
     remove: () => remove,
     replaceWith: () => replaceWith,
-    text: () => text2,
+    text: () => text3,
     toString: () => toString,
     unwrap: () => unwrap,
     wrap: () => wrap,
@@ -6208,12 +6690,12 @@
   function toString() {
     return this._render(this);
   }
-  function text2(str) {
+  function text3(str) {
     if (str === void 0) {
-      return text(this);
+      return text2(this);
     }
     if (typeof str === "function") {
-      return domEach(this, (el, i) => this._make(el).text(str.call(el, i, text([el]))));
+      return domEach(this, (el, i) => this._make(el).text(str.call(el, i, text2([el]))));
     }
     return domEach(this, (el) => {
       if (!hasChildren(el))
@@ -14733,6 +15215,307 @@
   var parse5 = getParse((content, options, isDocument2, context) => options._useHtmlParser2 ? parseDocument(content, options) : parseWithParse5(content, options, isDocument2, context));
   var load = getLoad(parse5, (dom, options) => options._useHtmlParser2 ? esm_default(dom, options) : renderWithParse5(dom));
 
+  // prototype/monitor/publicPathPolicy.ts
+  var HARD_DENY2 = [
+    /\/on\/demandware\.store\//i,
+    /product-variation/i,
+    /[?&]dwvar_/i,
+    /[?&]q=/i,
+    /[?&]pid=/i,
+    /[?&]cgid=/i,
+    /[?&]pmin=/i,
+    /[?&]pmax=/i,
+    /[?&]prefn\d*=/i,
+    /[?&]prefv\d*=/i,
+    /[?&]variantid=/i,
+    /\/e_commerce\/xml\//i,
+    /\+/
+  ];
+  var SFRA_PRODUCT_PATH = /-\d{12,}\.html$/i;
+  var SFRA_CATEGORY_PATH = /-(?:sc|c|tp)_[0-9a-z]+$/i;
+  function isHardDeniedUrl(rawUrl) {
+    try {
+      const parsed = new URL(rawUrl);
+      const path = `${parsed.pathname}${parsed.search}`;
+      return HARD_DENY2.some((pattern) => pattern.test(path));
+    } catch {
+      return true;
+    }
+  }
+  function classifySfraEntryUrl(rawUrl) {
+    const path = new URL(rawUrl).pathname;
+    if (SFRA_PRODUCT_PATH.test(path)) return "product";
+    if (SFRA_CATEGORY_PATH.test(path)) return "category";
+    return "home";
+  }
+  function canonicalPublicUrl(rawUrl) {
+    try {
+      const parsed = new URL(rawUrl);
+      parsed.hash = "";
+      parsed.username = "";
+      parsed.password = "";
+      const dropKeys = [];
+      parsed.searchParams.forEach((_value, key) => {
+        if (/^(utm_|fbclid|gclid|mc_|session|sid|ref)$/i.test(key) || key.toLowerCase().startsWith("utm_")) {
+          dropKeys.push(key);
+        }
+      });
+      for (const key of dropKeys) parsed.searchParams.delete(key);
+      let href = parsed.toString();
+      if (parsed.pathname !== "/" && href.endsWith("/")) href = href.slice(0, -1);
+      return href;
+    } catch {
+      return null;
+    }
+  }
+
+  // prototype/monitor/chrome-companion/src/retailers.ts
+  var RETAILERS = [
+    {
+      id: "bonoboplanet.com",
+      label: "Bonobo",
+      exportFilename: "bonobo-product-families.json"
+    },
+    {
+      id: "breal.net",
+      label: "Bréal",
+      exportFilename: "breal-product-families.json"
+    },
+    {
+      id: "cache-cache.fr",
+      label: "Cache Cache",
+      exportFilename: "cache-cache-product-families.json"
+    }
+  ];
+  function detectSfraRetailer(hostname) {
+    const host = hostname.toLowerCase().replace(/^www\./, "");
+    return RETAILERS.find((retailer) => retailer.id === host) ?? null;
+  }
+  function supportedRetailerLabelList() {
+    return "Bonobo, Bréal, or Cache Cache";
+  }
+
+  // prototype/monitor/chrome-companion/src/access.ts
+  var TITLE_CHALLENGE = /just a moment|access denied|accès refusé|acces refuse|pardon our interruption|verify you are human|vérifiez que vous êtes humain|are you a human/i;
+  var GIFT_LINK = /carte[\s-]*cadeaux?|e-?carte[\s-]*cadeau|gift[\s-]*cards?|giftcard|ch[eè]que[\s-]*cadeau|bon[\s-]*cadeau/i;
+  var RECO_HEADING = /vous aimerez|recommand|recently viewed|récemment consult|compl[eé]tez votre look|compl[eé]tez le look|produits similaires/i;
+  function accessBlockReason(status, html3) {
+    if (status === 401 || status === 403 || status === 429 || status === 503) {
+      return `The page returned HTTP ${status}. Collection stopped.`;
+    }
+    const title = (html3.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? "").replace(/\s+/g, " ");
+    if (TITLE_CHALLENGE.test(title)) {
+      return "This page is denying access or showing a challenge. Collection stopped.";
+    }
+    const interstitial = /cf-browser-verification|challenge-platform|g-recaptcha|hcaptcha/i.test(html3.slice(0, 2e4));
+    const readable2 = /product-detail|color-attribute|-\d{12,}\.html/i.test(html3);
+    if (interstitial && !readable2) {
+      return "This page is denying access or showing a challenge. Collection stopped.";
+    }
+    return null;
+  }
+  function isGiftCardLink(href, text5, heading) {
+    let path = href;
+    try {
+      path = decodeURIComponent(new URL(href, "https://www.bonoboplanet.com").pathname);
+    } catch {
+      path = href;
+    }
+    return GIFT_LINK.test(path) || GIFT_LINK.test(text5) || GIFT_LINK.test(heading);
+  }
+  function elementTokens(node) {
+    const tokens = [];
+    const className = node.attr("class");
+    if (className) tokens.push(...className.toLowerCase().split(/\s+/).filter(Boolean));
+    const id = node.attr("id");
+    if (id) tokens.push(id.toLowerCase());
+    const role = node.attr("role");
+    if (role) tokens.push(`role:${role.toLowerCase()}`);
+    return tokens;
+  }
+  function isNavigationToken(token) {
+    return token === "role:navigation" || token === "role:contentinfo" || /^(header|footer|nav|navigation|navbar|breadcrumb|main-menu|mega-menu|megamenu|nav-menu|menu-container|main-nav|site-nav|menu)$/.test(
+      token
+    );
+  }
+  function isRecommendationToken(token) {
+    return /recommendation|einstein|cross-?sell|recently-?viewed|complete-the-look|you-may-also|similar-products|product-suggest/.test(
+      token
+    );
+  }
+  function isBannerToken(token) {
+    return /banner/.test(token) && !/product-tile|product-grid|search-results/.test(token);
+  }
+  function isGridToken(token) {
+    return token === "product-grid" || token.startsWith("product-grid") || token === "search-results" || token === "search-result-items" || token === "product-listing" || token === "plp-grid" || token === "products-grid";
+  }
+  function isTileToken(token) {
+    return token === "product-tile" || token.startsWith("product-tile") || token === "grid-tile" || token === "product-item" || token === "product-card" || token === "product-grid__item";
+  }
+  function tagName(node) {
+    const tag = node.prop("tagName");
+    return typeof tag === "string" ? tag.toLowerCase() : "";
+  }
+  function excludedByRegion(tags, tokens) {
+    if (tags.some((tag) => tag === "header" || tag === "nav" || tag === "footer" || tag === "aside")) return true;
+    return tokens.some((token) => isNavigationToken(token) || isRecommendationToken(token) || isBannerToken(token));
+  }
+  function excludedByHeading($2, element) {
+    let current = $2(element);
+    for (let depth = 0; depth < 15 && current.length; depth += 1) {
+      const parent2 = current.parent();
+      if (!parent2.length) break;
+      const parentTokens = elementTokens(parent2);
+      const parentIsGrid = parentTokens.some(isGridToken);
+      const linkInListing = current.closest(".search-results").length > 0;
+      const parentWrapsListing = !parent2.is(".search-results") && parent2.find(".search-results").length > 0 && linkInListing;
+      if (!parentIsGrid && !parentWrapsListing) {
+        const heading = parent2.children("h1, h2, h3, h4").first().text().replace(/\s+/g, " ").trim();
+        if (heading && (RECO_HEADING.test(heading) || GIFT_LINK.test(heading))) return true;
+      }
+      current = parent2;
+    }
+    return false;
+  }
+  function collectCategoryGridLinks(html3, pageUrl) {
+    let page;
+    try {
+      page = new URL(pageUrl);
+    } catch {
+      return [];
+    }
+    const retailer = detectSfraRetailer(page.hostname);
+    if (page.protocol !== "https:" || !retailer) return [];
+    const $2 = load(html3);
+    const seen = /* @__PURE__ */ new Set();
+    const links = [];
+    $2("a[href]").each((_, element) => {
+      const anchor = $2(element);
+      const href = anchor.attr("href") ?? "";
+      if (!href || href.startsWith("#") || /^(javascript|mailto|tel):/i.test(href)) return;
+      const tags = [];
+      const tokens = [];
+      let parent2 = anchor.parent();
+      for (let depth = 0; depth < 40 && parent2.length; depth += 1) {
+        const tag = tagName(parent2);
+        if (tag) tags.push(tag);
+        tokens.push(...elementTokens(parent2));
+        const next2 = parent2.parent();
+        if (!next2.length) break;
+        parent2 = next2;
+      }
+      if (!tokens.some(isGridToken) || !tokens.some(isTileToken)) return;
+      if (excludedByRegion(tags, tokens)) return;
+      if (excludedByHeading($2, element)) return;
+      const text5 = [anchor.text(), anchor.attr("aria-label"), anchor.attr("title"), anchor.find("img").attr("alt")].filter((value) => Boolean(value)).join(" ").replace(/\s+/g, " ").trim();
+      if (isGiftCardLink(href, text5, "")) return;
+      let absolute;
+      try {
+        absolute = new URL(href, pageUrl);
+      } catch {
+        return;
+      }
+      if (absolute.protocol !== "https:" || detectSfraRetailer(absolute.hostname)?.id !== retailer.id) return;
+      absolute.protocol = page.protocol;
+      absolute.host = page.host;
+      const raw = absolute.toString();
+      if (isHardDeniedUrl(raw)) return;
+      try {
+        if (classifySfraEntryUrl(raw) !== "product") return;
+      } catch {
+        return;
+      }
+      const canonical = canonicalPublicUrl(raw);
+      if (!canonical || seen.has(canonical)) return;
+      seen.add(canonical);
+      if (links.length >= MONITOR_LIMITS.maxProductUrls) return;
+      links.push(canonical);
+    });
+    return links;
+  }
+
+  // lib/monitor/categoryLabel.ts
+  var KNOWN_COLLECTION_HANDLES = new Set(PAMELA_SCOTT_COLLECTION_HANDLES);
+  var EMBEDDED_MARKUP = /<(script|style|noscript)\b[^>]*>[\s\S]*?<\/\1>/gi;
+  var CSS_BLOCK = /[^{}]*\{[^{}]*\}/g;
+  var CSS_PROPERTY = /\b(?:display|position|line-height|font-size|font-family|font-weight|letter-spacing|margin(?:-[a-z]+)?|padding(?:-[a-z]+)?|z-index|overflow|visibility|opacity|white-space|text-align|vertical-align|box-sizing|background(?:-[a-z]+)?|border(?:-[a-z]+)?|width|height|min-width|max-width|min-height|max-height|top|left|right|bottom|float|clear|content|transform|transition|animation|flex(?:-[a-z]+)?|grid(?:-[a-z]+)?|color|cursor|pointer-events)\s*:\s*[^;{}\n]+;?/gi;
+  var CSS_ONLY = /^(?:px|rem|em|vh|vw|auto|none|block|absolute|relative|fixed|hidden|inline|flex|grid|inherit|initial|unset)$/i;
+  function isHumanCategoryLabel(text5) {
+    if (!text5 || text5.length > 200) return false;
+    if (/[{}<>]|https?:|www\./i.test(text5)) return false;
+    if (/\b(?:display|position|line-height)\s*:/i.test(text5)) return false;
+    if (CSS_ONLY.test(text5)) return false;
+    const letters = text5.match(new RegExp("\\p{L}", "gu"));
+    return Boolean(letters && letters.length >= 2);
+  }
+  function readableCategoryLabel(raw) {
+    let text5 = raw.replace(EMBEDDED_MARKUP, " ");
+    text5 = text5.replace(CSS_BLOCK, " ");
+    text5 = text5.replace(CSS_PROPERTY, " ");
+    text5 = text5.replace(/\s+/g, " ").trim();
+    if (!isHumanCategoryLabel(text5)) return null;
+    return text5.slice(0, 200);
+  }
+  function categoryLeaf(value) {
+    let path = value;
+    try {
+      path = decodeURIComponent(new URL(value).pathname);
+    } catch {
+      path = value;
+    }
+    return (path.split("/").filter(Boolean).pop() ?? path).replace(/\.html?$/i, "").replace(/-(?:sc|tp|cl|c)[_-][0-9a-z]+$/i, "").trim();
+  }
+  function titleCaseWords(value) {
+    return value.replace(new RegExp("\\p{L}+", "gu"), (word) => word.charAt(0).toLocaleUpperCase() + word.slice(1));
+  }
+  function collectionHandleDisplayLabel(handle) {
+    const normalized = handle.trim().toLowerCase();
+    if (normalized === "co-ords") return "Co-ords";
+    const text5 = normalized.replaceAll("outer-wear", "outerwear");
+    const words = [];
+    for (const token of text5.split("-").filter(Boolean)) {
+      if (token === "and") {
+        words.push("&");
+        continue;
+      }
+      words.push(token.charAt(0).toLocaleUpperCase() + token.slice(1));
+    }
+    const parts = [];
+    for (const word of words) {
+      if (word === "&") {
+        if (parts.length > 0 && parts[parts.length - 1] !== "&") parts.push("&");
+        continue;
+      }
+      if (parts.length > 0 && parts[parts.length - 1] !== "&") parts.push("&");
+      parts.push(word);
+    }
+    return parts.join(" ") || handle;
+  }
+  function knownCollectionHandle(value) {
+    const leaf = categoryLeaf(value).toLowerCase();
+    return KNOWN_COLLECTION_HANDLES.has(leaf) ? leaf : null;
+  }
+  function presentCategoryLabel(value) {
+    const handle = knownCollectionHandle(value);
+    if (handle) return collectionHandleDisplayLabel(handle);
+    const leaf = categoryLeaf(value);
+    const cleaned = leaf.replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
+    if (!cleaned) return value;
+    return titleCaseWords(cleaned);
+  }
+  function labelFromIdentifier(value) {
+    const cleaned = categoryLeaf(value).replace(/[_-]+/g, " ").trim();
+    if (!cleaned) return "";
+    return titleCaseWords(cleaned);
+  }
+  function selectableCategoryName(displayName, canonicalUrl) {
+    const fromName = readableCategoryLabel(displayName);
+    if (fromName) return presentCategoryLabel(fromName);
+    if (!canonicalUrl) return null;
+    const fromUrl = readableCategoryLabel(labelFromIdentifier(canonicalUrl));
+    return fromUrl ? presentCategoryLabel(canonicalUrl) : null;
+  }
+
   // services/monitor/extractionJsonLd.ts
   function asRecord(value) {
     if (!value || typeof value !== "object" || Array.isArray(value)) return null;
@@ -14767,7 +15550,7 @@
       } catch {
       }
     });
-    const product = nodes.find((node) => typeIncludes(node, "Product")) ?? null;
+    const product2 = nodes.find((node) => typeIncludes(node, "Product")) ?? null;
     const breadcrumb = nodes.find((node) => typeIncludes(node, "BreadcrumbList"));
     const breadcrumbNames = [];
     const items = breadcrumb ? breadcrumb.itemListElement : null;
@@ -14777,7 +15560,7 @@
         if (typeof item.name === "string") breadcrumbNames.push(item.name);
       }
     }
-    return { product, breadcrumbNames };
+    return { product: product2, breadcrumbNames };
   }
   function jsonLdString(value) {
     if (typeof value === "string" && value.trim()) return value.trim();
@@ -14789,8 +15572,8 @@
     }
     return null;
   }
-  function jsonLdPrice(product) {
-    const offer = asRecord(product?.offers) ?? (Array.isArray(product?.offers) ? asRecord(product?.offers[0]) : null);
+  function jsonLdPrice(product2) {
+    const offer = asRecord(product2?.offers) ?? (Array.isArray(product2?.offers) ? asRecord(product2?.offers[0]) : null);
     if (!offer) return { price: null, currency: null };
     const raw = offer.price;
     const numeric = typeof raw === "number" ? raw : typeof raw === "string" ? Number(raw) : Number.NaN;
@@ -14800,8 +15583,8 @@
       currency
     };
   }
-  function jsonLdBrand(product) {
-    const brand = product?.brand;
+  function jsonLdBrand(product2) {
+    const brand = product2?.brand;
     if (typeof brand === "string") return brand;
     const record = asRecord(brand);
     return typeof record?.name === "string" ? record.name : null;
@@ -14886,12 +15669,12 @@
   }
   function categoryFromCrumbs(names, productName) {
     const cleaned = names.map((name) => cleanText(name, 80)).filter((name) => Boolean(name));
-    const unique = [];
+    const unique2 = [];
     for (const name of cleaned) {
-      if (unique.at(-1)?.toLocaleLowerCase("fr") === name.toLocaleLowerCase("fr")) continue;
-      unique.push(name);
+      if (unique2.at(-1)?.toLocaleLowerCase("fr") === name.toLocaleLowerCase("fr")) continue;
+      unique2.push(name);
     }
-    const category = unique.filter((name) => {
+    const category = unique2.filter((name) => {
       const key = name.toLocaleLowerCase("fr");
       if (HOME_CRUMBS.has(key)) return false;
       if (productName && key === productName.toLocaleLowerCase("fr")) return false;
@@ -15156,425 +15939,6 @@
     } catch {
       return { exposed: true, confirmed: false };
     }
-  }
-
-  // prototype/monitor/chrome-companion/src/assignmentState.ts
-  var PHASE_RANK = {
-    idle: 0,
-    collecting: 1,
-    finalizing: 2,
-    settled: 3
-  };
-  function assignmentStorageKey(jobId, sourceId) {
-    return `athenaCompanionLive:${jobId}:${sourceId}`;
-  }
-  function text3(value) {
-    return typeof value === "string" && value.trim() ? value : null;
-  }
-  function count(value) {
-    return typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.floor(value) : 0;
-  }
-  function parseAssignmentProgress(value) {
-    if (!value || typeof value !== "object") return null;
-    const record = value;
-    if (typeof record.jobId !== "string" || !record.jobId) return null;
-    if (typeof record.sourceId !== "string" || !record.sourceId) return null;
-    const phase = record.phase === "collecting" || record.phase === "finalizing" || record.phase === "settled" ? record.phase : "idle";
-    const prior = record.priorOutcome === "complete" || record.priorOutcome === "limited" || record.priorOutcome === "failed" ? record.priorOutcome : null;
-    return {
-      jobId: record.jobId,
-      sourceId: record.sourceId,
-      generation: typeof record.generation === "number" && Number.isFinite(record.generation) ? record.generation : 0,
-      phase,
-      collected: count(record.collected),
-      executionCollected: count(record.executionCollected),
-      serverStatus: text3(record.serverStatus),
-      nextUrl: text3(record.nextUrl),
-      nextRetailer: text3(record.nextRetailer),
-      priorOutcome: prior,
-      monitorName: text3(record.monitorName)
-    };
-  }
-  function commitAssignmentProgress(existing, update2) {
-    const current = parseAssignmentProgress(existing);
-    if (current && current.jobId === update2.jobId && current.sourceId === update2.sourceId) {
-      if (current.generation > update2.generation) return null;
-      if (current.generation === update2.generation && PHASE_RANK[current.phase] > PHASE_RANK[update2.phase]) return null;
-    }
-    return update2;
-  }
-
-  // lib/monitor/coverageDiagnostic.ts
-  var NATURAL = /* @__PURE__ */ new Set(["declared_count", "earlier_page", "disabled_pager", "natural_end"]);
-  function coverageReason(input) {
-    if (input.accessDenied) return "access_denied";
-    if (input.requestTimeouts > 0) return "request_timeout";
-    if (input.extractionFailures > 0) return "extraction_failure";
-    if (input.paginationSafetyBound) return "pagination_safety_bound";
-    if (input.requestSafetyBound) return "request_safety_bound";
-    if (input.evidence === "load_more") return "load_more";
-    if (input.evidence === "declared_mismatch") return "declared_mismatch";
-    if (input.evidence === "declared_conflict") return "declared_conflict";
-    if (input.naturalEnd && input.evidence != null && NATURAL.has(input.evidence)) return "natural_end";
-    return "unconfirmed_natural_end";
-  }
-
-  // lib/monitor/variantEvidence.ts
-  var MERGED_VARIANT_LIMIT = 80;
-  var VARIANT_EVIDENCE_STATES = ["AVAILABLE", "UNAVAILABLE", "UNKNOWN", "CONFLICTING"];
-  function variantEvidenceKey(fact) {
-    return `${fact.colorId}\0${fact.optionId}\0${fact.lengthId ?? ""}`;
-  }
-  function isState(value) {
-    return typeof value === "string" && VARIANT_EVIDENCE_STATES.includes(value);
-  }
-  function explicitStates(state) {
-    if (state === "AVAILABLE" || state === "UNAVAILABLE") return [state];
-    if (state === "CONFLICTING") return ["AVAILABLE", "UNAVAILABLE"];
-    return [];
-  }
-  function earlierTimestamp(left, right) {
-    const leftMs = left ? Date.parse(left) : Number.NaN;
-    const rightMs = right ? Date.parse(right) : Number.NaN;
-    if (!Number.isFinite(leftMs)) return Number.isFinite(rightMs) ? right : void 0;
-    if (!Number.isFinite(rightMs)) return left;
-    return leftMs <= rightMs ? left : right;
-  }
-  function normalize(fact) {
-    const values = fact.state === "CONFLICTING" ? ["AVAILABLE", "UNAVAILABLE"] : void 0;
-    return {
-      colorId: fact.colorId,
-      optionId: fact.optionId,
-      ...fact.lengthId ? { lengthId: fact.lengthId } : {},
-      state: fact.state,
-      ...values ? { values } : {},
-      ...fact.observedAt ? { observedAt: fact.observedAt } : {}
-    };
-  }
-  function combine(current, incoming) {
-    const union = /* @__PURE__ */ new Set([...explicitStates(current.state), ...explicitStates(incoming.state)]);
-    let state = "UNKNOWN";
-    if (union.size > 1) state = "CONFLICTING";
-    else if (union.size === 1) state = [...union][0] ?? "UNKNOWN";
-    return normalize({
-      colorId: current.colorId,
-      optionId: current.optionId,
-      lengthId: current.lengthId ?? incoming.lengthId,
-      state,
-      observedAt: earlierTimestamp(current.observedAt, incoming.observedAt)
-    });
-  }
-  function readable(value, observedAt) {
-    if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-    const record = value;
-    if (typeof record.colorId !== "string" || record.colorId.length === 0) return null;
-    if (typeof record.optionId !== "string" || record.optionId.length === 0) return null;
-    if (!isState(record.state)) return null;
-    const lengthId = record.lengthId == null ? null : record.lengthId;
-    if (lengthId != null && typeof lengthId !== "string") return null;
-    const stamped = typeof record.observedAt === "string" && Number.isFinite(Date.parse(record.observedAt)) ? record.observedAt : observedAt;
-    return normalize({
-      colorId: record.colorId,
-      optionId: record.optionId,
-      lengthId,
-      state: record.state,
-      ...stamped ? { observedAt: stamped } : {}
-    });
-  }
-  function mergeVariantEvidence(existing, incoming, incomingObservedAt) {
-    const byKey = /* @__PURE__ */ new Map();
-    const absorb = (fact) => {
-      const key = variantEvidenceKey(fact);
-      const current = byKey.get(key);
-      if (!current) {
-        if (byKey.size >= MERGED_VARIANT_LIMIT) return;
-        byKey.set(key, fact);
-        return;
-      }
-      byKey.set(key, combine(current, fact));
-    };
-    for (const item of existing) {
-      const fact = readable(item);
-      if (fact) absorb(fact);
-    }
-    for (const item of incoming) {
-      const fact = readable(item, incomingObservedAt);
-      if (fact) absorb(fact);
-    }
-    return [...byKey.values()].sort((left, right) => variantEvidenceKey(left).localeCompare(variantEvidenceKey(right)));
-  }
-
-  // prototype/monitor/limits.ts
-  var MONITOR_LIMITS = {
-    maxFamilies: 20,
-    maxListingPages: 2,
-    maxProductUrls: 80,
-    maxRequests: 40,
-    maxConcurrency: 1,
-    delayMs: 400,
-    pageTimeoutMs: 2e4,
-    siteDeadlineMs: 8 * 6e4,
-    maxHtmlBytes: 4e6,
-    maxTextLength: 300
-  };
-
-  // prototype/monitor/publicPathPolicy.ts
-  var HARD_DENY = [
-    /\/on\/demandware\.store\//i,
-    /product-variation/i,
-    /[?&]dwvar_/i,
-    /[?&]q=/i,
-    /[?&]pid=/i,
-    /[?&]cgid=/i,
-    /[?&]pmin=/i,
-    /[?&]pmax=/i,
-    /[?&]prefn\d*=/i,
-    /[?&]prefv\d*=/i,
-    /[?&]variantid=/i,
-    /\/e_commerce\/xml\//i,
-    /\+/
-  ];
-  var SFRA_PRODUCT_PATH = /-\d{12,}\.html$/i;
-  var SFRA_CATEGORY_PATH = /-(?:sc|c|tp)_[0-9a-z]+$/i;
-  function isHardDeniedUrl(rawUrl) {
-    try {
-      const parsed = new URL(rawUrl);
-      const path = `${parsed.pathname}${parsed.search}`;
-      return HARD_DENY.some((pattern) => pattern.test(path));
-    } catch {
-      return true;
-    }
-  }
-  function classifySfraEntryUrl(rawUrl) {
-    const path = new URL(rawUrl).pathname;
-    if (SFRA_PRODUCT_PATH.test(path)) return "product";
-    if (SFRA_CATEGORY_PATH.test(path)) return "category";
-    return "home";
-  }
-  function canonicalPublicUrl(rawUrl) {
-    try {
-      const parsed = new URL(rawUrl);
-      parsed.hash = "";
-      parsed.username = "";
-      parsed.password = "";
-      const dropKeys = [];
-      parsed.searchParams.forEach((_value, key) => {
-        if (/^(utm_|fbclid|gclid|mc_|session|sid|ref)$/i.test(key) || key.toLowerCase().startsWith("utm_")) {
-          dropKeys.push(key);
-        }
-      });
-      for (const key of dropKeys) parsed.searchParams.delete(key);
-      let href = parsed.toString();
-      if (parsed.pathname !== "/" && href.endsWith("/")) href = href.slice(0, -1);
-      return href;
-    } catch {
-      return null;
-    }
-  }
-
-  // prototype/monitor/chrome-companion/src/retailers.ts
-  var RETAILERS = [
-    {
-      id: "bonoboplanet.com",
-      label: "Bonobo",
-      exportFilename: "bonobo-product-families.json"
-    },
-    {
-      id: "breal.net",
-      label: "Bréal",
-      exportFilename: "breal-product-families.json"
-    },
-    {
-      id: "cache-cache.fr",
-      label: "Cache Cache",
-      exportFilename: "cache-cache-product-families.json"
-    }
-  ];
-  function detectSfraRetailer(hostname) {
-    const host = hostname.toLowerCase().replace(/^www\./, "");
-    return RETAILERS.find((retailer) => retailer.id === host) ?? null;
-  }
-  function supportedRetailerLabelList() {
-    return "Bonobo, Bréal, or Cache Cache";
-  }
-
-  // prototype/monitor/chrome-companion/src/access.ts
-  var TITLE_CHALLENGE = /just a moment|access denied|accès refusé|acces refuse|pardon our interruption|verify you are human|vérifiez que vous êtes humain|are you a human/i;
-  var GIFT_LINK = /carte[\s-]*cadeaux?|e-?carte[\s-]*cadeau|gift[\s-]*cards?|giftcard|ch[eè]que[\s-]*cadeau|bon[\s-]*cadeau/i;
-  var RECO_HEADING = /vous aimerez|recommand|recently viewed|récemment consult|compl[eé]tez votre look|compl[eé]tez le look|produits similaires/i;
-  function accessBlockReason(status, html3) {
-    if (status === 401 || status === 403 || status === 429 || status === 503) {
-      return `The page returned HTTP ${status}. Collection stopped.`;
-    }
-    const title = (html3.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? "").replace(/\s+/g, " ");
-    if (TITLE_CHALLENGE.test(title)) {
-      return "This page is denying access or showing a challenge. Collection stopped.";
-    }
-    const interstitial = /cf-browser-verification|challenge-platform|g-recaptcha|hcaptcha/i.test(html3.slice(0, 2e4));
-    const readable2 = /product-detail|color-attribute|-\d{12,}\.html/i.test(html3);
-    if (interstitial && !readable2) {
-      return "This page is denying access or showing a challenge. Collection stopped.";
-    }
-    return null;
-  }
-  function isGiftCardLink(href, text5, heading) {
-    let path = href;
-    try {
-      path = decodeURIComponent(new URL(href, "https://www.bonoboplanet.com").pathname);
-    } catch {
-      path = href;
-    }
-    return GIFT_LINK.test(path) || GIFT_LINK.test(text5) || GIFT_LINK.test(heading);
-  }
-  function elementTokens(node) {
-    const tokens = [];
-    const className = node.attr("class");
-    if (className) tokens.push(...className.toLowerCase().split(/\s+/).filter(Boolean));
-    const id = node.attr("id");
-    if (id) tokens.push(id.toLowerCase());
-    const role = node.attr("role");
-    if (role) tokens.push(`role:${role.toLowerCase()}`);
-    return tokens;
-  }
-  function isNavigationToken(token) {
-    return token === "role:navigation" || token === "role:contentinfo" || /^(header|footer|nav|navigation|navbar|breadcrumb|main-menu|mega-menu|megamenu|nav-menu|menu-container|main-nav|site-nav|menu)$/.test(
-      token
-    );
-  }
-  function isRecommendationToken(token) {
-    return /recommendation|einstein|cross-?sell|recently-?viewed|complete-the-look|you-may-also|similar-products|product-suggest/.test(
-      token
-    );
-  }
-  function isBannerToken(token) {
-    return /banner/.test(token) && !/product-tile|product-grid|search-results/.test(token);
-  }
-  function isGridToken(token) {
-    return token === "product-grid" || token.startsWith("product-grid") || token === "search-results" || token === "search-result-items" || token === "product-listing" || token === "plp-grid" || token === "products-grid";
-  }
-  function isTileToken(token) {
-    return token === "product-tile" || token.startsWith("product-tile") || token === "grid-tile" || token === "product-item" || token === "product-card" || token === "product-grid__item";
-  }
-  function tagName(node) {
-    const tag = node.prop("tagName");
-    return typeof tag === "string" ? tag.toLowerCase() : "";
-  }
-  function excludedByRegion(tags, tokens) {
-    if (tags.some((tag) => tag === "header" || tag === "nav" || tag === "footer" || tag === "aside")) return true;
-    return tokens.some((token) => isNavigationToken(token) || isRecommendationToken(token) || isBannerToken(token));
-  }
-  function excludedByHeading($2, element) {
-    let current = $2(element);
-    for (let depth = 0; depth < 15 && current.length; depth += 1) {
-      const parent2 = current.parent();
-      if (!parent2.length) break;
-      const parentTokens = elementTokens(parent2);
-      const parentIsGrid = parentTokens.some(isGridToken);
-      const linkInListing = current.closest(".search-results").length > 0;
-      const parentWrapsListing = !parent2.is(".search-results") && parent2.find(".search-results").length > 0 && linkInListing;
-      if (!parentIsGrid && !parentWrapsListing) {
-        const heading = parent2.children("h1, h2, h3, h4").first().text().replace(/\s+/g, " ").trim();
-        if (heading && (RECO_HEADING.test(heading) || GIFT_LINK.test(heading))) return true;
-      }
-      current = parent2;
-    }
-    return false;
-  }
-  function collectCategoryGridLinks(html3, pageUrl) {
-    let page;
-    try {
-      page = new URL(pageUrl);
-    } catch {
-      return [];
-    }
-    const retailer = detectSfraRetailer(page.hostname);
-    if (page.protocol !== "https:" || !retailer) return [];
-    const $2 = load(html3);
-    const seen = /* @__PURE__ */ new Set();
-    const links = [];
-    $2("a[href]").each((_, element) => {
-      const anchor = $2(element);
-      const href = anchor.attr("href") ?? "";
-      if (!href || href.startsWith("#") || /^(javascript|mailto|tel):/i.test(href)) return;
-      const tags = [];
-      const tokens = [];
-      let parent2 = anchor.parent();
-      for (let depth = 0; depth < 40 && parent2.length; depth += 1) {
-        const tag = tagName(parent2);
-        if (tag) tags.push(tag);
-        tokens.push(...elementTokens(parent2));
-        const next2 = parent2.parent();
-        if (!next2.length) break;
-        parent2 = next2;
-      }
-      if (!tokens.some(isGridToken) || !tokens.some(isTileToken)) return;
-      if (excludedByRegion(tags, tokens)) return;
-      if (excludedByHeading($2, element)) return;
-      const text5 = [anchor.text(), anchor.attr("aria-label"), anchor.attr("title"), anchor.find("img").attr("alt")].filter((value) => Boolean(value)).join(" ").replace(/\s+/g, " ").trim();
-      if (isGiftCardLink(href, text5, "")) return;
-      let absolute;
-      try {
-        absolute = new URL(href, pageUrl);
-      } catch {
-        return;
-      }
-      if (absolute.protocol !== "https:" || detectSfraRetailer(absolute.hostname)?.id !== retailer.id) return;
-      absolute.protocol = page.protocol;
-      absolute.host = page.host;
-      const raw = absolute.toString();
-      if (isHardDeniedUrl(raw)) return;
-      try {
-        if (classifySfraEntryUrl(raw) !== "product") return;
-      } catch {
-        return;
-      }
-      const canonical = canonicalPublicUrl(raw);
-      if (!canonical || seen.has(canonical)) return;
-      seen.add(canonical);
-      if (links.length >= MONITOR_LIMITS.maxProductUrls) return;
-      links.push(canonical);
-    });
-    return links;
-  }
-
-  // lib/monitor/categoryLabel.ts
-  var EMBEDDED_MARKUP = /<(script|style|noscript)\b[^>]*>[\s\S]*?<\/\1>/gi;
-  var CSS_BLOCK = /[^{}]*\{[^{}]*\}/g;
-  var CSS_PROPERTY = /\b(?:display|position|line-height|font-size|font-family|font-weight|letter-spacing|margin(?:-[a-z]+)?|padding(?:-[a-z]+)?|z-index|overflow|visibility|opacity|white-space|text-align|vertical-align|box-sizing|background(?:-[a-z]+)?|border(?:-[a-z]+)?|width|height|min-width|max-width|min-height|max-height|top|left|right|bottom|float|clear|content|transform|transition|animation|flex(?:-[a-z]+)?|grid(?:-[a-z]+)?|color|cursor|pointer-events)\s*:\s*[^;{}\n]+;?/gi;
-  var CSS_ONLY = /^(?:px|rem|em|vh|vw|auto|none|block|absolute|relative|fixed|hidden|inline|flex|grid|inherit|initial|unset)$/i;
-  function isHumanCategoryLabel(text5) {
-    if (!text5 || text5.length > 200) return false;
-    if (/[{}<>]|https?:|www\./i.test(text5)) return false;
-    if (/\b(?:display|position|line-height)\s*:/i.test(text5)) return false;
-    if (CSS_ONLY.test(text5)) return false;
-    const letters = text5.match(new RegExp("\\p{L}", "gu"));
-    return Boolean(letters && letters.length >= 2);
-  }
-  function readableCategoryLabel(raw) {
-    let text5 = raw.replace(EMBEDDED_MARKUP, " ");
-    text5 = text5.replace(CSS_BLOCK, " ");
-    text5 = text5.replace(CSS_PROPERTY, " ");
-    text5 = text5.replace(/\s+/g, " ").trim();
-    if (!isHumanCategoryLabel(text5)) return null;
-    return text5.slice(0, 200);
-  }
-  function labelFromIdentifier(value) {
-    let path = value;
-    try {
-      path = decodeURIComponent(new URL(value).pathname);
-    } catch {
-      path = value;
-    }
-    const leaf = path.split("/").filter(Boolean).pop() ?? path;
-    const cleaned = leaf.replace(/\.html?$/i, "").replace(/-(?:sc|tp|cl|c)[_-][0-9a-z]+$/i, "").replace(/[_-]+/g, " ").trim();
-    if (!cleaned) return "";
-    return cleaned.replace(new RegExp("\\p{L}+", "gu"), (word) => word.charAt(0).toLocaleUpperCase() + word.slice(1));
-  }
-  function selectableCategoryName(displayName, canonicalUrl) {
-    const fromName = readableCategoryLabel(displayName);
-    if (fromName) return fromName;
-    if (!canonicalUrl) return null;
-    return readableCategoryLabel(labelFromIdentifier(canonicalUrl));
   }
 
   // prototype/monitor/chrome-companion/src/collectionPlan.ts
@@ -15933,738 +16297,6 @@
     return { stop: "interrupted", completeCategoryCoverage: false };
   }
 
-  // prototype/monitor/chrome-companion/src/popularityListing.ts
-  function diagnostic(input) {
-    return { attempted: true, ...input };
-  }
-  function popularityNotProvided() {
-    return {
-      sortDiscovered: false,
-      sortConfirmed: false,
-      attempted: false,
-      pagesRead: 0,
-      declaredDenominator: null,
-      enumeratedDenominator: null,
-      terminalReason: "not_provided",
-      ranking: "rejected"
-    };
-  }
-  async function collectSfraPopularity(input) {
-    let start;
-    try {
-      start = new URL(input.categoryUrl);
-    } catch {
-      return {
-        listing: null,
-        diagnostic: diagnostic({
-          sortDiscovered: false,
-          sortConfirmed: false,
-          pagesRead: 0,
-          declaredDenominator: null,
-          enumeratedDenominator: null,
-          terminalReason: "request_failed",
-          ranking: "rejected"
-        })
-      };
-    }
-    start.searchParams.set("srule", input.ruleId);
-    start.searchParams.delete("page");
-    start.searchParams.delete("start");
-    start.searchParams.delete("sz");
-    let pageUrl = start.toString();
-    const seen = /* @__PURE__ */ new Set();
-    const positions = /* @__PURE__ */ new Map();
-    let knownPageSize = null;
-    let enumeratedBefore = 0;
-    let denominator = null;
-    let confirmed = false;
-    let discovered = false;
-    let pages = 0;
-    let terminal = null;
-    while (pageUrl && pages < input.maxPages) {
-      if (seen.has(pageUrl)) {
-        return {
-          listing: null,
-          diagnostic: diagnostic({
-            sortDiscovered: discovered,
-            sortConfirmed: false,
-            pagesRead: pages,
-            declaredDenominator: denominator,
-            enumeratedDenominator: enumeratedBefore,
-            terminalReason: "repeated_page",
-            ranking: "rejected"
-          })
-        };
-      }
-      seen.add(pageUrl);
-      pages += 1;
-      let page;
-      try {
-        page = await input.fetchPage(pageUrl);
-      } catch {
-        return {
-          listing: null,
-          diagnostic: diagnostic({
-            sortDiscovered: discovered,
-            sortConfirmed: false,
-            pagesRead: pages,
-            declaredDenominator: denominator,
-            enumeratedDenominator: enumeratedBefore,
-            terminalReason: "request_failed",
-            ranking: "rejected"
-          })
-        };
-      }
-      if (input.blocked(page.status, page.html)) {
-        return {
-          listing: null,
-          diagnostic: diagnostic({
-            sortDiscovered: discovered,
-            sortConfirmed: false,
-            pagesRead: pages,
-            declaredDenominator: denominator,
-            enumeratedDenominator: enumeratedBefore,
-            terminalReason: "access_denied",
-            ranking: "rejected"
-          })
-        };
-      }
-      const rule = sfraPopularityRuleStatus(page.html, page.url, input.ruleId);
-      if (rule.exposed) discovered = true;
-      if (!rule.confirmed) {
-        return {
-          listing: null,
-          diagnostic: diagnostic({
-            sortDiscovered: discovered,
-            sortConfirmed: false,
-            pagesRead: pages,
-            declaredDenominator: denominator,
-            enumeratedDenominator: enumeratedBefore,
-            terminalReason: rule.exposed ? "sort_unconfirmed" : "sort_absent",
-            ranking: "rejected"
-          })
-        };
-      }
-      confirmed = true;
-      const context = {
-        knownPageSize,
-        enumeratedBefore,
-        priorColorIdentities: new Set(positions.keys())
-      };
-      const continuation2 = listingContinuation(page.html, page.url, context);
-      terminal = continuation2;
-      if (continuation2.pageSize != null) knownPageSize = continuation2.pageSize;
-      if (denominator == null) denominator = continuation2.declaredCount;
-      else if (continuation2.declaredCount != null && continuation2.declaredCount !== denominator) {
-        return {
-          listing: null,
-          diagnostic: diagnostic({
-            sortDiscovered: discovered,
-            sortConfirmed: confirmed,
-            pagesRead: pages,
-            declaredDenominator: denominator,
-            enumeratedDenominator: enumeratedBefore,
-            terminalReason: "denominator_conflict",
-            ranking: "rejected"
-          })
-        };
-      }
-      const cards = sfraGridColorCards(load(page.html));
-      cards.identities.forEach((pid, index2) => {
-        const position = enumeratedBefore + index2 + 1;
-        if (!positions.has(pid)) positions.set(pid, position);
-      });
-      enumeratedBefore += continuation2.pageUnits;
-      if (continuation2.kind === "next" && continuation2.url) {
-        pageUrl = continuation2.url;
-        continue;
-      }
-      if (continuation2.kind !== "end" || continuation2.evidence !== "declared_count") {
-        const reason = continuation2.evidence === "declared_mismatch" ? "declared_mismatch" : continuation2.evidence === "declared_conflict" ? "declared_conflict" : "incomplete";
-        return {
-          listing: null,
-          diagnostic: diagnostic({
-            sortDiscovered: discovered,
-            sortConfirmed: confirmed,
-            pagesRead: pages,
-            declaredDenominator: denominator,
-            enumeratedDenominator: enumeratedBefore,
-            terminalReason: reason,
-            ranking: "rejected"
-          })
-        };
-      }
-      const complete = confirmed && denominator != null && enumeratedBefore === denominator && positions.size > 0 && positions.size <= denominator;
-      const listing = {
-        ruleId: input.ruleId,
-        sortConfirmed: true,
-        complete,
-        denominator,
-        enumeratedCards: enumeratedBefore,
-        positions
-      };
-      return {
-        listing: complete ? listing : null,
-        diagnostic: diagnostic({
-          sortDiscovered: discovered,
-          sortConfirmed: true,
-          pagesRead: pages,
-          declaredDenominator: denominator,
-          enumeratedDenominator: enumeratedBefore,
-          terminalReason: complete ? "declared_count" : "incomplete",
-          ranking: complete ? "accepted" : "rejected"
-        })
-      };
-    }
-    return {
-      listing: null,
-      diagnostic: diagnostic({
-        sortDiscovered: discovered,
-        sortConfirmed: confirmed,
-        pagesRead: pages,
-        declaredDenominator: denominator,
-        enumeratedDenominator: enumeratedBefore,
-        terminalReason: terminal?.kind === "next" ? "page_bound" : "page_bound",
-        ranking: "rejected"
-      })
-    };
-  }
-  function bestFamilyCardPosition(positions, familyId) {
-    if (!familyId) return null;
-    let best = null;
-    for (const [pid, position] of positions) {
-      if (!pid.startsWith(familyId)) continue;
-      const rest = pid.slice(familyId.length);
-      if (!/^\d{3,5}$/.test(rest)) continue;
-      if (best == null || position < best) best = position;
-    }
-    return best;
-  }
-
-  // prototype/monitor/chrome-companion/src/requestBounds.ts
-  var ACQUISITION_TIMEOUTS_MS = {
-    listing: 25e3,
-    pagination: 25e3,
-    product: 2e4,
-    /** Variant fields are read from the product document. This bound is the separate-request ceiling. */
-    variant: 15e3,
-    session: 12e3,
-    batch: 2e4,
-    finish: 2e4,
-    categories: 15e3
-  };
-  var MAX_TRANSIENT_ATTEMPTS = 3;
-  var AcquisitionRequestError = class extends Error {
-    constructor(kind) {
-      super(kind === "timeout" ? "REQUEST_TIMEOUT" : "REQUEST_NETWORK");
-      this.name = "AcquisitionRequestError";
-      this.kind = kind;
-    }
-  };
-  function isAcquisitionRequestError(error) {
-    return error instanceof AcquisitionRequestError;
-  }
-  function timeoutWithinDeadline(requestedMs, deadlineAtMs, nowMs) {
-    const requested = Number.isFinite(requestedMs) && requestedMs > 0 ? requestedMs : 0;
-    if (!Number.isFinite(deadlineAtMs)) return requested;
-    const remaining = deadlineAtMs - nowMs;
-    if (remaining <= 0) return 0;
-    return Math.min(requested, remaining);
-  }
-  function transientAthenaStatus(status) {
-    return status === 408 || status === 429 || status === 502 || status === 503 || status === 504;
-  }
-  function transientRetailerStatus(status) {
-    return status === 408 || status === 502 || status === 504;
-  }
-  function retryAcquisition(input) {
-    const maxAttempts = input.maxAttempts ?? MAX_TRANSIENT_ATTEMPTS;
-    if (input.failure === "denied" || input.failure === "client") return "fail";
-    if (input.attempt >= maxAttempts) return "fail";
-    if (input.failure === "timeout" || input.failure === "network") return "retry";
-    if (input.failure === "http") {
-      const status = input.httpStatus ?? 0;
-      const transient = input.target === "retailer" ? transientRetailerStatus(status) : transientAthenaStatus(status);
-      return transient ? "retry" : "fail";
-    }
-    return "fail";
-  }
-  function raceTimeout(work, timeoutMs) {
-    if (timeoutMs <= 0) return Promise.reject(new AcquisitionRequestError("timeout"));
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new AcquisitionRequestError("timeout")), timeoutMs);
-      work.then(
-        (value) => {
-          clearTimeout(timer);
-          resolve(value);
-        },
-        (error) => {
-          clearTimeout(timer);
-          reject(error);
-        }
-      );
-    });
-  }
-  async function fetchWithTimeout(url, init, timeoutMs, fetchImpl = fetch) {
-    if (timeoutMs <= 0) throw new AcquisitionRequestError("timeout");
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    const parent2 = init.signal;
-    const onParent = () => controller.abort();
-    parent2?.addEventListener("abort", onParent);
-    try {
-      return await fetchImpl(url, { ...init, signal: controller.signal });
-    } catch (error) {
-      if (parent2?.aborted) throw error;
-      if (controller.signal.aborted) throw new AcquisitionRequestError("timeout");
-      throw new AcquisitionRequestError("network");
-    } finally {
-      clearTimeout(timer);
-      parent2?.removeEventListener("abort", onParent);
-    }
-  }
-  async function readRetailerDocument(input) {
-    const fetchImpl = input.fetchImpl ?? fetch;
-    const sleep = input.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
-    const maxAttempts = input.maxAttempts ?? MAX_TRANSIENT_ATTEMPTS;
-    let last2 = null;
-    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-      try {
-        const response = await fetchWithTimeout(
-          input.url,
-          {
-            method: "GET",
-            credentials: "include",
-            redirect: "follow",
-            cache: "no-store",
-            ...input.init
-          },
-          input.timeoutMs,
-          fetchImpl
-        );
-        if (retryAcquisition({ attempt, maxAttempts, failure: "http", httpStatus: response.status, target: "retailer" }) === "retry") {
-          last2 = response.status;
-          if (attempt < maxAttempts) await sleep(150 * attempt);
-          continue;
-        }
-        const html3 = await raceTimeout(response.text(), input.timeoutMs);
-        return { status: response.status, html: html3, url: response.url || input.url };
-      } catch (error) {
-        last2 = error;
-        const failure = isAcquisitionRequestError(error) ? error.kind : "network";
-        if (retryAcquisition({ attempt, maxAttempts, failure, target: "retailer" }) === "fail") {
-          throw isAcquisitionRequestError(error) ? error : new AcquisitionRequestError("network");
-        }
-        if (attempt < maxAttempts) await sleep(150 * attempt);
-      }
-    }
-    throw isAcquisitionRequestError(last2) ? last2 : new AcquisitionRequestError("network");
-  }
-
-  // prototype/monitor/chrome-companion/src/assignedCollection.ts
-  function companionCategoryFinish(report) {
-    return {
-      categoryUrl: report.categoryUrl,
-      pagesRead: report.pagesRead,
-      naturalEnd: report.naturalEnd,
-      safetyBoundHit: report.safetyBoundHit,
-      accessDenied: report.accessDenied,
-      reason: report.coverageReason,
-      declaredListingCount: report.declaredListingCount,
-      enumeratedProductLinks: report.enumeratedProductLinks,
-      ...report.completion ? { completion: report.completion } : {},
-      popularity: report.popularity
-    };
-  }
-  function absorbColorPage(target, next2) {
-    const incoming = (next2.variants ?? []).map((variant) => ({
-      ...variant,
-      observedAt: variant.observedAt ?? next2.observedAt
-    }));
-    const current = (target.variants ?? []).map((variant) => ({
-      ...variant,
-      observedAt: variant.observedAt ?? target.observedAt
-    }));
-    const merged = mergeVariantEvidence(current, incoming);
-    if (merged.length > 0) {
-      target.variants = merged.map((variant) => ({
-        colorId: variant.colorId,
-        optionId: variant.optionId,
-        lengthId: variant.lengthId ?? null,
-        state: variant.state,
-        ...variant.observedAt ? { observedAt: variant.observedAt } : {}
-      }));
-    }
-    if (!target.popularity && next2.popularity) target.popularity = next2.popularity;
-    const targetMs = Date.parse(target.observedAt);
-    const nextMs = Date.parse(next2.observedAt);
-    if (Number.isFinite(nextMs) && (!Number.isFinite(targetMs) || nextMs < targetMs)) {
-      target.observedAt = next2.observedAt;
-    }
-  }
-  async function runAssignedCollection(input) {
-    const bounds = input.bounds ?? COMPANION_COLLECTION_BOUNDS;
-    const now = input.now ?? Date.now;
-    const started = now();
-    const deadlineAt = input.deadlineAt ?? started + bounds.maxDurationMs;
-    const timeouts = input.timeouts ?? {
-      listingMs: ACQUISITION_TIMEOUTS_MS.listing,
-      productMs: ACQUISITION_TIMEOUTS_MS.product,
-      sessionMs: ACQUISITION_TIMEOUTS_MS.session,
-      batchMs: ACQUISITION_TIMEOUTS_MS.batch
-    };
-    const categories = input.categoryUrls.slice(0, bounds.maxCategories);
-    const families = [];
-    const held = /* @__PURE__ */ new Map();
-    const errors = [];
-    const reports = [];
-    let requests = 0;
-    let safetyBoundHit = false;
-    let unresolvedContinuation = false;
-    let accessDenied = false;
-    let cancelled = false;
-    let unreliableRead = false;
-    let extractionFailed = false;
-    let batchRejected = false;
-    let pending = [];
-    const pendingKeys = /* @__PURE__ */ new Set();
-    let pendingCategory = "";
-    const note = (kind, url, message) => {
-      input.onDiagnostic?.({ kind, url, message });
-    };
-    const flush = async () => {
-      if (pending.length === 0 || batchRejected) return;
-      const batch = pending;
-      pending = [];
-      pendingKeys.clear();
-      const timeoutMs = timeoutWithinDeadline(timeouts.batchMs, deadlineAt, now());
-      try {
-        await raceTimeout(
-          input.submitBatch(
-            batch.map((item) => item.family),
-            batch[0]?.categoryUrl ?? pendingCategory
-          ),
-          timeoutMs
-        );
-      } catch (error) {
-        batchRejected = true;
-        const message = error instanceof Error ? error.message : "batch rejected";
-        errors.push({ url: batch[0]?.categoryUrl ?? pendingCategory, message });
-        note("batch-rejected", batch[0]?.categoryUrl ?? pendingCategory, message);
-      }
-    };
-    const bounded = () => families.length >= bounds.maxFamilies || requests >= bounds.maxRequests || now() >= deadlineAt || now() - started >= bounds.maxDurationMs;
-    const readPage = async (url, kind) => {
-      const requested = kind === "product" ? timeouts.productMs : timeouts.listingMs;
-      const timeoutMs = timeoutWithinDeadline(requested, deadlineAt, now());
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), timeoutMs);
-      try {
-        return await raceTimeout(input.fetchPage(url, { timeoutMs, signal: controller.signal }), timeoutMs);
-      } finally {
-        clearTimeout(timer);
-      }
-    };
-    const stopRequested = async () => {
-      const timeoutMs = timeoutWithinDeadline(timeouts.sessionMs, deadlineAt, now());
-      try {
-        return await raceTimeout(input.shouldStop(), timeoutMs);
-      } catch (error) {
-        if (isAcquisitionRequestError(error)) {
-          note("session-timeout");
-          return "continue";
-        }
-        throw error;
-      }
-    };
-    for (const categoryUrl of categories) {
-      if (accessDenied || cancelled || safetyBoundHit || batchRejected) break;
-      let pageUrl = categoryUrl;
-      const seenPages = /* @__PURE__ */ new Set();
-      pendingCategory = categoryUrl;
-      let pagesRead = 0;
-      let naturalEnd = false;
-      let categoryBound = false;
-      let categoryDenied = false;
-      let declaredListingCount2 = null;
-      let enumeratedProductLinks = 0;
-      const enumeratedSeen = /* @__PURE__ */ new Set();
-      let knownPageSize = null;
-      let enumeratedBefore = 0;
-      let paginationSafetyBound = false;
-      let requestSafetyBound = false;
-      let popularity = null;
-      let popularityDiagnostic = popularityNotProvided();
-      if (input.popularityRule && !accessDenied && !cancelled && !safetyBoundHit) {
-        let popularityRequests = 0;
-        const walk = await collectSfraPopularity({
-          categoryUrl,
-          ruleId: input.popularityRule,
-          maxPages: bounds.maxListingPagesPerCategory,
-          blocked: accessBlockReason,
-          fetchPage: async (url) => {
-            popularityRequests += 1;
-            requests += 1;
-            if (requests >= bounds.maxRequests) throw new Error("request bound");
-            return readPage(url, "listing");
-          }
-        }).catch(() => null);
-        popularity = walk?.listing ?? null;
-        popularityDiagnostic = walk?.diagnostic ?? {
-          ...popularityNotProvided(),
-          attempted: true,
-          terminalReason: "request_failed"
-        };
-        if (popularityRequests > 0 && requests >= bounds.maxRequests) {
-          requestSafetyBound = true;
-          categoryBound = true;
-          safetyBoundHit = true;
-        }
-      }
-      let naturalEndEvidence = null;
-      let paginationTermination = null;
-      let terminalCompletion = null;
-      const colorIdentities = /* @__PURE__ */ new Set();
-      let sawColorCards = false;
-      let extractionFailures = 0;
-      let requestTimeouts = 0;
-      let collectorStopReason = null;
-      let categoryFamilies = 0;
-      while (pageUrl && !accessDenied && !cancelled && !safetyBoundHit && !batchRejected) {
-        if (seenPages.has(pageUrl) || pagesRead >= bounds.maxListingPagesPerCategory) {
-          categoryBound = true;
-          paginationSafetyBound = true;
-          safetyBoundHit = true;
-          unresolvedContinuation = true;
-          collectorStopReason = "pagination_safety_bound";
-          break;
-        }
-        if (bounded()) {
-          categoryBound = true;
-          requestSafetyBound = true;
-          safetyBoundHit = true;
-          collectorStopReason = "request_safety_bound";
-          break;
-        }
-        if (await stopRequested() === "cancel") {
-          cancelled = true;
-          collectorStopReason = "cancelled";
-          break;
-        }
-        seenPages.add(pageUrl);
-        requests += 1;
-        pagesRead += 1;
-        note("listing", pageUrl);
-        let page;
-        try {
-          page = await readPage(pageUrl, "listing");
-        } catch (error) {
-          if (!isAcquisitionRequestError(error)) throw error;
-          unreliableRead = true;
-          unresolvedContinuation = true;
-          requestTimeouts += 1;
-          collectorStopReason = error.kind === "timeout" ? "request_timeout" : "request_network";
-          errors.push({ url: pageUrl, message: error.message });
-          note(error.kind === "timeout" ? "request-timeout" : "request-network", pageUrl, error.message);
-          break;
-        }
-        const blocked = accessBlockReason(page.status, page.html);
-        if (blocked) {
-          accessDenied = true;
-          categoryDenied = true;
-          collectorStopReason = "access_denied";
-          errors.push({ url: page.url, message: blocked });
-          break;
-        }
-        const links = collectCategoryGridLinks(page.html, page.url).filter((url) => {
-          try {
-            return new URL(url).hostname.replace(/^www\./, "") === input.retailerId;
-          } catch {
-            return false;
-          }
-        });
-        for (const link of links) enumeratedSeen.add(link);
-        enumeratedProductLinks = enumeratedSeen.size;
-        if (links.length >= MONITOR_LIMITS.maxProductUrls) {
-          categoryBound = true;
-          requestSafetyBound = true;
-          safetyBoundHit = true;
-          unresolvedContinuation = true;
-          collectorStopReason = "request_safety_bound";
-          break;
-        }
-        for (const productUrl of links) {
-          if (bounded()) {
-            categoryBound = true;
-            requestSafetyBound = true;
-            safetyBoundHit = true;
-            collectorStopReason = "request_safety_bound";
-            break;
-          }
-          if (await stopRequested() === "cancel") {
-            cancelled = true;
-            collectorStopReason = "cancelled";
-            break;
-          }
-          requests += 1;
-          let product;
-          try {
-            product = await readPage(productUrl, "product");
-          } catch (error) {
-            if (!isAcquisitionRequestError(error)) throw error;
-            unreliableRead = true;
-            requestTimeouts += 1;
-            collectorStopReason ??= error.kind === "timeout" ? "request_timeout" : "request_network";
-            errors.push({ url: productUrl, message: error.message });
-            note(error.kind === "timeout" ? "request-timeout" : "request-network", productUrl, error.message);
-            continue;
-          }
-          const productBlock = accessBlockReason(product.status, product.html);
-          if (productBlock) {
-            accessDenied = true;
-            categoryDenied = true;
-            collectorStopReason = "access_denied";
-            errors.push({ url: product.url, message: productBlock });
-            break;
-          }
-          const read = input.readProduct(product.html, product.url);
-          if ("blocked" in read) {
-            accessDenied = true;
-            categoryDenied = true;
-            collectorStopReason = "access_denied";
-            errors.push({ url: product.url, message: read.blocked });
-            break;
-          }
-          if ("error" in read) {
-            extractionFailed = true;
-            extractionFailures += 1;
-            collectorStopReason = "extraction_failure";
-            errors.push({ url: product.url, message: read.error });
-            note("extraction-failure", product.url, read.error);
-            continue;
-          }
-          note("product", product.url);
-          const position = popularity?.complete === true ? bestFamilyCardPosition(popularity.positions, read.observation.familyId) : null;
-          if (popularity?.complete && popularity.denominator != null && position != null) {
-            read.observation.popularity = {
-              ruleId: popularity.ruleId,
-              sortConfirmed: true,
-              denominator: popularity.denominator,
-              enumeratedCards: popularity.enumeratedCards,
-              position,
-              complete: true
-            };
-          }
-          const key = read.observation.familyId ?? read.observation.canonicalProductUrl;
-          if (!key || read.observation.retailer !== input.retailerId) continue;
-          const slot = held.get(key);
-          if (!slot) {
-            held.set(key, { family: read.observation, categoryUrl });
-            families.push(read.observation);
-            categoryFamilies += 1;
-            pending.push({ family: read.observation, categoryUrl });
-            pendingKeys.add(key);
-          } else {
-            absorbColorPage(slot.family, read.observation);
-            if (!pendingKeys.has(key)) {
-              pending.push({ family: slot.family, categoryUrl: slot.categoryUrl });
-              pendingKeys.add(key);
-            }
-          }
-          if (pending.length >= 10) await flush();
-          if (batchRejected) break;
-        }
-        if (batchRejected || accessDenied || cancelled || safetyBoundHit) break;
-        const continuation2 = listingContinuation(page.html, page.url, {
-          knownPageSize,
-          enumeratedBefore,
-          priorColorIdentities: colorIdentities
-        });
-        if (continuation2.pageSize != null) knownPageSize = continuation2.pageSize;
-        enumeratedBefore += continuation2.pageUnits;
-        if (continuation2.completion.identity === "color_card") {
-          sawColorCards = true;
-          for (const pid of continuation2.colorIds) colorIdentities.add(pid);
-        }
-        declaredListingCount2 = continuation2.declaredCount;
-        naturalEndEvidence = continuation2.evidence;
-        paginationTermination = continuation2.evidence;
-        terminalCompletion = {
-          ...continuation2.completion,
-          uniqueIdentities: sawColorCards ? colorIdentities.size : enumeratedProductLinks
-        };
-        if (continuation2.kind === "next" && continuation2.url) {
-          pageUrl = continuation2.url;
-          continue;
-        }
-        if (continuation2.kind === "unresolved") {
-          unresolvedContinuation = true;
-          collectorStopReason ??= continuation2.evidence === "declared_mismatch" || continuation2.evidence === "declared_conflict" ? continuation2.evidence : "unresolved";
-          break;
-        }
-        naturalEnd = true;
-        collectorStopReason ??= "natural_end";
-        pageUrl = null;
-      }
-      await flush();
-      if (batchRejected) collectorStopReason = "batch_rejected";
-      let categoryId = null;
-      try {
-        categoryId = decodeURIComponent(new URL(categoryUrl).pathname).replace(/^\/+/, "").toLowerCase().slice(0, 200);
-      } catch {
-        categoryId = null;
-      }
-      reports.push({
-        categoryUrl,
-        categoryId,
-        pagesRead,
-        naturalEnd,
-        safetyBoundHit: categoryBound,
-        accessDenied: categoryDenied,
-        declaredListingCount: declaredListingCount2,
-        enumeratedProductLinks,
-        uniqueFamilies: categoryFamilies,
-        naturalEndEvidence,
-        coverageReason: batchRejected ? "unconfirmed" : coverageReason({
-          accessDenied: categoryDenied,
-          requestTimeouts,
-          extractionFailures,
-          paginationSafetyBound,
-          requestSafetyBound,
-          evidence: naturalEndEvidence,
-          naturalEnd
-        }),
-        paginationSafetyBound,
-        requestSafetyBound,
-        paginationTermination,
-        extractionFailures,
-        requestTimeouts,
-        collectorStopReason,
-        completion: terminalCompletion,
-        popularity: popularityDiagnostic
-      });
-    }
-    await flush();
-    const classified = classifyAssignedStop({
-      categoriesRequested: categories.length,
-      categoriesEnded: reports.filter((report) => report.naturalEnd && !report.safetyBoundHit && !report.accessDenied).length,
-      safetyBoundHit,
-      unresolvedContinuation,
-      accessDenied,
-      cancelled,
-      unreliableRead,
-      extractionFailed,
-      batchRejected
-    });
-    return {
-      stop: classified.stop,
-      completeCategoryCoverage: classified.completeCategoryCoverage,
-      families,
-      errors,
-      categories: reports
-    };
-  }
-
   // prototype/monitor/chrome-companion/src/model.ts
   var STORAGE_KEY = "monitorCompanion";
   var SAMPLE_FAMILY_TARGET = MONITOR_LIMITS.maxFamilies;
@@ -16927,8 +16559,912 @@
     return uniqueStrings(labels).filter((label) => !/^longueur[\s-]*\d+$/i.test(label));
   }
 
+  // prototype/monitor/chrome-companion/src/sfraProductRead.ts
+  function registeredSfraSourceId(retailerHost) {
+    if (retailerHost === "bonoboplanet.com") return "bonobo";
+    if (retailerHost === "breal.net") return "breal";
+    if (retailerHost === "cache-cache.fr") return "cache-cache";
+    return null;
+  }
+  function advertisedColors(parsed) {
+    const colors = [];
+    const seen = /* @__PURE__ */ new Set();
+    for (const color of parsed.colors) {
+      const id = color.id?.trim() ?? "";
+      if (!id || seen.has(id)) continue;
+      if (color.name && /^longueur[\s-]*\d+$/i.test(color.name)) continue;
+      seen.add(id);
+      colors.push({ id, name: color.name ?? id, publicUrl: color.publicUrl });
+    }
+    return colors;
+  }
+  function readAssignedSfraProduct(html3, pageUrl) {
+    if (html3.length > MONITOR_LIMITS.maxHtmlBytes) {
+      return { ok: false, error: "This page is too large to extract." };
+    }
+    const blocked = accessBlockReason(200, html3);
+    if (blocked) return { ok: false, error: blocked };
+    let parsed;
+    try {
+      parsed = parseSfraProduct(html3, pageUrl, (/* @__PURE__ */ new Date()).toISOString());
+    } catch {
+      return { ok: false, error: "Extraction is unavailable on this page." };
+    }
+    if (!hasExtractableProduct(parsed.family)) {
+      return { ok: false, error: "Extraction is unavailable on this page." };
+    }
+    const observation = toObservation(parsed.family, readSfraPatternLabels(html3));
+    const variants = parseSfraSelectedColorVariants(html3);
+    if (variants.length > 0) observation.variants = variants;
+    const colorIds = [...new Set(variants.map((variant) => variant.colorId).filter((id) => Boolean(id)))];
+    return {
+      observation,
+      advertisedColors: advertisedColors(parsed),
+      pageColorId: colorIds.length === 1 ? colorIds[0] ?? null : null
+    };
+  }
+
+  // prototype/monitor/chrome-companion/src/popularityListing.ts
+  function diagnostic(input) {
+    return { attempted: true, ...input };
+  }
+  function popularityNotProvided() {
+    return {
+      sortDiscovered: false,
+      sortConfirmed: false,
+      attempted: false,
+      pagesRead: 0,
+      declaredDenominator: null,
+      enumeratedDenominator: null,
+      terminalReason: "not_provided",
+      ranking: "rejected"
+    };
+  }
+  async function collectSfraPopularity(input) {
+    let start;
+    try {
+      start = new URL(input.categoryUrl);
+    } catch {
+      return {
+        listing: null,
+        diagnostic: diagnostic({
+          sortDiscovered: false,
+          sortConfirmed: false,
+          pagesRead: 0,
+          declaredDenominator: null,
+          enumeratedDenominator: null,
+          terminalReason: "request_failed",
+          ranking: "rejected"
+        })
+      };
+    }
+    start.searchParams.set("srule", input.ruleId);
+    start.searchParams.delete("page");
+    start.searchParams.delete("start");
+    start.searchParams.delete("sz");
+    let pageUrl = start.toString();
+    const seen = /* @__PURE__ */ new Set();
+    const positions = /* @__PURE__ */ new Map();
+    let knownPageSize = null;
+    let enumeratedBefore = 0;
+    let denominator = null;
+    let confirmed = false;
+    let discovered = false;
+    let pages = 0;
+    let terminal = null;
+    while (pageUrl && pages < input.maxPages) {
+      if (seen.has(pageUrl)) {
+        return {
+          listing: null,
+          diagnostic: diagnostic({
+            sortDiscovered: discovered,
+            sortConfirmed: false,
+            pagesRead: pages,
+            declaredDenominator: denominator,
+            enumeratedDenominator: enumeratedBefore,
+            terminalReason: "repeated_page",
+            ranking: "rejected"
+          })
+        };
+      }
+      seen.add(pageUrl);
+      pages += 1;
+      let page;
+      try {
+        page = await input.fetchPage(pageUrl);
+      } catch {
+        return {
+          listing: null,
+          diagnostic: diagnostic({
+            sortDiscovered: discovered,
+            sortConfirmed: false,
+            pagesRead: pages,
+            declaredDenominator: denominator,
+            enumeratedDenominator: enumeratedBefore,
+            terminalReason: "request_failed",
+            ranking: "rejected"
+          })
+        };
+      }
+      if (input.blocked(page.status, page.html)) {
+        return {
+          listing: null,
+          diagnostic: diagnostic({
+            sortDiscovered: discovered,
+            sortConfirmed: false,
+            pagesRead: pages,
+            declaredDenominator: denominator,
+            enumeratedDenominator: enumeratedBefore,
+            terminalReason: "access_denied",
+            ranking: "rejected"
+          })
+        };
+      }
+      const rule = sfraPopularityRuleStatus(page.html, page.url, input.ruleId);
+      if (rule.exposed) discovered = true;
+      if (!rule.confirmed) {
+        return {
+          listing: null,
+          diagnostic: diagnostic({
+            sortDiscovered: discovered,
+            sortConfirmed: false,
+            pagesRead: pages,
+            declaredDenominator: denominator,
+            enumeratedDenominator: enumeratedBefore,
+            terminalReason: rule.exposed ? "sort_unconfirmed" : "sort_absent",
+            ranking: "rejected"
+          })
+        };
+      }
+      confirmed = true;
+      const context = {
+        knownPageSize,
+        enumeratedBefore,
+        priorColorIdentities: new Set(positions.keys())
+      };
+      const continuation2 = listingContinuation(page.html, page.url, context);
+      terminal = continuation2;
+      if (continuation2.pageSize != null) knownPageSize = continuation2.pageSize;
+      if (denominator == null) denominator = continuation2.declaredCount;
+      else if (continuation2.declaredCount != null && continuation2.declaredCount !== denominator) {
+        return {
+          listing: null,
+          diagnostic: diagnostic({
+            sortDiscovered: discovered,
+            sortConfirmed: confirmed,
+            pagesRead: pages,
+            declaredDenominator: denominator,
+            enumeratedDenominator: enumeratedBefore,
+            terminalReason: "denominator_conflict",
+            ranking: "rejected"
+          })
+        };
+      }
+      const cards = sfraGridColorCards(load(page.html));
+      cards.identities.forEach((pid, index2) => {
+        const position = enumeratedBefore + index2 + 1;
+        if (!positions.has(pid)) positions.set(pid, position);
+      });
+      enumeratedBefore += continuation2.pageUnits;
+      if (continuation2.kind === "next" && continuation2.url) {
+        pageUrl = continuation2.url;
+        continue;
+      }
+      if (continuation2.kind !== "end" || continuation2.evidence !== "declared_count") {
+        const reason = continuation2.evidence === "declared_mismatch" ? "declared_mismatch" : continuation2.evidence === "declared_conflict" ? "declared_conflict" : "incomplete";
+        return {
+          listing: null,
+          diagnostic: diagnostic({
+            sortDiscovered: discovered,
+            sortConfirmed: confirmed,
+            pagesRead: pages,
+            declaredDenominator: denominator,
+            enumeratedDenominator: enumeratedBefore,
+            terminalReason: reason,
+            ranking: "rejected"
+          })
+        };
+      }
+      const complete = confirmed && denominator != null && enumeratedBefore === denominator && positions.size > 0 && positions.size <= denominator;
+      const listing = {
+        ruleId: input.ruleId,
+        sortConfirmed: true,
+        complete,
+        denominator,
+        enumeratedCards: enumeratedBefore,
+        positions
+      };
+      return {
+        listing: complete ? listing : null,
+        diagnostic: diagnostic({
+          sortDiscovered: discovered,
+          sortConfirmed: true,
+          pagesRead: pages,
+          declaredDenominator: denominator,
+          enumeratedDenominator: enumeratedBefore,
+          terminalReason: complete ? "declared_count" : "incomplete",
+          ranking: complete ? "accepted" : "rejected"
+        })
+      };
+    }
+    return {
+      listing: null,
+      diagnostic: diagnostic({
+        sortDiscovered: discovered,
+        sortConfirmed: confirmed,
+        pagesRead: pages,
+        declaredDenominator: denominator,
+        enumeratedDenominator: enumeratedBefore,
+        terminalReason: terminal?.kind === "next" ? "page_bound" : "page_bound",
+        ranking: "rejected"
+      })
+    };
+  }
+  function bestFamilyCardPosition(positions, familyId) {
+    if (!familyId) return null;
+    let best = null;
+    for (const [pid, position] of positions) {
+      if (!pid.startsWith(familyId)) continue;
+      const rest = pid.slice(familyId.length);
+      if (!/^\d{3,5}$/.test(rest)) continue;
+      if (best == null || position < best) best = position;
+    }
+    return best;
+  }
+
+  // prototype/monitor/chrome-companion/src/requestBounds.ts
+  var ACQUISITION_TIMEOUTS_MS = {
+    listing: 25e3,
+    pagination: 25e3,
+    product: 2e4,
+    /** Variant fields are read from the product document. This bound is the separate-request ceiling. */
+    variant: 15e3,
+    session: 12e3,
+    batch: 2e4,
+    finish: 2e4,
+    categories: 15e3
+  };
+  var MAX_TRANSIENT_ATTEMPTS = 3;
+  var AcquisitionRequestError = class extends Error {
+    constructor(kind, fetchAttempts) {
+      super(kind === "timeout" ? "REQUEST_TIMEOUT" : "REQUEST_NETWORK");
+      this.name = "AcquisitionRequestError";
+      this.kind = kind;
+      if (typeof fetchAttempts === "number") this.fetchAttempts = fetchAttempts;
+    }
+  };
+  function isAcquisitionRequestError(error) {
+    return error instanceof AcquisitionRequestError;
+  }
+  function timeoutWithinDeadline(requestedMs, deadlineAtMs, nowMs) {
+    const requested = Number.isFinite(requestedMs) && requestedMs > 0 ? requestedMs : 0;
+    if (!Number.isFinite(deadlineAtMs)) return requested;
+    const remaining = deadlineAtMs - nowMs;
+    if (remaining <= 0) return 0;
+    return Math.min(requested, remaining);
+  }
+  function transientAthenaStatus(status) {
+    return status === 408 || status === 429 || status === 502 || status === 503 || status === 504;
+  }
+  function transientRetailerStatus(status) {
+    return status === 408 || status === 502 || status === 504;
+  }
+  function retryAcquisition(input) {
+    const maxAttempts = input.maxAttempts ?? MAX_TRANSIENT_ATTEMPTS;
+    if (input.failure === "denied" || input.failure === "client") return "fail";
+    if (input.attempt >= maxAttempts) return "fail";
+    if (input.failure === "timeout" || input.failure === "network") return "retry";
+    if (input.failure === "http") {
+      const status = input.httpStatus ?? 0;
+      const transient = input.target === "retailer" ? transientRetailerStatus(status) : transientAthenaStatus(status);
+      return transient ? "retry" : "fail";
+    }
+    return "fail";
+  }
+  function raceTimeout(work, timeoutMs) {
+    if (timeoutMs <= 0) return Promise.reject(new AcquisitionRequestError("timeout"));
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new AcquisitionRequestError("timeout")), timeoutMs);
+      work.then(
+        (value) => {
+          clearTimeout(timer);
+          resolve(value);
+        },
+        (error) => {
+          clearTimeout(timer);
+          reject(error);
+        }
+      );
+    });
+  }
+  async function fetchWithTimeout(url, init, timeoutMs, fetchImpl = fetch) {
+    if (timeoutMs <= 0) throw new AcquisitionRequestError("timeout");
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const parent2 = init.signal;
+    const onParent = () => controller.abort();
+    parent2?.addEventListener("abort", onParent);
+    try {
+      return await fetchImpl(url, { ...init, signal: controller.signal });
+    } catch (error) {
+      if (parent2?.aborted) throw error;
+      if (controller.signal.aborted) throw new AcquisitionRequestError("timeout");
+      throw new AcquisitionRequestError("network");
+    } finally {
+      clearTimeout(timer);
+      parent2?.removeEventListener("abort", onParent);
+    }
+  }
+  async function readRetailerDocument(input) {
+    const fetchImpl = input.fetchImpl ?? fetch;
+    const sleep = input.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+    const maxAttempts = input.maxAttempts ?? MAX_TRANSIENT_ATTEMPTS;
+    let last2 = null;
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      try {
+        const response = await fetchWithTimeout(
+          input.url,
+          {
+            method: "GET",
+            credentials: "include",
+            redirect: "follow",
+            cache: "no-store",
+            ...input.init
+          },
+          input.timeoutMs,
+          fetchImpl
+        );
+        if (retryAcquisition({ attempt, maxAttempts, failure: "http", httpStatus: response.status, target: "retailer" }) === "retry") {
+          last2 = response.status;
+          if (attempt < maxAttempts) await sleep(150 * attempt);
+          continue;
+        }
+        const html3 = await raceTimeout(response.text(), input.timeoutMs);
+        return { status: response.status, html: html3, url: response.url || input.url, fetchAttempts: attempt };
+      } catch (error) {
+        last2 = error;
+        const failure = isAcquisitionRequestError(error) ? error.kind : "network";
+        if (retryAcquisition({ attempt, maxAttempts, failure, target: "retailer" }) === "fail") {
+          const kind = failure === "timeout" ? "timeout" : "network";
+          throw new AcquisitionRequestError(kind, attempt);
+        }
+        if (attempt < maxAttempts) await sleep(150 * attempt);
+      }
+    }
+    throw new AcquisitionRequestError("network", maxAttempts);
+  }
+
+  // prototype/monitor/chrome-companion/src/assignedCollection.ts
+  function companionCategoryFinish(report) {
+    return {
+      categoryUrl: report.categoryUrl,
+      pagesRead: report.pagesRead,
+      naturalEnd: report.naturalEnd,
+      safetyBoundHit: report.safetyBoundHit,
+      accessDenied: report.accessDenied,
+      reason: report.coverageReason,
+      declaredListingCount: report.declaredListingCount,
+      enumeratedProductLinks: report.enumeratedProductLinks,
+      ...report.completion ? { completion: report.completion } : {},
+      popularity: report.popularity
+    };
+  }
+  function absorbColorPage(target, next2) {
+    const incoming = (next2.variants ?? []).map((variant) => ({
+      ...variant,
+      observedAt: variant.observedAt ?? next2.observedAt
+    }));
+    const current = (target.variants ?? []).map((variant) => ({
+      ...variant,
+      observedAt: variant.observedAt ?? target.observedAt
+    }));
+    const merged = mergeVariantEvidence(current, incoming);
+    if (merged.length > 0) {
+      target.variants = merged.map((variant) => ({
+        colorId: variant.colorId,
+        optionId: variant.optionId,
+        lengthId: variant.lengthId ?? null,
+        state: variant.state,
+        ...variant.observedAt ? { observedAt: variant.observedAt } : {}
+      }));
+    }
+    if (!target.popularity && next2.popularity) target.popularity = next2.popularity;
+    const targetMs = Date.parse(target.observedAt);
+    const nextMs = Date.parse(next2.observedAt);
+    if (Number.isFinite(nextMs) && (!Number.isFinite(targetMs) || nextMs < targetMs)) {
+      target.observedAt = next2.observedAt;
+    }
+  }
+  function rememberAdvertisedColors(stored, incoming) {
+    const byId = new Map(stored.map((color) => [color.id, color]));
+    for (const color of incoming) {
+      const id = color.id.trim();
+      if (!id) continue;
+      const current = byId.get(id);
+      if (!current) {
+        const next2 = { id, name: color.name, publicUrl: color.publicUrl };
+        stored.push(next2);
+        byId.set(id, next2);
+        continue;
+      }
+      if (!current.publicUrl && color.publicUrl) current.publicUrl = color.publicUrl;
+    }
+  }
+  function observationVariants(family) {
+    return (family.variants ?? []).flatMap((variant) => {
+      if (!variant.colorId) return [];
+      return [
+        {
+          colorId: variant.colorId,
+          optionId: variant.optionId,
+          lengthId: variant.lengthId,
+          state: variant.state,
+          ...variant.observedAt ? { observedAt: variant.observedAt } : {}
+        }
+      ];
+    });
+  }
+  function applyRecoveredVariants(family, variants) {
+    if (variants.length === 0) return;
+    family.variants = variants.map((variant) => ({
+      colorId: variant.colorId,
+      optionId: variant.optionId,
+      lengthId: variant.lengthId ?? null,
+      state: variant.state,
+      ...variant.observedAt ? { observedAt: variant.observedAt } : {}
+    }));
+  }
+  function openedColorId(read) {
+    if (typeof read.pageColorId === "string" && read.pageColorId.trim()) return read.pageColorId.trim();
+    const ids = new Set(observationVariants(read.observation).map((variant) => variant.colorId));
+    if (ids.size === 1) return [...ids][0] ?? null;
+    return null;
+  }
+  async function runAssignedCollection(input) {
+    const bounds = input.bounds ?? COMPANION_COLLECTION_BOUNDS;
+    const now = input.now ?? Date.now;
+    const started = now();
+    const deadlineAt = input.deadlineAt ?? started + bounds.maxDurationMs;
+    const timeouts = input.timeouts ?? {
+      listingMs: ACQUISITION_TIMEOUTS_MS.listing,
+      productMs: ACQUISITION_TIMEOUTS_MS.product,
+      sessionMs: ACQUISITION_TIMEOUTS_MS.session,
+      batchMs: ACQUISITION_TIMEOUTS_MS.batch
+    };
+    const categories = input.categoryUrls.slice(0, bounds.maxCategories);
+    const families = [];
+    const held = /* @__PURE__ */ new Map();
+    const errors = [];
+    const reports = [];
+    let requests = 0;
+    const economics = createBrowserAcquisitionCounter();
+    const knownColors = /* @__PURE__ */ new Map();
+    const colorAttempts = /* @__PURE__ */ new Map();
+    const blockedColorUrls = /* @__PURE__ */ new Map();
+    let safetyBoundHit = false;
+    let unresolvedContinuation = false;
+    let accessDenied = false;
+    let cancelled = false;
+    let unreliableRead = false;
+    let extractionFailed = false;
+    let batchRejected = false;
+    let pending = [];
+    const pendingKeys = /* @__PURE__ */ new Set();
+    let pendingCategory = "";
+    const note = (kind, url, message) => {
+      input.onDiagnostic?.({ kind, url, message });
+    };
+    const flush = async () => {
+      if (pending.length === 0 || batchRejected) return;
+      const batch = pending;
+      pending = [];
+      pendingKeys.clear();
+      const timeoutMs = timeoutWithinDeadline(timeouts.batchMs, deadlineAt, now());
+      try {
+        await raceTimeout(
+          input.submitBatch(
+            batch.map((item) => item.family),
+            batch[0]?.categoryUrl ?? pendingCategory
+          ),
+          timeoutMs
+        );
+      } catch (error) {
+        batchRejected = true;
+        const message = error instanceof Error ? error.message : "batch rejected";
+        errors.push({ url: batch[0]?.categoryUrl ?? pendingCategory, message });
+        note("batch-rejected", batch[0]?.categoryUrl ?? pendingCategory, message);
+      }
+    };
+    const bounded = () => families.length >= bounds.maxFamilies || requests >= bounds.maxRequests || now() >= deadlineAt || now() - started >= bounds.maxDurationMs;
+    const readPage = async (url, kind) => {
+      const requested = kind === "product" ? timeouts.productMs : timeouts.listingMs;
+      const timeoutMs = timeoutWithinDeadline(requested, deadlineAt, now());
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        return await raceTimeout(input.fetchPage(url, { timeoutMs, signal: controller.signal }), timeoutMs);
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+    const openPage = async (url, purpose) => {
+      const started2 = now();
+      const kind = purpose === "listing" || purpose === "popularity" ? "listing" : "product";
+      try {
+        const page = await readPage(url, kind);
+        const attempts = typeof page.fetchAttempts === "number" ? page.fetchAttempts : null;
+        economics.recordNavigation(purpose, Math.max(0, now() - started2), attempts);
+        return page;
+      } catch (error) {
+        const attempts = isAcquisitionRequestError(error) ? error.fetchAttempts ?? null : null;
+        economics.recordNavigation(purpose, Math.max(0, now() - started2), attempts);
+        throw error;
+      }
+    };
+    const recoverMissingColors = async (family, read) => {
+      const sourceId = registeredSfraSourceId(input.retailerId);
+      const advertised = read.advertisedColors;
+      if (!sourceId || !family.familyId || !advertised || advertised.length === 0) return;
+      const key = family.familyId;
+      const known = knownColors.get(key) ?? [];
+      rememberAdvertisedColors(known, advertised);
+      knownColors.set(key, known);
+      const observed = observationVariants(family).map((variant) => variant.colorId);
+      const selected = openedColorId(read);
+      if (selected) observed.push(selected);
+      const blocked = blockedColorUrls.get(key) ?? [];
+      const plan = planSfraColorRecovery({
+        sourceId,
+        familyId: family.familyId,
+        knownColors: known,
+        observedColorIds: observed,
+        blockedUrls: blocked,
+        priorAttempts: colorAttempts.get(key) ?? 0
+      });
+      economics.recordConfirmedReuse(plan.outcomes.filter((outcome) => outcome.code === "already_observed").length);
+      for (const attempt of plan.attempts) {
+        if (now() >= deadlineAt) break;
+        let page;
+        try {
+          page = await openPage(attempt.url, "additional_color");
+        } catch (error) {
+          if (!isAcquisitionRequestError(error)) throw error;
+          blocked.push(attempt.url);
+          colorAttempts.set(key, (colorAttempts.get(key) ?? 0) + 1);
+          continue;
+        }
+        colorAttempts.set(key, (colorAttempts.get(key) ?? 0) + 1);
+        const denied = accessBlockReason(page.status, page.html);
+        if (denied || page.status < 200 || page.status >= 300) {
+          blocked.push(attempt.url);
+          continue;
+        }
+        const recovered = input.readProduct(page.html, page.url);
+        if ("blocked" in recovered || "error" in recovered || recovered.observation.retailer !== input.retailerId) {
+          blocked.push(attempt.url);
+          continue;
+        }
+        if (recovered.advertisedColors) rememberAdvertisedColors(known, recovered.advertisedColors);
+        const merged = mergeRecoveredColorVariants({
+          existing: observationVariants(family),
+          colorId: attempt.colorId,
+          reachable: true,
+          pageColorId: openedColorId(recovered),
+          pageVariants: observationVariants(recovered.observation)
+        });
+        if (merged.code !== "recovered") {
+          blocked.push(attempt.url);
+          continue;
+        }
+        applyRecoveredVariants(family, merged.variants);
+      }
+      blockedColorUrls.set(key, blocked);
+    };
+    const stopRequested = async () => {
+      const timeoutMs = timeoutWithinDeadline(timeouts.sessionMs, deadlineAt, now());
+      try {
+        return await raceTimeout(input.shouldStop(), timeoutMs);
+      } catch (error) {
+        if (isAcquisitionRequestError(error)) {
+          note("session-timeout");
+          return "continue";
+        }
+        throw error;
+      }
+    };
+    for (const categoryUrl of categories) {
+      if (accessDenied || cancelled || safetyBoundHit || batchRejected) break;
+      let pageUrl = categoryUrl;
+      const seenPages = /* @__PURE__ */ new Set();
+      pendingCategory = categoryUrl;
+      let pagesRead = 0;
+      let naturalEnd = false;
+      let categoryBound = false;
+      let categoryDenied = false;
+      let declaredListingCount2 = null;
+      let enumeratedProductLinks = 0;
+      const enumeratedSeen = /* @__PURE__ */ new Set();
+      let knownPageSize = null;
+      let enumeratedBefore = 0;
+      let paginationSafetyBound = false;
+      let requestSafetyBound = false;
+      let popularity = null;
+      let popularityDiagnostic = popularityNotProvided();
+      if (input.popularityRule && !accessDenied && !cancelled && !safetyBoundHit) {
+        let popularityRequests = 0;
+        const walk = await collectSfraPopularity({
+          categoryUrl,
+          ruleId: input.popularityRule,
+          maxPages: bounds.maxListingPagesPerCategory,
+          blocked: accessBlockReason,
+          fetchPage: async (url) => {
+            popularityRequests += 1;
+            requests += 1;
+            if (requests >= bounds.maxRequests) throw new Error("request bound");
+            return openPage(url, "popularity");
+          }
+        }).catch(() => null);
+        popularity = walk?.listing ?? null;
+        popularityDiagnostic = walk?.diagnostic ?? {
+          ...popularityNotProvided(),
+          attempted: true,
+          terminalReason: "request_failed"
+        };
+        if (popularityRequests > 0 && requests >= bounds.maxRequests) {
+          requestSafetyBound = true;
+          categoryBound = true;
+          safetyBoundHit = true;
+        }
+      }
+      let naturalEndEvidence = null;
+      let paginationTermination = null;
+      let terminalCompletion = null;
+      const colorIdentities = /* @__PURE__ */ new Set();
+      let sawColorCards = false;
+      let extractionFailures = 0;
+      let requestTimeouts = 0;
+      let collectorStopReason = null;
+      let categoryFamilies = 0;
+      while (pageUrl && !accessDenied && !cancelled && !safetyBoundHit && !batchRejected) {
+        if (seenPages.has(pageUrl) || pagesRead >= bounds.maxListingPagesPerCategory) {
+          categoryBound = true;
+          paginationSafetyBound = true;
+          safetyBoundHit = true;
+          unresolvedContinuation = true;
+          collectorStopReason = "pagination_safety_bound";
+          break;
+        }
+        if (bounded()) {
+          categoryBound = true;
+          requestSafetyBound = true;
+          safetyBoundHit = true;
+          collectorStopReason = "request_safety_bound";
+          break;
+        }
+        if (await stopRequested() === "cancel") {
+          cancelled = true;
+          collectorStopReason = "cancelled";
+          break;
+        }
+        seenPages.add(pageUrl);
+        requests += 1;
+        pagesRead += 1;
+        note("listing", pageUrl);
+        let page;
+        try {
+          page = await openPage(pageUrl, "listing");
+        } catch (error) {
+          if (!isAcquisitionRequestError(error)) throw error;
+          unreliableRead = true;
+          unresolvedContinuation = true;
+          requestTimeouts += 1;
+          collectorStopReason = error.kind === "timeout" ? "request_timeout" : "request_network";
+          errors.push({ url: pageUrl, message: error.message });
+          note(error.kind === "timeout" ? "request-timeout" : "request-network", pageUrl, error.message);
+          break;
+        }
+        const blocked = accessBlockReason(page.status, page.html);
+        if (blocked) {
+          accessDenied = true;
+          categoryDenied = true;
+          collectorStopReason = "access_denied";
+          errors.push({ url: page.url, message: blocked });
+          break;
+        }
+        const links = collectCategoryGridLinks(page.html, page.url).filter((url) => {
+          try {
+            return new URL(url).hostname.replace(/^www\./, "") === input.retailerId;
+          } catch {
+            return false;
+          }
+        });
+        for (const link of links) enumeratedSeen.add(link);
+        enumeratedProductLinks = enumeratedSeen.size;
+        if (links.length >= MONITOR_LIMITS.maxProductUrls) {
+          categoryBound = true;
+          requestSafetyBound = true;
+          safetyBoundHit = true;
+          unresolvedContinuation = true;
+          collectorStopReason = "request_safety_bound";
+          break;
+        }
+        for (const productUrl of links) {
+          if (bounded()) {
+            categoryBound = true;
+            requestSafetyBound = true;
+            safetyBoundHit = true;
+            collectorStopReason = "request_safety_bound";
+            break;
+          }
+          if (await stopRequested() === "cancel") {
+            cancelled = true;
+            collectorStopReason = "cancelled";
+            break;
+          }
+          requests += 1;
+          let product2;
+          try {
+            product2 = await openPage(productUrl, "product_page");
+          } catch (error) {
+            if (!isAcquisitionRequestError(error)) throw error;
+            unreliableRead = true;
+            requestTimeouts += 1;
+            collectorStopReason ??= error.kind === "timeout" ? "request_timeout" : "request_network";
+            errors.push({ url: productUrl, message: error.message });
+            note(error.kind === "timeout" ? "request-timeout" : "request-network", productUrl, error.message);
+            continue;
+          }
+          const productBlock = accessBlockReason(product2.status, product2.html);
+          if (productBlock) {
+            accessDenied = true;
+            categoryDenied = true;
+            collectorStopReason = "access_denied";
+            errors.push({ url: product2.url, message: productBlock });
+            break;
+          }
+          const read = input.readProduct(product2.html, product2.url);
+          if ("blocked" in read) {
+            accessDenied = true;
+            categoryDenied = true;
+            collectorStopReason = "access_denied";
+            errors.push({ url: product2.url, message: read.blocked });
+            break;
+          }
+          if ("error" in read) {
+            extractionFailed = true;
+            extractionFailures += 1;
+            collectorStopReason = "extraction_failure";
+            errors.push({ url: product2.url, message: read.error });
+            note("extraction-failure", product2.url, read.error);
+            continue;
+          }
+          note("product", product2.url);
+          const position = popularity?.complete === true ? bestFamilyCardPosition(popularity.positions, read.observation.familyId) : null;
+          if (popularity?.complete && popularity.denominator != null && position != null) {
+            read.observation.popularity = {
+              ruleId: popularity.ruleId,
+              sortConfirmed: true,
+              denominator: popularity.denominator,
+              enumeratedCards: popularity.enumeratedCards,
+              position,
+              complete: true
+            };
+          }
+          const key = read.observation.familyId ?? read.observation.canonicalProductUrl;
+          if (!key || read.observation.retailer !== input.retailerId) continue;
+          const slot = held.get(key);
+          if (!slot) {
+            held.set(key, { family: read.observation, categoryUrl });
+            families.push(read.observation);
+            categoryFamilies += 1;
+            pending.push({ family: read.observation, categoryUrl });
+            pendingKeys.add(key);
+          } else {
+            absorbColorPage(slot.family, read.observation);
+            if (!pendingKeys.has(key)) {
+              pending.push({ family: slot.family, categoryUrl: slot.categoryUrl });
+              pendingKeys.add(key);
+            }
+          }
+          const heldFamily = held.get(key);
+          if (heldFamily) await recoverMissingColors(heldFamily.family, read);
+          if (pending.length >= 10) await flush();
+          if (batchRejected) break;
+        }
+        if (batchRejected || accessDenied || cancelled || safetyBoundHit) break;
+        const continuation2 = listingContinuation(page.html, page.url, {
+          knownPageSize,
+          enumeratedBefore,
+          priorColorIdentities: colorIdentities
+        });
+        if (continuation2.pageSize != null) knownPageSize = continuation2.pageSize;
+        enumeratedBefore += continuation2.pageUnits;
+        if (continuation2.completion.identity === "color_card") {
+          sawColorCards = true;
+          for (const pid of continuation2.colorIds) colorIdentities.add(pid);
+        }
+        declaredListingCount2 = continuation2.declaredCount;
+        naturalEndEvidence = continuation2.evidence;
+        paginationTermination = continuation2.evidence;
+        terminalCompletion = {
+          ...continuation2.completion,
+          uniqueIdentities: sawColorCards ? colorIdentities.size : enumeratedProductLinks
+        };
+        if (continuation2.kind === "next" && continuation2.url) {
+          pageUrl = continuation2.url;
+          continue;
+        }
+        if (continuation2.kind === "unresolved") {
+          unresolvedContinuation = true;
+          collectorStopReason ??= continuation2.evidence === "declared_mismatch" || continuation2.evidence === "declared_conflict" ? continuation2.evidence : "unresolved";
+          break;
+        }
+        naturalEnd = true;
+        collectorStopReason ??= "natural_end";
+        pageUrl = null;
+      }
+      await flush();
+      if (batchRejected) collectorStopReason = "batch_rejected";
+      let categoryId = null;
+      try {
+        categoryId = decodeURIComponent(new URL(categoryUrl).pathname).replace(/^\/+/, "").toLowerCase().slice(0, 200);
+      } catch {
+        categoryId = null;
+      }
+      reports.push({
+        categoryUrl,
+        categoryId,
+        pagesRead,
+        naturalEnd,
+        safetyBoundHit: categoryBound,
+        accessDenied: categoryDenied,
+        declaredListingCount: declaredListingCount2,
+        enumeratedProductLinks,
+        uniqueFamilies: categoryFamilies,
+        naturalEndEvidence,
+        coverageReason: batchRejected ? "unconfirmed" : coverageReason({
+          accessDenied: categoryDenied,
+          requestTimeouts,
+          extractionFailures,
+          paginationSafetyBound,
+          requestSafetyBound,
+          evidence: naturalEndEvidence,
+          naturalEnd
+        }),
+        paginationSafetyBound,
+        requestSafetyBound,
+        paginationTermination,
+        extractionFailures,
+        requestTimeouts,
+        collectorStopReason,
+        completion: terminalCompletion,
+        popularity: popularityDiagnostic
+      });
+    }
+    await flush();
+    const classified = classifyAssignedStop({
+      categoriesRequested: categories.length,
+      categoriesEnded: reports.filter((report) => report.naturalEnd && !report.safetyBoundHit && !report.accessDenied).length,
+      safetyBoundHit,
+      unresolvedContinuation,
+      accessDenied,
+      cancelled,
+      unreliableRead,
+      extractionFailed,
+      batchRejected
+    });
+    return {
+      stop: classified.stop,
+      completeCategoryCoverage: classified.completeCategoryCoverage,
+      families,
+      errors,
+      browserAcquisition: economics.snapshot(),
+      categories: reports
+    };
+  }
+
   // lib/monitor/companionCommandProtocol.ts
-  var COMPANION_VERSION = "0.4.1";
+  var COMPANION_VERSION = "0.4.2";
 
   // prototype/monitor/chrome-companion/src/distributionProfile.ts
   var COMMERCIAL = false;
@@ -17402,24 +17938,7 @@
     );
   }
   function readFamily(html3, pageUrl) {
-    if (html3.length > MONITOR_LIMITS.maxHtmlBytes) {
-      return { ok: false, error: "This page is too large to extract." };
-    }
-    const blocked = accessBlockReason(200, html3);
-    if (blocked) return { ok: false, error: blocked };
-    let parsed;
-    try {
-      parsed = parseSfraProduct(html3, pageUrl, (/* @__PURE__ */ new Date()).toISOString());
-    } catch {
-      return { ok: false, error: "Extraction is unavailable on this page." };
-    }
-    if (!hasExtractableProduct(parsed.family)) {
-      return { ok: false, error: "Extraction is unavailable on this page." };
-    }
-    const observation = toObservation(parsed.family, readSfraPatternLabels(html3));
-    const variants = parseSfraSelectedColorVariants(html3);
-    if (variants.length > 0) observation.variants = variants;
-    return { observation };
+    return readAssignedSfraProduct(html3, pageUrl);
   }
   async function extractCurrent() {
     const page = inspectPage();
@@ -17665,7 +18184,7 @@
     if (saved.ok !== true) return { ok: false, error: "SYNC_UNCONFIRMED", requestId, synchronized: false };
     return { ok: true, requestId, synchronized: true, categoryCount: categories.length };
   }
-  async function finishAssigned(jobId, sourceId, outcome, categories) {
+  async function finishAssigned(jobId, sourceId, outcome, categories, browserAcquisition) {
     const collectorSession = await collectorSessionId();
     const confirmation = await confirmCompanionFinish({
       send: () => extensionRequest("/api/monitor/companion/finish", "POST", {
@@ -17675,7 +18194,8 @@
         categories,
         contract: COMPANION_SEQUENTIAL_CONTRACT,
         collectorSession,
-        extensionVersion: COMPANION_VERSION
+        extensionVersion: COMPANION_VERSION,
+        ...browserAcquisition ? { browserAcquisition } : {}
       })
     });
     return {
@@ -17801,7 +18321,12 @@
               timeoutMs,
               init: { credentials: "include", redirect: "follow", signal: linked.signal }
             });
-            return { status: document2.status, html: document2.html.slice(0, MONITOR_LIMITS.maxHtmlBytes), url: document2.url };
+            return {
+              status: document2.status,
+              html: document2.html.slice(0, MONITOR_LIMITS.maxHtmlBytes),
+              url: document2.url,
+              fetchAttempts: document2.fetchAttempts
+            };
           } finally {
             control?.signal?.removeEventListener("abort", onParent);
             if (activePageAbort === linked) activePageAbort = null;
@@ -17814,7 +18339,11 @@
             return { error: read.error };
           }
           if (read.observation.retailer !== page.retailerId) return { error: "Retailer isolation stopped this product." };
-          return { observation: read.observation };
+          return {
+            observation: read.observation,
+            advertisedColors: read.advertisedColors,
+            pageColorId: read.pageColorId
+          };
         },
         submitBatch: async (families, categoryUrl) => {
           batchNumber += 1;
@@ -17934,7 +18463,8 @@
       jobId,
       sourceId,
       result.stop,
-      result.categories.map((report) => companionCategoryFinish(report))
+      result.categories.map((report) => companionCategoryFinish(report)),
+      result.browserAcquisition
     );
     await writeDiagnostic({
       jobId,

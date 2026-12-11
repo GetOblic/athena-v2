@@ -1,5 +1,4 @@
 import { popularityRuleForRetailerHost } from "@/services/monitor/wsi/browserSfraCapabilities";
-import { parseSfraProduct, parseSfraSelectedColorVariants } from "../../adapters/sfra";
 import { assignmentStorageKey, commitAssignmentProgress, type AssignmentProgress, type PriorRetailerOutcome } from "./assignmentState";
 import { companionCategoryFinish, runAssignedCollection } from "./assignedCollection";
 import { COMPANION_COLLECTION_BOUNDS, assessCategoryDiscovery } from "./collectionPlan";
@@ -12,20 +11,19 @@ import {
   categoryScopeId,
   emptyCollection,
   finishCollection,
-  hasExtractableProduct,
   normalizeStore,
   productScopeId,
   SAMPLE_FAMILY_TARGET,
   saveCollection,
   STORAGE_KEY,
-  toObservation,
   type CompanionExport,
   type CompanionRequest,
   type CompanionResult,
   type CompanionStore,
+  type FamilyObservation,
   type InspectResult,
 } from "./model";
-import { readSfraPatternLabels } from "./patternLabels";
+import { readAssignedSfraProduct } from "./sfraProductRead";
 import { COMPANION_VERSION } from "./commandProtocol";
 import { confirmCompanionFinish } from "./finalization";
 import { COMPANION_SEQUENTIAL_CONTRACT } from "./interaction";
@@ -211,28 +209,8 @@ function sameRetailerOrigin(finalUrl: string, pageUrl: string): boolean {
   );
 }
 
-function readFamily(
-  html: string,
-  pageUrl: string,
-): { ok: false; error: string } | { observation: ReturnType<typeof toObservation> } {
-  if (html.length > MONITOR_LIMITS.maxHtmlBytes) {
-    return { ok: false, error: "This page is too large to extract." };
-  }
-  const blocked = accessBlockReason(200, html);
-  if (blocked) return { ok: false, error: blocked };
-  let parsed: ReturnType<typeof parseSfraProduct>;
-  try {
-    parsed = parseSfraProduct(html, pageUrl, new Date().toISOString());
-  } catch {
-    return { ok: false, error: "Extraction is unavailable on this page." };
-  }
-  if (!hasExtractableProduct(parsed.family)) {
-    return { ok: false, error: "Extraction is unavailable on this page." };
-  }
-  const observation = toObservation(parsed.family, readSfraPatternLabels(html));
-  const variants = parseSfraSelectedColorVariants(html);
-  if (variants.length > 0) observation.variants = variants;
-  return { observation };
+function readFamily(html: string, pageUrl: string) {
+  return readAssignedSfraProduct(html, pageUrl);
 }
 
 async function extractCurrent(): Promise<CompanionResult> {
@@ -289,7 +267,7 @@ async function extractCurrent(): Promise<CompanionResult> {
 type ReadOutcome =
   | { kind: "stop"; message: string }
   | { kind: "skip"; message: string }
-  | { kind: "observation"; observation: ReturnType<typeof toObservation> };
+  | { kind: "observation"; observation: FamilyObservation };
 
 async function readProductPage(url: string, pageUrl: string): Promise<ReadOutcome> {
   if (isHardDeniedUrl(url) || !sameRetailerOrigin(url, pageUrl)) {
@@ -509,6 +487,7 @@ async function finishAssigned(
   sourceId: string,
   outcome: string,
   categories: unknown,
+  browserAcquisition?: unknown,
 ): Promise<{
   error: string | null;
   serverStatus: string | null;
@@ -527,6 +506,7 @@ async function finishAssigned(
         contract: COMPANION_SEQUENTIAL_CONTRACT,
         collectorSession,
         extensionVersion: COMPANION_VERSION,
+        ...(browserAcquisition ? { browserAcquisition } : {}),
       }),
   });
   return {
@@ -682,7 +662,12 @@ async function collectAssigned(): Promise<CompanionResult> {
           timeoutMs,
           init: { credentials: "include", redirect: "follow", signal: linked.signal },
         });
-        return { status: document.status, html: document.html.slice(0, MONITOR_LIMITS.maxHtmlBytes), url: document.url };
+        return {
+          status: document.status,
+          html: document.html.slice(0, MONITOR_LIMITS.maxHtmlBytes),
+          url: document.url,
+          fetchAttempts: document.fetchAttempts,
+        };
       } finally {
         control?.signal?.removeEventListener("abort", onParent);
         if (activePageAbort === linked) activePageAbort = null;
@@ -695,7 +680,11 @@ async function collectAssigned(): Promise<CompanionResult> {
         return { error: read.error };
       }
       if (read.observation.retailer !== page.retailerId) return { error: "Retailer isolation stopped this product." };
-      return { observation: read.observation };
+      return {
+        observation: read.observation,
+        advertisedColors: read.advertisedColors,
+        pageColorId: read.pageColorId,
+      };
     },
     submitBatch: async (families, categoryUrl) => {
       batchNumber += 1;
@@ -822,6 +811,7 @@ async function collectAssigned(): Promise<CompanionResult> {
     sourceId,
     result.stop,
     result.categories.map((report) => companionCategoryFinish(report)),
+    result.browserAcquisition,
   );
   await writeDiagnostic({
     jobId,

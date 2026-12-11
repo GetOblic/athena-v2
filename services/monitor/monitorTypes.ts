@@ -4,7 +4,7 @@
  * Table columns stay snake_case and are mapped at the persistence boundary.
  */
 
-import type { ServerAcquisitionEconomics } from "@/services/monitor/acquisitionEconomics";
+import type { BrowserAcquisitionEconomics, ServerAcquisitionEconomics } from "@/services/monitor/acquisitionEconomics";
 import type { CategoryCoverageDiagnostic } from "@/lib/monitor/coverageDiagnostic";
 
 export const MONITOR_CONFIGURATION_VERSION = 1 as const;
@@ -202,9 +202,15 @@ export type MonitorProgress = {
   categoryCoverageDiagnostics?: CategoryCoverageDiagnostic[];
   /**
    * Compact server acquisition counts. Absent on executions collected before instrumentation.
-   * Absence is not zero. Browser HTTP is not recorded here.
+   * Absence is not zero. Browser measurements are stored separately.
    */
   acquisitionEconomics?: ServerAcquisitionEconomics;
+  /**
+   * Compact browser acquisition counts reported by companion 0.4.2.
+   * Absent on 0.4.0 and 0.4.1 finishes. Absence is not zero.
+   * The object does not contain request URLs or response bodies.
+   */
+  browserAcquisition?: BrowserAcquisitionEconomics;
   /**
    * Manifests this execution consumed. Absent means the completion-time cutoff.
    * A present value is exact and is not replaced by another manifest from the same cycle.

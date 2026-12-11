@@ -400,7 +400,8 @@ describe("historical partial browser evidence", () => {
   });
 
   it("accepts extension 0.4.0 and does not invent V2 deltas for an observation without browser evidence", async () => {
-    assert.equal(COMPANION_VERSION, "0.4.1");
+    assert.equal(COMPANION_VERSION, "0.4.2");
+    assert.equal(companionVersionAccepted("0.4.1"), true);
     assert.equal(companionVersionAccepted("0.4.0"), true);
     const { service, clock, monitor, token } = await foundation();
     const observedAt = clock.now().toISOString();

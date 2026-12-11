@@ -24,13 +24,13 @@ const EXTENSION = path.join(ROOT, "prototype/monitor/chrome-companion");
 const PRODUCTION_ORIGIN = "https://athena-v2.getoblic.com";
 
 const DEVELOPMENT_SHA256 = {
-  "manifest.json": "1bf221b5c543832a0c6e30fe7f285bdc53b283730713e391f07fb7c87654c9f1",
+  "manifest.json": "47c59ac75ecab5e0160ec805250daa228587f88e16afe829ba7ad179b7029644",
   "popup.html": "02629a2da899dfc677278c8ee78df162bca0d0ea62cdf784ef930bf416a9ad4e",
   "popup.css": "d58334e3a0045b2c3a7999592f6efdd50d359af7e18aec7499e0ac918f4eff1b",
   "popup.js": "49090dbc5b67611eb370e8c672b33f9b275184db1dfd27abefb8df06f45df926",
-  "background.js": "f56036668a9efebb1ac9ba2892593d2793c5996993a902c88ce7fefd6ca80b90",
+  "background.js": "427cac6ca85db054bc40e6dbc921d8f59cbb63155dd3b1d5be5de7c9da5d3d83",
   "bridge.js": "2f998d2f32efeea8fd9d00e8cf465a83226fa6b6a45f98653ce7306f233d6ccc",
-  "content.js": "383026b5d9496ebde6ec0747b5b8f67d19de9eb6f5c8501a452ca73d7b65f85f",
+  "content.js": "bb9402b32d53891bc4679d44dc7b38954c8510c586128c56e76407337acb3949",
   "presence.js": "b86c14c5d3e608a54b35f80b11cb27ce5c6c376dd28924ed7ef17da3b99b7a62",
 } as const;
 
@@ -151,7 +151,7 @@ describe("commercial extension distribution", () => {
 
   it("publishes a reproducible commercial candidate without development access", { timeout: 180_000 }, async () => {
     const identity = readCompanionIdentity();
-    assert.equal(identity.version, "0.4.1");
+    assert.equal(identity.version, "0.4.2");
     assert.equal(identity.protocol, 1);
     assert.equal(COMPANION_VERSION, identity.version);
 
@@ -196,7 +196,7 @@ describe("commercial extension distribution", () => {
       assert.equal(bytes.readUInt32BE(16), Number(size), name);
       assert.equal(bytes.readUInt32BE(20), Number(size), name);
     }
-    assert.equal(manifest.version, "0.4.1");
+    assert.equal(manifest.version, "0.4.2");
     assert.deepEqual(manifest.permissions, ["alarms", "storage", "scripting"]);
     assert.deepEqual(manifest.host_permissions, [`${PRODUCTION_ORIGIN}/*`, ...RETAILER_HOST_PERMISSIONS]);
     assert.equal(RETAILER_HOST_PERMISSIONS.length, 6);
@@ -248,7 +248,14 @@ describe("commercial extension distribution", () => {
       assert.match(file, /lib\/monitor\/companionCommandProtocol\.ts/);
       assert.match(file, /COMPANION_PROTOCOL_VERSION = 1/);
     }
-    assert.match(background, /COMPANION_VERSION = "0\.4\.1"/);
+    assert.match(background, /COMPANION_VERSION = "0\.4\.2"/);
+    const frozenZip = path.join(EXTENSION, "dist/athena-browser-assistant-0.4.1-commercial.zip");
+    assert.equal(sha256(frozenZip), "0ef368932f7e16eed70c8cc994a74840bea7379042caef83128ed0c0698bdcbc");
+    const frozenManifest = spawnSync("unzip", ["-p", frozenZip, "manifest.json"], { encoding: "utf8" });
+    assert.equal(frozenManifest.status, 0, frozenManifest.stderr);
+    assert.match(frozenManifest.stdout, /"version": "0\.4\.1"/);
+    assert.equal(frozenManifest.stdout.includes('"version": "0.4.2"'), false);
+    assert.equal(frozenManifest.stdout.includes('"key"'), false);
     assert.match(background, /authorizeCollection/);
     assert.match(background, /cancel-assigned/);
     assert.match(background, /continue-assigned/);

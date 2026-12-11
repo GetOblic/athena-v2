@@ -1466,6 +1466,7 @@ export async function finishCompanionForCredential(
       categories: body.categories,
       contract: body.contract,
       sourceId: body.sourceId,
+      browserAcquisition: body.browserAcquisition,
     },
     collectorSession: body.collectorSession,
     extensionVersion: body.extensionVersion,

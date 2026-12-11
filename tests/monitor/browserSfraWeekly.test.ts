@@ -291,11 +291,12 @@ describe("retailer capabilities and weekly scope", { concurrency: false }, () =>
 });
 
 describe("extension compatibility", () => {
-  it("accepts 0.4.0 and 0.4.1 on protocol 1", () => {
-    assert.equal(COMPANION_VERSION, "0.4.1");
+  it("accepts 0.4.0, 0.4.1, and 0.4.2 on protocol 1", () => {
+    assert.equal(COMPANION_VERSION, "0.4.2");
     assert.equal(COMPANION_PROTOCOL_VERSION, 1);
     assert.equal(companionVersionAccepted("0.4.0"), true);
     assert.equal(companionVersionAccepted("0.4.1"), true);
+    assert.equal(companionVersionAccepted("0.4.2"), true);
     assert.equal(companionVersionAccepted("0.3.0"), false);
     const ready = {
       protocolVersion: 1,
@@ -308,6 +309,7 @@ describe("extension compatibility", () => {
     };
     assert.equal(companionCollectionReadiness({ ...ready, version: "0.4.0" }).ok, true);
     assert.equal(companionCollectionReadiness({ ...ready, version: "0.4.1" }).ok, true);
+    assert.equal(companionCollectionReadiness({ ...ready, version: "0.4.2" }).ok, true);
   });
 
   it("names unsupported popularity in six languages", () => {

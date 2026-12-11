@@ -733,8 +733,9 @@ describe("M6.3H4A historical evidence and result grid", () => {
   });
 
   it("accepts extension 0.4.0 and does not invent variant evidence", () => {
-    assert.equal(COMPANION_VERSION, "0.4.1");
+    assert.equal(COMPANION_VERSION, "0.4.2");
     assert.equal(companionVersionAccepted("0.4.0"), true);
     assert.equal(companionVersionAccepted("0.4.1"), true);
+    assert.equal(companionVersionAccepted("0.4.2"), true);
   });
 });

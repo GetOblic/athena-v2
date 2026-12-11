@@ -1,9 +1,8 @@
 /**
  * Reusable SFRA color recovery.
- * The commercial extension 0.4.1 opens listing color cards and stores swatch
- * identities, but it does not send swatch URLs and it does not open them.
- * This planner does not fetch. A future companion can execute `attempts`.
- * A missing public URL is not replaced with a guessed path.
+ * Assigned collection executes `attempts` for Bonobo, Bréal, and Cache Cache.
+ * Published 0.4.1 opens listing color cards and does not execute this planner.
+ * This planner does not fetch. A missing public URL is not replaced with a guessed path.
  */
 
 import { mergeVariantEvidence, type VariantEvidence } from "@/lib/monitor/variantEvidence";

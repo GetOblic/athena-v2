@@ -413,7 +413,7 @@ describe("companion manifest and preserved popup path", () => {
       action: { default_popup?: string };
       externally_connectable?: unknown;
     };
-    assert.equal(manifest.version, "0.4.1");
+    assert.equal(manifest.version, "0.4.2");
     assert.deepEqual(manifest.permissions, ["activeTab", "alarms", "storage", "scripting"]);
     assert.equal(manifest.action.default_popup, "popup.html");
     assert.equal(manifest.externally_connectable, undefined);

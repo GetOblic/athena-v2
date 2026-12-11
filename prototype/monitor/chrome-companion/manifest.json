@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Athena Browser Assistant",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "Athena Browser Assistant collects market intelligence for Athena and keeps the retailer tab open while it works.",
   "action": {
     "default_popup": "popup.html",

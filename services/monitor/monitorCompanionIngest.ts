@@ -42,6 +42,11 @@ import { getMonitorSource, isMonitorCategoryUrl } from "@/services/monitor/monit
 import type { MonitorStore } from "@/services/monitor/monitorStore";
 import { categoryKeyFromUrl } from "@/services/monitor/monitorWebsiteIdentity";
 import {
+  mergeBrowserAcquisition,
+  readBrowserAcquisitionEconomics,
+  type BrowserAcquisitionEconomics,
+} from "@/services/monitor/acquisitionEconomics";
+import {
   MONITOR_ADAPTER_VERSION,
   type MonitorExecutionCursor,
   type MonitorJob,
@@ -120,6 +125,8 @@ export type CompanionFinishReport = {
   categories?: unknown;
   contract?: unknown;
   sourceId?: unknown;
+  /** Optional 0.4.2 counts. A 0.4.0 or 0.4.1 finish omits this. */
+  browserAcquisition?: unknown;
 };
 
 function canonicalComparable(rawUrl: string): string {
@@ -255,6 +262,15 @@ async function ownedBrowserJob(
     throw new MonitorOperationError("CROSS_ORGANIZATION", "CROSS_ORGANIZATION");
   }
   return job;
+}
+
+function browserAcquisitionFromFinish(stored: unknown, incoming: unknown): BrowserAcquisitionEconomics | null {
+  if (incoming == null) return null;
+  const parsed = readBrowserAcquisitionEconomics(incoming);
+  if (!parsed) throw new MonitorOperationError("INVALID_REQUEST", "Browser acquisition telemetry is invalid.");
+  const merged = mergeBrowserAcquisition(readBrowserAcquisitionEconomics(stored), parsed);
+  if (!merged) throw new MonitorOperationError("INVALID_REQUEST", "Browser acquisition telemetry is invalid.");
+  return merged;
 }
 
 function progressFrom(job: MonitorJob, patch: Partial<MonitorProgress>): MonitorProgress {
@@ -1007,6 +1023,8 @@ export async function finishCompanionCollection(input: {
     throw new MonitorOperationError("WRONG_RETAILER", "Submit the finish report for the current retailer only.");
   }
 
+  const telemetry = browserAcquisitionFromFinish(job.progress.browserAcquisition, input.report.browserAcquisition);
+  const telemetryPatch = telemetry ? { browserAcquisition: telemetry } : {};
   const outcome = typeof input.report.outcome === "string" ? input.report.outcome : "";
   const reports = categoryReports(input.report.categories ?? []);
   const categoryCoverageDiagnostics = mergeCategoryCoverageDiagnostics(job.progress.categoryCoverageDiagnostics, reports);
@@ -1075,6 +1093,7 @@ export async function finishCompanionCollection(input: {
         currentSourceId: null,
         retailerOutcomes,
         ...diagnosticPatch,
+        ...telemetryPatch,
       }),
       status: "cancelled",
       errorCode: "CANCELLED",
@@ -1123,6 +1142,7 @@ export async function finishCompanionCollection(input: {
           currentSourceId: null,
           retailerOutcomes,
           ...diagnosticPatch,
+          ...telemetryPatch,
         }),
         status: terminal.status,
         errorCode: terminal.errorCode,
@@ -1136,6 +1156,7 @@ export async function finishCompanionCollection(input: {
       currentSourceId: next.sourceId,
       retailerOutcomes,
       ...diagnosticPatch,
+      ...telemetryPatch,
     });
     const saved = await input.store.recordBrowserCompanionProgress({
       organizationId: credential.organizationId,
@@ -1166,6 +1187,7 @@ export async function finishCompanionCollection(input: {
       currentSourceId: null,
       retailerOutcomes,
       ...diagnosticPatch,
+      ...telemetryPatch,
     }),
     status: terminal.status,
     errorCode: terminal.errorCode,

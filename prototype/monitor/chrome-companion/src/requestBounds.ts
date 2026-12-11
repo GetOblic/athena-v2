@@ -23,11 +23,14 @@ export type AcquisitionOperation = keyof typeof ACQUISITION_TIMEOUTS_MS;
 
 export class AcquisitionRequestError extends Error {
   readonly kind: "timeout" | "network";
+  /** Transport attempts already made. Absent when the caller did not measure them. */
+  readonly fetchAttempts?: number;
 
-  constructor(kind: "timeout" | "network") {
+  constructor(kind: "timeout" | "network", fetchAttempts?: number) {
     super(kind === "timeout" ? "REQUEST_TIMEOUT" : "REQUEST_NETWORK");
     this.name = "AcquisitionRequestError";
     this.kind = kind;
+    if (typeof fetchAttempts === "number") this.fetchAttempts = fetchAttempts;
   }
 }
 
@@ -120,7 +123,7 @@ export async function readRetailerDocument(input: {
   sleep?: (ms: number) => Promise<void>;
   maxAttempts?: number;
   init?: RequestInit;
-}): Promise<{ status: number; html: string; url: string }> {
+}): Promise<{ status: number; html: string; url: string; fetchAttempts: number }> {
   const fetchImpl = input.fetchImpl ?? fetch;
   const sleep = input.sleep ?? ((ms: number) => new Promise((resolve) => setTimeout(resolve, ms)));
   const maxAttempts = input.maxAttempts ?? MAX_TRANSIENT_ATTEMPTS;
@@ -145,15 +148,16 @@ export async function readRetailerDocument(input: {
         continue;
       }
       const html = await raceTimeout(response.text(), input.timeoutMs);
-      return { status: response.status, html, url: response.url || input.url };
+      return { status: response.status, html, url: response.url || input.url, fetchAttempts: attempt };
     } catch (error) {
       last = error;
       const failure = isAcquisitionRequestError(error) ? error.kind : "network";
       if (retryAcquisition({ attempt, maxAttempts, failure, target: "retailer" }) === "fail") {
-        throw isAcquisitionRequestError(error) ? error : new AcquisitionRequestError("network");
+        const kind = failure === "timeout" ? "timeout" : "network";
+        throw new AcquisitionRequestError(kind, attempt);
       }
       if (attempt < maxAttempts) await sleep(150 * attempt);
     }
   }
-  throw isAcquisitionRequestError(last) ? last : new AcquisitionRequestError("network");
+  throw new AcquisitionRequestError("network", maxAttempts);
 }
