@@ -24,6 +24,11 @@ export type ShopifyNormalizedVariant = {
   imageUrl: string | null;
 };
 
+export type ShopifyPriceEvidence =
+  | { kind: "single"; amount: string }
+  | { kind: "range"; minAmount: string; maxAmount: string }
+  | { kind: "unavailable" };
+
 export type ShopifyNormalizedProduct = {
   productId: string;
   handle: string;
@@ -37,6 +42,12 @@ export type ShopifyNormalizedProduct = {
   variantRows: SolusquareVariantReading[];
   /** Set only when every observed variant has the same positive price. */
   sharedPriceAmount: string | null;
+  /**
+   * Single price, confirmed min/max, or unavailable.
+   * A missing variant price, or prices with no currency at write time, stay unavailable.
+   * Compare-at is not a current price.
+   */
+  priceEvidence: ShopifyPriceEvidence;
   observedPrices: string[];
   /** Set only when every observed variant has the same positive compare-at. Not a prior week. */
   sharedCompareAtAmount: string | null;
@@ -114,6 +125,17 @@ function sharedAmount(values: readonly (string | null)[]): string | null {
   return values.every((value) => value === first) ? first : null;
 }
 
+/** Identical positive prices collapse. Differing positive prices become a min/max. Any gap stays unavailable. */
+export function shopifyPriceEvidence(amounts: readonly (string | null)[]): ShopifyPriceEvidence {
+  if (amounts.length === 0 || amounts.some((amount) => amount == null)) return { kind: "unavailable" };
+  const unique = [...new Set(amounts)].sort((left, right) => Number(left) - Number(right));
+  const minimum = unique[0];
+  const maximum = unique[unique.length - 1];
+  if (!minimum || !maximum) return { kind: "unavailable" };
+  if (unique.length === 1) return { kind: "single", amount: minimum };
+  return { kind: "range", minAmount: minimum, maxAmount: maximum };
+}
+
 export function normalizeShopifyProduct(
   value: unknown,
   config: ShopifySourceConfig,
@@ -172,6 +194,7 @@ export function normalizeShopifyProduct(
     variants,
     variantRows,
     sharedPriceAmount: sharedAmount(variants.map((variant) => variant.priceAmount)),
+    priceEvidence: shopifyPriceEvidence(variants.map((variant) => variant.priceAmount)),
     observedPrices: variants.map((variant) => variant.priceAmount).filter((price): price is string => price != null),
     sharedCompareAtAmount: sharedAmount(variants.map((variant) => variant.compareAtAmount)),
     currency: null,

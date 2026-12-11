@@ -93,6 +93,8 @@ export type MonitorProgressView = {
   wholeCatalog: boolean;
   familiesDiscovered: number;
   familiesAnalyzed: number;
+  /** Unique eligible families. Present only after the execution evidence was counted. */
+  familiesSuccessful?: number | null;
   familiesMatching: number;
   familiesExtracted: number;
   familiesReused: number;

@@ -20,7 +20,12 @@ import type { HistoricalIntelligenceEvent } from "@/lib/monitor/historicalIntell
 import { bestsellerScoreForDistinctColorPatternCount } from "@/services/monitor/bestsellerScoreContract";
 import { BESTSELLER_SCORE_TYPE } from "@/services/monitor/intelligenceCapabilities";
 import { MonitorOperationError } from "@/services/monitor/monitorErrors";
-import { monitorResultPrice, type MonitorObservationFact } from "@/services/monitor/monitorResultPage";
+import {
+  qualifiesUnderMaximumPrice,
+  monitorResultPrice,
+  type MaximumPriceEvidence,
+  type MonitorObservationFact,
+} from "@/services/monitor/monitorResultPage";
 
 const LEVEL_MINIMUM: Record<IntelligenceLevel, 3 | 4 | 5> = {
   all: 3,
@@ -127,6 +132,11 @@ type IntelligenceBusinessQuery = {
   changesByObservationId: ReadonlyMap<string, readonly HistoricalIntelligenceEvent[]>;
   /** Assigned category key to the analyzed sources that own that single category. */
   assignedCategorySources?: ReadonlyMap<string, readonly string[]>;
+  /**
+   * Confirmed variable-price evidence keyed by source and family.
+   * Used only when the observation has no single amount.
+   */
+  priceEvidenceByFamily?: ReadonlyMap<string, MaximumPriceEvidence>;
 };
 
 function matchesBusinessFilters(fact: MonitorObservationFact, input: IntelligenceBusinessQuery): boolean {
@@ -142,8 +152,23 @@ function matchesBusinessFilters(fact: MonitorObservationFact, input: Intelligenc
     if (!byAssignment && !byBreadcrumb && !soleSource) return false;
   }
   if (input.maxPrice != null) {
-    const price = monitorResultPrice(fact.priceAmount);
-    if (price == null || price > input.maxPrice) return false;
+    const range =
+      fact.priceAmount == null
+        ? input.priceEvidenceByFamily?.get(`${fact.sourceId}\u0000${fact.familyId}`)
+        : undefined;
+    if (
+      !qualifiesUnderMaximumPrice(
+        {
+          amount: fact.priceAmount,
+          minAmount: range?.minAmount,
+          maxAmount: range?.maxAmount,
+          currency: fact.currency ?? range?.currency,
+        },
+        input.maxPrice,
+      )
+    ) {
+      return false;
+    }
   }
   if (input.observedAfter) {
     const observed = Date.parse(fact.observedAt);

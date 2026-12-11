@@ -145,11 +145,13 @@ export function CommercialIndicators({
   const priceStatus =
     reading.price.status === "failed"
       ? copy.evidenceFailed
-      : reading.price.status === "missing" || reading.price.amount == null
-        ? copy.evidenceMissing
-        : reading.price.status === "incomparable"
-          ? copy.priceIncomparable
-          : null;
+      : reading.price.status === "range"
+        ? null
+        : reading.price.status === "missing" || reading.price.amount == null
+          ? copy.evidenceMissing
+          : reading.price.status === "incomparable"
+            ? copy.priceIncomparable
+            : null;
   const delta = reading.price.status === "comparable" ? priceDelta(reading.price.amount, reading.price.priorAmount) : null;
   const availabilityParts = [
     { key: "available", count: reading.availability.available ?? 0, className: "bg-[#ff6600]" },
@@ -257,7 +259,12 @@ export function CommercialIndicators({
           )}
         </div>
         <Tile label={copy.price} kind="price" status={reading.price.status} className="col-span-2">
-          {reading.price.amount ? (
+          {reading.price.status === "range" && reading.price.minAmount && reading.price.maxAmount ? (
+            <p className="text-lg font-semibold leading-none tracking-tight text-white" data-price-range="true">
+              {reading.price.minAmount}–{reading.price.maxAmount}
+              {reading.price.currency ? ` ${reading.price.currency}` : ""}
+            </p>
+          ) : reading.price.amount ? (
             <p className="text-lg font-semibold leading-none tracking-tight text-white">
               {money(reading.price.amount, reading.price.currency)}
             </p>

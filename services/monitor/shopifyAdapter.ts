@@ -4,7 +4,7 @@
  * Variant evidence comes from the collection payload already read during enumeration.
  */
 
-import { selectableCategoryName } from "@/lib/monitor/categoryLabel";
+import { presentCategoryLabel, selectableCategoryName } from "@/lib/monitor/categoryLabel";
 import type {
   MonitorAdapterCategory,
   MonitorAdapterFamilyRef,
@@ -16,7 +16,10 @@ import type {
 import { MONITOR_ADAPTER_VERSION } from "@/services/monitor/monitorTypes";
 import {
   acquireShopifyCategory,
+  noteShopifyCollectionWalk,
   paceShopifyFetch,
+  resetShopifyCollectionWalks,
+  shopifyCollectionWalkAttempted,
   walkShopifyCollectionJson,
   type ShopifyCategoryAcquisition,
 } from "@/services/monitor/shopifyAcquisition";
@@ -29,6 +32,7 @@ import {
 import type { ShopifyNormalizedProduct } from "@/services/monitor/shopifyProduct";
 
 const evidence = new Map<string, ShopifyNormalizedProduct>();
+let boundExecutionId: string | null = null;
 
 function evidenceKey(sourceId: string, productId: string): string {
   return `${sourceId}\u0000${productId}`;
@@ -40,6 +44,19 @@ export function rememberShopifyProducts(sourceId: string, products: readonly Sho
 
 export function clearShopifyProductEvidence(): void {
   evidence.clear();
+  resetShopifyCollectionWalks();
+  boundExecutionId = null;
+}
+
+/**
+ * Same execution keeps listing-hydrated evidence across a normal yield.
+ * A different job drops it. An unexpected process restart starts empty.
+ */
+export function bindShopifyEvidenceExecution(jobId: string): void {
+  if (boundExecutionId === jobId) return;
+  boundExecutionId = jobId;
+  evidence.clear();
+  resetShopifyCollectionWalks();
 }
 
 function blocked(message: string): MonitorAdapterResult<never> {
@@ -48,7 +65,7 @@ function blocked(message: string): MonitorAdapterResult<never> {
 
 function categoriesFor(config: ShopifySourceConfig): MonitorAdapterCategory[] {
   return config.collectionHandles.map((handle) => ({
-    displayName: handle,
+    displayName: presentCategoryLabel(handle),
     canonicalUrl: `${config.storefrontOrigin}/collections/${handle}`,
     parentCategoryKey: null,
   }));
@@ -171,6 +188,17 @@ export const shopifyProductionAdapter: MonitorProductionAdapter = {
       signal: input.signal,
     });
     rememberShopifyProducts(config.sourceId, walked.products);
+    noteShopifyCollectionWalk({
+      sourceId: config.sourceId,
+      handle,
+      complete: walked.complete,
+      identity: walked.identity,
+      products: walked.products,
+      pagesRead: walked.pagesRead,
+      terminalPage: walked.terminalPage,
+      terminalPageSize: walked.terminalPageSize,
+      completion: walked.completion,
+    });
     // The collection walk already finished. The worker batch limits extraction, not this universe.
     // Identities absent from this walk are not added here.
     const families = shopifyFamilies({
@@ -193,10 +221,77 @@ export const shopifyProductionAdapter: MonitorProductionAdapter = {
     const config = shopifyConfigForDomain(input.registrableDomain);
     if (!config) return { ok: false, code: "unsupported", message: "This website has no Shopify source configuration." };
     if (input.signal?.aborted) return blocked("Product extraction was aborted.");
-    const product = evidence.get(evidenceKey(config.sourceId, input.familyId)) ?? null;
-    if (!product || product.productUrl !== input.productUrl) {
+    const cached = evidence.get(evidenceKey(config.sourceId, input.familyId)) ?? null;
+    if (cached && cached.productUrl === input.productUrl) {
+      return { ok: true, value: extractedProduct(cached, null) };
+    }
+    const recovered = await recoverShopifyFamilyEvidence({
+      config,
+      familyId: input.familyId,
+      productUrl: input.productUrl,
+      fetchPage: input.fetchPage,
+      timeoutMs: input.timeoutMs,
+      signal: input.signal,
+      categoryUrls: input.categoryUrls ?? [],
+    });
+    if (recovered === "aborted") return blocked("Product extraction was aborted.");
+    if (!recovered) {
       return blocked("Shopify variant evidence is taken from the collection payload.");
     }
-    return { ok: true, value: extractedProduct(product, null) };
+    return { ok: true, value: extractedProduct(recovered, null) };
   },
 };
+
+/**
+ * One bounded collection-JSON walk after the in-process map was lost.
+ * A walk already attempted in this process is not repeated.
+ * A product whose URL does not match the cursor is not used.
+ */
+async function recoverShopifyFamilyEvidence(input: {
+  config: ShopifySourceConfig;
+  familyId: string;
+  productUrl: string;
+  fetchPage: MonitorPageFetch;
+  timeoutMs: number;
+  signal?: AbortSignal;
+  categoryUrls: readonly string[];
+}): Promise<ShopifyNormalizedProduct | "aborted" | null> {
+  const handles = [
+    ...new Set(
+      input.categoryUrls
+        .map((url) => shopifyCollectionHandle(url, input.config))
+        .filter((handle): handle is string => typeof handle === "string" && handle.length > 0),
+    ),
+  ];
+  if (handles.length === 0) return null;
+  const fetchPage = paceShopifyFetch(input.fetchPage);
+  for (const handle of handles) {
+    const cached = evidence.get(evidenceKey(input.config.sourceId, input.familyId)) ?? null;
+    if (cached && cached.productUrl === input.productUrl) return cached;
+    if (shopifyCollectionWalkAttempted(input.config.sourceId, handle)) continue;
+    if (input.signal?.aborted) return "aborted";
+    const walked = await walkShopifyCollectionJson({
+      fetchPage,
+      config: input.config,
+      handle,
+      timeoutMs: input.timeoutMs,
+      signal: input.signal,
+    });
+    rememberShopifyProducts(input.config.sourceId, walked.products);
+    noteShopifyCollectionWalk({
+      sourceId: input.config.sourceId,
+      handle,
+      complete: walked.complete,
+      identity: walked.identity,
+      products: walked.products,
+      pagesRead: walked.pagesRead,
+      terminalPage: walked.terminalPage,
+      terminalPageSize: walked.terminalPageSize,
+      completion: walked.completion,
+    });
+    if (walked.errorCode === "ABORTED" || input.signal?.aborted) return "aborted";
+    const recovered = evidence.get(evidenceKey(input.config.sourceId, input.familyId)) ?? null;
+    if (recovered && recovered.productUrl === input.productUrl) return recovered;
+  }
+  return null;
+}

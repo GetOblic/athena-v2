@@ -199,7 +199,18 @@ export function IntelligenceProductCard({
   watchingOrder?: number;
 }) {
   const category = card.category ? humanCategoryLabel(card.category) : "—";
-  const summaryPrice = [card.priceAmount, card.currency].filter(Boolean).join(" ");
+  const ranged =
+    commercial?.price.amount == null && commercial?.price.minAmount && commercial?.price.maxAmount
+      ? [
+          commercial.price.minAmount === commercial.price.maxAmount
+            ? commercial.price.minAmount
+            : `${commercial.price.minAmount}–${commercial.price.maxAmount}`,
+          commercial.price.currency,
+        ]
+          .filter(Boolean)
+          .join(" ")
+      : "";
+  const summaryPrice = [card.priceAmount, card.currency].filter(Boolean).join(" ") || ranged;
   const weeklyPrice = [commercial?.price.amount, commercial?.price.currency].filter(Boolean).join(" ");
   const weeklyShowsPrice = Boolean(commercial?.price.amount);
   const hideSummaryPrice = weeklyShowsPrice && (summaryPrice.length === 0 || summaryPrice === weeklyPrice);

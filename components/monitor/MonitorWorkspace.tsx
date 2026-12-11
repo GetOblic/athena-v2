@@ -20,6 +20,8 @@ import {
   monitorSecondaryClass as secondaryClass,
 } from "@/components/monitor/monitorInteraction";
 import { useBrowserAssistant } from "@/components/monitor/useBrowserAssistant";
+import { monitorRequiresBrowserAssistant } from "@/lib/monitor/browserAssistantRelevance";
+import { commercialModelsAnalyzed } from "@/lib/monitor/familyCounts";
 import { applyCategoryDiscoveryResult } from "@/lib/monitor/categoryDiscoveryUx";
 import {
   mergeCreatedMonitor,
@@ -1936,6 +1938,13 @@ export function MonitorWorkspace({
         onActivate={() => void assistant.activate()}
         onDisconnect={() => void assistant.disconnect()}
         onReload={assistant.reload}
+        required={monitorRequiresBrowserAssistant(
+          location.surface === "create"
+            ? draft.sourceIds
+            : selectedMonitorId
+              ? (monitors.find((item) => item.id === selectedMonitorId)?.configuration.sources.map((source) => source.sourceId) ?? [])
+              : monitors.flatMap((monitor) => monitor.configuration.sources.map((source) => source.sourceId)),
+        )}
       />
 
       {location.surface === "overview" ? (
@@ -2180,7 +2189,19 @@ export function MonitorWorkspace({
                     analysisWatching={analysisWatching}
                     executionSourceIds={selectedJob?.progress.sources.map((source) => source.sourceId)}
                     popularityStates={executionPopularityStates}
-                    modelsAnalyzed={selectedJob ? selectedJob.progress.familiesAnalyzed : null}
+                    modelsAnalyzed={
+                      selectedJob
+                        ? commercialModelsAnalyzed({
+                            status: selectedJob.status,
+                            processed: selectedJob.progress.familiesAnalyzed,
+                            familiesSuccessful: selectedJob.progress.familiesSuccessful,
+                            successfulCounted: Object.prototype.hasOwnProperty.call(
+                              selectedJob.progress,
+                              "familiesSuccessful",
+                            ),
+                          })
+                        : null
+                    }
                     detectedOpportunities={selectedJob?.detectedOpportunities ?? null}
                   />
                 </>

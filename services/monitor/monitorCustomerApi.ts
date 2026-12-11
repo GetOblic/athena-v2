@@ -45,6 +45,8 @@ import {
   type CurrentOpportunitySet,
 } from "@/services/monitor/intelligenceScore";
 import { selectableCategoryName } from "@/lib/monitor/categoryLabel";
+import { executionIsTerminal, successfulFamilyCount } from "@/lib/monitor/familyCounts";
+import { enrichDisplayedMetadata } from "@/services/monitor/cachedMetadataEnrichment";
 import { executionEligibleForComparison, opportunityBaselineJob } from "@/lib/monitor/monitorNavigation";
 import { categoryKeyFromUrl } from "@/services/monitor/monitorWebsiteIdentity";
 import { MonitorOperationError } from "@/services/monitor/monitorErrors";
@@ -60,7 +62,7 @@ import {
   type HistoricalEvolutionProduct,
 } from "@/services/monitor/historicalIntelligence";
 import {
-  monitorResultPrice,
+  qualifiesUnderMaximumPrice,
   resolveMonitorResultSourceIds,
   type MonitorObservationFact,
 } from "@/services/monitor/monitorResultPage";
@@ -257,7 +259,11 @@ export async function readIntelligenceCatalog(service: MonitorService) {
   return { catalog: customerIntelligenceCatalog() };
 }
 
-function presentCustomerProgress(job: MonitorJob, categoryNames?: ReadonlyMap<string, string>) {
+function presentCustomerProgress(
+  job: MonitorJob,
+  categoryNames?: ReadonlyMap<string, string>,
+  familiesSuccessful?: number | null,
+) {
   const progress = presentMonitorProgress(job, new Date(), categoryNames);
   return {
     jobId: progress.jobId,
@@ -273,6 +279,7 @@ function presentCustomerProgress(job: MonitorJob, categoryNames?: ReadonlyMap<st
     wholeCatalog: progress.wholeCatalog,
     familiesDiscovered: progress.familiesDiscovered,
     familiesAnalyzed: progress.familiesAnalyzed,
+    ...(familiesSuccessful !== undefined ? { familiesSuccessful } : {}),
     familiesFailed: progress.familiesFailed,
     acquisitionMode: progress.acquisitionMode,
     coverageClass: progress.coverageClass,
@@ -290,7 +297,11 @@ function presentCustomerProgress(job: MonitorJob, categoryNames?: ReadonlyMap<st
   };
 }
 
-function presentJob(job: MonitorJob, categoryNames?: ReadonlyMap<string, string>) {
+function presentJob(
+  job: MonitorJob,
+  categoryNames?: ReadonlyMap<string, string>,
+  familiesSuccessful?: number | null,
+) {
   const association = deriveCapabilityAssociation(job.configurationSnapshot);
   return {
     id: job.id,
@@ -301,7 +312,7 @@ function presentJob(job: MonitorJob, categoryNames?: ReadonlyMap<string, string>
       capabilityId: association?.capabilityId ?? null,
       compatible: association != null,
     },
-    progress: presentCustomerProgress(job, categoryNames),
+    progress: presentCustomerProgress(job, categoryNames, familiesSuccessful),
     cancellationRequestedAt: job.cancellationRequestedAt,
     startedAt: job.startedAt,
     completedAt: job.completedAt,
@@ -311,12 +322,22 @@ function presentJob(job: MonitorJob, categoryNames?: ReadonlyMap<string, string>
   };
 }
 
-async function detectedOpportunitiesFor(service: MonitorService, organizationId: string, jobId: string) {
+/** One fact read supplies the opportunity count and the unique successful-family count. */
+async function executionFamilyEvidence(
+  service: MonitorService,
+  organizationId: string,
+  jobId: string,
+): Promise<{ opportunities: number | null; familiesSuccessful: number | null }> {
   try {
     const facts = await service.listMonitorObservationFacts(organizationId, jobId);
-    return countQualifyingBestsellerObservations(facts);
+    return {
+      opportunities: countQualifyingBestsellerObservations(facts),
+      familiesSuccessful: successfulFamilyCount(facts.map((fact) => fact.familyId)),
+    };
   } catch (error) {
-    if (error instanceof MonitorOperationError && error.code === "RESULT_BOUND") return null;
+    if (error instanceof MonitorOperationError && error.code === "RESULT_BOUND") {
+      return { opportunities: null, familiesSuccessful: null };
+    }
     throw error;
   }
 }
@@ -448,9 +469,10 @@ export async function readJobs(service: MonitorService, monitorId: string | null
   const names = await service.authorizedCategoryLabels(context.organizationId, sourceIdsOf(jobs));
   const presented = [];
   for (const job of jobs) {
+    const evidence = await executionFamilyEvidence(service, context.organizationId, job.id);
     presented.push({
-      ...presentJob(job, names),
-      detectedOpportunities: await detectedOpportunitiesFor(service, context.organizationId, job.id),
+      ...presentJob(job, names, executionIsTerminal(job.status) ? evidence.familiesSuccessful : undefined),
+      detectedOpportunities: evidence.opportunities,
     });
   }
   return { jobs: presented };
@@ -644,6 +666,58 @@ function familyKey(sourceId: string, familyId: string): string {
   return `${sourceId}\u0000${familyId}`;
 }
 
+function displayFact(fact: MonitorObservationFact, reading: CommercialReading | null): MonitorObservationFact {
+  const enriched = enrichDisplayedMetadata(
+    {
+      category: fact.category,
+      productName: null,
+      imageUrl: null,
+      productUrl: null,
+      priceAmount: fact.priceAmount,
+      currency: fact.currency,
+    },
+    reading,
+  );
+  if (
+    enriched.category === fact.category &&
+    enriched.priceAmount === fact.priceAmount &&
+    enriched.currency === fact.currency
+  ) {
+    return fact;
+  }
+  return { ...fact, category: enriched.category, priceAmount: enriched.priceAmount, currency: enriched.currency };
+}
+
+function projectDisplayedResult(
+  observation: MonitorObservation,
+  score: CustomerIntelligenceScore,
+  changes: readonly HistoricalIntelligenceEvent[],
+  reading: CommercialReading | null,
+): CustomerIntelligenceResult {
+  const projected = projectIntelligenceResult(observation, score, changes);
+  const storedName = observation.payload.productName?.trim() || null;
+  const enriched = enrichDisplayedMetadata(
+    {
+      category: projected.category,
+      productName: storedName,
+      imageUrl: projected.imageUrl,
+      productUrl: projected.productUrl,
+      priceAmount: projected.priceAmount,
+      currency: projected.currency,
+    },
+    reading,
+  );
+  return {
+    ...projected,
+    productName: enriched.productName ?? projected.productName,
+    category: enriched.category,
+    imageUrl: httpsProductUrl(enriched.imageUrl),
+    productUrl: httpsProductUrl(enriched.productUrl),
+    priceAmount: enriched.priceAmount,
+    currency: enriched.currency,
+  };
+}
+
 function readingForObservation(
   observation: { sourceId: string; familyId: string; productUrl: string },
   readingByFamily: ReadonlyMap<string, CommercialReading>,
@@ -667,10 +741,7 @@ function commercialInScope(
     const positions = validatedPopularity(reading);
     if (!positions.some((row) => row.category === label || row.category === category)) return false;
   }
-  if (maxPrice != null) {
-    const price = monitorResultPrice(reading.price.amount);
-    if (price == null || price > maxPrice) return false;
-  }
+  if (maxPrice != null && !qualifiesUnderMaximumPrice(reading.price, maxPrice)) return false;
   return true;
 }
 
@@ -739,8 +810,29 @@ export async function readResults(service: MonitorService, jobId: string, params
     familiesAnalyzed: job.sourceCoverage.find((coverage) => coverage.sourceId === source.sourceId)?.familiesAnalyzed ?? 0,
     selection: source.selection,
   }));
+  const familyReadings = await service.readCommercialFamilyReadings(
+    context.organizationId,
+    job.monitorId,
+    job.id,
+  );
+  const priceEvidenceByFamily = new Map<string, { minAmount: string; maxAmount: string; currency: string | null }>();
+  for (const item of familyReadings) {
+    const price = item.reading.price;
+    if (price.amount != null || !price.minAmount || !price.maxAmount) continue;
+    priceEvidenceByFamily.set(familyKey(item.reading.sourceId, item.familyId), {
+      minAmount: price.minAmount,
+      maxAmount: price.maxAmount,
+      currency: price.currency,
+    });
+  }
+  const readingByFamily = new Map(
+    familyReadings.map((item) => [familyKey(item.reading.sourceId, item.familyId), item.reading]),
+  );
+  const displayFacts = facts.map((fact) =>
+    displayFact(fact, readingByFamily.get(familyKey(fact.sourceId, fact.familyId)) ?? null),
+  );
   const businessQuery = {
-    facts,
+    facts: displayFacts,
     website: query.website,
     category: query.category,
     maxPrice: query.maxPrice,
@@ -748,9 +840,10 @@ export async function readResults(service: MonitorService, jobId: string, params
     change: query.change,
     changesByObservationId,
     assignedCategorySources: soleAssignedCategorySources(facetScope, facts),
+    priceEvidenceByFamily,
   };
   const distribution: IntelligenceScoreDistribution = countScoreTiers(businessQuery);
-  const facets = intelligenceResultFacets(facts, facetScope);
+  const facets = intelligenceResultFacets(displayFacts, facetScope);
   const ordered = selectIntelligenceFacts({
     ...businessQuery,
     level: query.level,
@@ -766,14 +859,6 @@ export async function readResults(service: MonitorService, jobId: string, params
           exactScore: query.exactScore,
           sort: "score",
         });
-  const familyReadings = await service.readCommercialFamilyReadings(
-    context.organizationId,
-    job.monitorId,
-    job.id,
-  );
-  const readingByFamily = new Map(
-    familyReadings.map((item) => [familyKey(item.reading.sourceId, item.familyId), item.reading]),
-  );
   const qualifiedFamilies = new Set(
     selectIntelligenceFacts({
       facts,
@@ -838,22 +923,33 @@ export async function readResults(service: MonitorService, jobId: string, params
     const observation = byId.get(id);
     const score = scoreById.get(id);
     if (!observation || !score) return [];
-    const projected = projectIntelligenceResult(observation, score, changesByObservationId.get(id) ?? []);
+    const familyReading = readingByFamily.get(familyKey(observation.sourceId, observation.familyId)) ?? null;
+    const projected = projectDisplayedResult(
+      observation,
+      score,
+      changesByObservationId.get(id) ?? [],
+      familyReading,
+    );
     return [{ ...projected, commercial: readingForObservation(observation, readingByFamily, familyReadings) }];
   });
   const picks = pickSelection.flatMap((entry) => {
     const observation = byId.get(entry.result.observationId);
     if (!observation) return [];
+    const familyReading = readingByFamily.get(familyKey(observation.sourceId, observation.familyId)) ?? null;
     return [
       {
-        result: projectIntelligenceResult(observation, entry.result.score, entry.result.changes),
+        result: projectDisplayedResult(observation, entry.result.score, entry.result.changes, familyReading),
         reading: entry.reading,
       },
     ];
   });
   return {
     job: {
-      ...presentJob(job),
+      ...presentJob(
+        job,
+        undefined,
+        executionIsTerminal(job.status) ? successfulFamilyCount(facts.map((fact) => fact.familyId)) : undefined,
+      ),
       detectedOpportunities: countQualifyingBestsellerObservations(facts),
     },
     networkRequests: 0 as const,
@@ -914,19 +1010,31 @@ function presentEvolutionProduct(
   observation: MonitorObservation | undefined,
   index: number,
   names: ReadonlyMap<string, string>,
+  reading: CommercialReading | null = null,
 ): CustomerEvolutionProduct {
   const storedCategory = observation?.payload.category ?? product.category;
+  const enriched = enrichDisplayedMetadata(
+    {
+      category: storedCategory,
+      productName: observation?.payload.productName ?? null,
+      imageUrl: observation?.payload.imageUrl ?? null,
+      productUrl: observation?.productUrl ?? null,
+      priceAmount: product.laterPriceAmount,
+      currency: product.laterPriceAmount ? laterCurrency(product, observation) : null,
+    },
+    reading,
+  );
   return {
     key: product.laterObservationId ?? product.earlierObservationId ?? `${product.sourceId}-${index}`,
     sourceId: product.sourceId,
     retailer: retailerName(product.sourceId),
-    productName: observation?.payload.productName?.trim() || "Product",
-    category: resolveHistoricalCategoryLabel(storedCategory, names),
+    productName: enriched.productName ?? "Product",
+    category: resolveHistoricalCategoryLabel(enriched.category, names),
     earlierPriceAmount: product.earlierPriceAmount,
-    laterPriceAmount: product.laterPriceAmount,
-    currency: laterCurrency(product, observation),
-    productUrl: httpsProductUrl(observation?.productUrl),
-    imageUrl: httpsProductUrl(observation?.payload.imageUrl),
+    laterPriceAmount: product.laterPriceAmount ?? enriched.priceAmount,
+    currency: enriched.currency,
+    productUrl: httpsProductUrl(enriched.productUrl),
+    imageUrl: httpsProductUrl(enriched.imageUrl),
     earlierScore: product.earlierScore,
     laterScore: product.laterScore,
     events: product.events,
@@ -992,6 +1100,14 @@ export async function compareJobs(service: MonitorService, body: Record<string, 
     observationsById(service, context.organizationId, evolution.earlierJobId, earlierIds),
   ]);
   const names = await service.authorizedCategoryLabels(context.organizationId, sourceIdsOf([current]));
+  const familyReadings = await service.readCommercialFamilyReadings(
+    context.organizationId,
+    current.monitorId,
+    current.id,
+  );
+  const readingByFamily = new Map(
+    familyReadings.map((item) => [familyKey(item.reading.sourceId, item.familyId), item.reading]),
+  );
   const products = window.items.map((product, index) =>
     presentEvolutionProduct(
       product,
@@ -999,6 +1115,7 @@ export async function compareJobs(service: MonitorService, body: Record<string, 
         (product.earlierObservationId ? earlierRows.get(product.earlierObservationId) : undefined),
       index,
       names,
+      readingByFamily.get(familyKey(product.sourceId, product.familyId)) ?? null,
     ),
   );
   return {
@@ -1304,6 +1421,9 @@ export async function readCompanionSession(service: MonitorService, request: Req
     const assignment = await service.readMonitorCompanionAssignment(token);
     return { assignment, terminal: null };
   } catch (error) {
+    if (error instanceof MonitorOperationError && error.code === "NOT_FOUND" && !requestedJobId) {
+      return { assignment: null, terminal: null, session: "idle" as const };
+    }
     if (!(error instanceof MonitorOperationError) || error.code !== "NOT_FOUND" || !requestedJobId) throw error;
     const terminal = await service.readMonitorCompanionTerminal({ token, jobId: requestedJobId });
     return { assignment: null, terminal };

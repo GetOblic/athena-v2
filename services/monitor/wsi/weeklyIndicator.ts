@@ -102,6 +102,20 @@ export type WeeklyPriceFact = {
   priorAcquiredAt: string | null;
   comparable: boolean;
   direction: "reduced" | "increased" | null;
+  /**
+   * Present only when observed variant prices differ.
+   * A single price and a historical row leave these absent.
+   */
+  minAmount?: string;
+  maxAmount?: string;
+  /** Prior range ends. Absent when the prior week was a single price or had no range. */
+  priorMinAmount?: string;
+  priorMaxAmount?: string;
+};
+
+export type WeeklyPriceSpan = {
+  minAmount: string;
+  maxAmount: string;
 };
 
 export type WeeklyProductPayload = {
@@ -443,6 +457,9 @@ export function comparePrice(input: {
     priorPrice.origin !== "observed" ||
     priorPrice.amount == null ||
     input.amount == null ||
+    priorPrice.currency == null ||
+    input.currency == null ||
+    priorPrice.currency !== input.currency ||
     !sameSet(input.currentCategoryKeys, input.prior.categoryKeys)
   ) {
     return base;
@@ -456,6 +473,69 @@ export function comparePrice(input: {
     priorAcquiredAt: priorPrice.acquiredAt,
     comparable: true,
     direction: current < previous ? "reduced" : current > previous ? "increased" : null,
+  };
+}
+
+const CURRENCY_CODE = /^[A-Z]{3}$/;
+
+/**
+ * A confirmed min/max is stored beside a null single amount.
+ * It is not compared with a single price. Both range ends must move the same way.
+ */
+export function applyWeeklyPriceSpan(
+  fact: WeeklyPriceFact,
+  span: WeeklyPriceSpan | null,
+  input: {
+    currency: string | null;
+    currentCategoryKeys: readonly string[];
+    currentComplete: boolean;
+    prior: WeeklyProductRecord | null;
+  },
+): WeeklyPriceFact {
+  if (fact.amount != null || !span) return fact;
+  const minimum = moneyAmount(span.minAmount);
+  const maximum = moneyAmount(span.maxAmount);
+  if (!minimum || !maximum || Number(minimum) >= Number(maximum)) return fact;
+  if (!input.currency || !CURRENCY_CODE.test(input.currency)) return fact;
+  const next: WeeklyPriceFact = {
+    ...fact,
+    amount: null,
+    currency: input.currency,
+    minAmount: minimum,
+    maxAmount: maximum,
+    comparable: false,
+    direction: null,
+    priorAmount: null,
+    priorAcquiredAt: null,
+  };
+  if (fact.origin !== "observed" || !input.currentComplete || input.prior == null) return next;
+  const priorPrice = input.prior.payload.price;
+  if (
+    input.prior.coverageStatus !== "complete" ||
+    input.prior.observationOutcome !== "observed" ||
+    priorPrice == null ||
+    priorPrice.origin !== "observed" ||
+    priorPrice.currency !== input.currency ||
+    priorPrice.amount != null ||
+    !priorPrice.minAmount ||
+    !priorPrice.maxAmount ||
+    !sameSet(input.currentCategoryKeys, input.prior.categoryKeys)
+  ) {
+    return next;
+  }
+  const minDelta = Number(minimum) - Number(priorPrice.minAmount);
+  const maxDelta = Number(maximum) - Number(priorPrice.maxAmount);
+  if (!Number.isFinite(minDelta) || !Number.isFinite(maxDelta)) return next;
+  const reduced = minDelta <= 0 && maxDelta <= 0 && (minDelta < 0 || maxDelta < 0);
+  const increased = minDelta >= 0 && maxDelta >= 0 && (minDelta > 0 || maxDelta > 0);
+  const unchanged = minDelta === 0 && maxDelta === 0;
+  if (!reduced && !increased && !unchanged) return next;
+  return {
+    ...next,
+    comparable: true,
+    direction: reduced ? "reduced" : increased ? "increased" : null,
+    priorMinAmount: priorPrice.minAmount,
+    priorMaxAmount: priorPrice.maxAmount,
   };
 }
 
@@ -626,6 +706,8 @@ export function weeklyProductFromObserved(input: {
   variants?: WeeklyVariantFact[] | null;
   organizationId?: string | null;
   popularity: readonly WeeklyPopularityFact[] | null;
+  /** Confirmed differing variant prices. Ignored when a single amount is already set. */
+  priceSpan?: WeeklyPriceSpan | null;
   prior: WeeklyProductRecord | null;
   scheduledWindowStart?: string | null;
   scheduledWindowEnd?: string | null;
@@ -653,15 +735,24 @@ export function weeklyProductFromObserved(input: {
     }),
     variants,
     popularity: input.popularity == null || input.popularity.length === 0 ? null : [...input.popularity],
-    price: comparePrice({
-      amount: moneyAmount(input.priceAmount),
-      currency: input.currency,
-      acquiredAt: input.acquiredAt,
-      origin: "observed",
-      currentCategoryKeys: input.categoryKeys,
-      currentComplete: complete,
-      prior: input.prior,
-    }),
+    price: applyWeeklyPriceSpan(
+      comparePrice({
+        amount: moneyAmount(input.priceAmount),
+        currency: input.currency,
+        acquiredAt: input.acquiredAt,
+        origin: "observed",
+        currentCategoryKeys: input.categoryKeys,
+        currentComplete: complete,
+        prior: input.prior,
+      }),
+      input.priceSpan ?? null,
+      {
+        currency: input.currency,
+        currentCategoryKeys: input.categoryKeys,
+        currentComplete: complete,
+        prior: input.prior,
+      },
+    ),
   };
   return stampProduct({
     ...input,
@@ -1153,6 +1244,7 @@ export function assertWeeklyRecord(record: WeeklyIndicatorRecord): void {
       throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
     }
   }
+  if (price) assertWeeklyPrice(price);
   if (popularity) {
     for (const fact of popularity) {
       if (
@@ -1177,6 +1269,40 @@ export function assertWeeklyRecord(record: WeeklyIndicatorRecord): void {
         throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
       }
     }
+  }
+}
+
+function assertWeeklyPrice(price: WeeklyPriceFact): void {
+  const ranged = price.minAmount != null || price.maxAmount != null;
+  if (ranged) {
+    if (
+      price.amount != null ||
+      !price.minAmount ||
+      !price.maxAmount ||
+      !moneyAmount(price.minAmount) ||
+      !moneyAmount(price.maxAmount) ||
+      Number(price.minAmount) >= Number(price.maxAmount) ||
+      !price.currency ||
+      !CURRENCY_CODE.test(price.currency) ||
+      price.origin !== "observed"
+    ) {
+      throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+    }
+  }
+  const priorRange = price.priorMinAmount != null || price.priorMaxAmount != null;
+  if (priorRange) {
+    if (
+      !price.comparable ||
+      price.priorAmount != null ||
+      !price.priorMinAmount ||
+      !price.priorMaxAmount ||
+      Number(price.priorMinAmount) >= Number(price.priorMaxAmount)
+    ) {
+      throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+    }
+  }
+  if (price.comparable && ranged && !priorRange) {
+    throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
   }
 }
 

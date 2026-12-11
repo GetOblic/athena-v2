@@ -74,8 +74,12 @@ export type CommercialPopularityPosition = {
 };
 
 export type CommercialPriceChange = {
-  status: "initial" | "comparable" | "incomparable" | "missing" | "failed";
+  status: "initial" | "comparable" | "incomparable" | "missing" | "failed" | "range";
   amount: string | null;
+  /** Confirmed lowest variant price. Present only when status is range. */
+  minAmount?: string | null;
+  /** Confirmed highest variant price. Present only when status is range. */
+  maxAmount?: string | null;
   currency: string | null;
   priorAmount: string | null;
   direction: "reduced" | "increased" | "unchanged" | null;

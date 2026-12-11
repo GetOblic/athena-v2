@@ -3,6 +3,7 @@
  * Titles and photographs come from stored extraction. Missing fields stay empty.
  */
 
+import { categoryLabelCompatible } from "@/lib/monitor/categoryLabel";
 import {
   httpsCatalogImage,
   publicHttpsUrl,
@@ -20,6 +21,8 @@ export type StoredCommercialProduct = {
   /** Already stored on the public observation. Not copied into the customer catalog. */
   sizes?: readonly string[] | null;
   lengths?: readonly string[] | null;
+  /** Storage time. A later insert is not display evidence for an earlier execution. */
+  createdAt?: string | null;
 };
 
 function explicitSizeAxis(row: Pick<StoredCommercialProduct, "sizes" | "lengths">): boolean {
@@ -61,6 +64,7 @@ export function commercialProductsFromPrivateObservations(
       categoryName: observation.payload.category,
       observedAt: observation.observedAt,
       canonicalUrl: observation.productUrl,
+      createdAt: observation.createdAt,
     });
   }
   return rows;
@@ -79,12 +83,24 @@ export function catalogRowsByFamily(
   return grouped;
 }
 
+/** A missing storage time stays eligible. A stored time after the cutoff does not. */
+export function catalogRowEstablishedBy(createdAt: string | null | undefined, cutoff: string | null): boolean {
+  if (!cutoff || !createdAt) return true;
+  const boundary = Date.parse(cutoff);
+  const created = Date.parse(createdAt);
+  if (!Number.isFinite(boundary) || !Number.isFinite(created)) return true;
+  return created <= boundary;
+}
+
 /**
  * Prefers the stored row for the observed color page, then a row that has both a title and a photograph.
+ * Missing category or image may be filled from another row of the same family.
+ * A present value is not replaced. Category fill must match the execution scope.
  */
 export function selectCommercialCatalog(
   rows: readonly StoredCommercialProduct[],
   canonicalUrl: string | null,
+  allowedCategoryKeys?: Iterable<string>,
 ): CommercialCatalog | null {
   const wanted = canonicalUrl ? publicHttpsUrl(canonicalUrl) : null;
   const ranked = rows.flatMap((row) => {
@@ -104,10 +120,44 @@ export function selectCommercialCatalog(
   });
   const chosen = ranked[0];
   if (!chosen) return null;
+  const allowed = allowedCategoryKeys ? [...allowedCategoryKeys] : undefined;
+  const category = allowed
+    ? compatibleCategory(chosen.row.categoryName, rows, allowed)
+    : chosen.row.categoryName?.trim() || null;
+  const imageUrl = allowed ? (chosen.imageUrl ?? latestImage(rows)) : chosen.imageUrl;
   return {
     productName: chosen.productName,
-    imageUrl: chosen.imageUrl,
-    category: chosen.row.categoryName?.trim() || null,
+    imageUrl,
+    category,
     ...(explicitSizeAxis(chosen.row) ? { variantDimension: "size" as const } : {}),
   };
+}
+
+function categoryAllowed(category: string, allowedCategoryKeys: readonly string[] | undefined): boolean {
+  if (!allowedCategoryKeys) return true;
+  return categoryLabelCompatible(category, allowedCategoryKeys);
+}
+
+function compatibleCategory(
+  current: string | null | undefined,
+  rows: readonly StoredCommercialProduct[],
+  allowedCategoryKeys: readonly string[] | undefined,
+): string | null {
+  const present = current?.trim() || "";
+  if (present) return present;
+  if (!allowedCategoryKeys) return null;
+  const alternatives = rows
+    .filter((row) => row.categoryName?.trim() && categoryAllowed(row.categoryName.trim(), allowedCategoryKeys))
+    .sort((left, right) => right.observedAt.localeCompare(left.observedAt));
+  return alternatives[0]?.categoryName?.trim() || null;
+}
+
+function latestImage(rows: readonly StoredCommercialProduct[]): string | null {
+  const ranked = rows
+    .flatMap((row) => {
+      const imageUrl = httpsCatalogImage(row.imageUrl);
+      return imageUrl ? [{ imageUrl, observedAt: row.observedAt }] : [];
+    })
+    .sort((left, right) => right.observedAt.localeCompare(left.observedAt));
+  return ranked[0]?.imageUrl ?? null;
 }

@@ -4,6 +4,8 @@
  * Running, failed, and cancelled executions are not added and do not replace that snapshot.
  */
 
+import { presentCategoryLabel } from "@/lib/monitor/categoryLabel";
+import { commercialModelsAnalyzed } from "@/lib/monitor/familyCounts";
 import { opportunityBaselineJob, retailerChecklist } from "@/lib/monitor/monitorNavigation";
 
 export type DashboardAcquisitionId = "autonomous" | "browser_companion";
@@ -69,7 +71,7 @@ export type DashboardJob = {
   status: string;
   createdAt: string;
   completedAt: string | null;
-  progress: { familiesAnalyzed: number };
+  progress: { familiesAnalyzed: number; familiesSuccessful?: number | null };
 };
 
 export type DashboardMetrics = {
@@ -79,14 +81,22 @@ export type DashboardMetrics = {
 };
 
 export function humanCategoryLabel(value: string): string {
-  const leaf = value.split("/").filter(Boolean).pop() ?? value;
-  const cleaned = leaf
-    .replace(/\.html?$/i, "")
-    .replace(/-(?:sc|tp|cl|c)[_-][0-9a-z]+$/i, "")
-    .replace(/[_-]+/g, " ")
-    .trim();
-  if (!cleaned) return value;
-  return cleaned.replace(/\p{L}+/gu, (word) => word.charAt(0).toLocaleUpperCase() + word.slice(1));
+  return presentCategoryLabel(value);
+}
+
+function commercialFamilyCount(job: {
+  status: string;
+  progress: { familiesAnalyzed: number; familiesSuccessful?: number | null };
+}): number {
+  const counted = Object.prototype.hasOwnProperty.call(job.progress, "familiesSuccessful");
+  return (
+    commercialModelsAnalyzed({
+      status: job.status,
+      processed: job.progress.familiesAnalyzed,
+      familiesSuccessful: job.progress.familiesSuccessful,
+      successfulCounted: counted,
+    }) ?? 0
+  );
 }
 
 /**
@@ -100,7 +110,7 @@ export function resolveHistoricalCategoryLabel(
   if (!identifier || !identifier.trim()) return null;
   const key = identifier.trim();
   const named = names.get(key)?.trim();
-  if (named) return named;
+  if (named) return humanCategoryLabel(named);
   const readable = humanCategoryLabel(key).trim();
   return readable || key;
 }
@@ -187,6 +197,7 @@ export function monitorCardFigures(input: {
     createdAt: string;
     progress: {
       familiesAnalyzed: number;
+      familiesSuccessful?: number | null;
       currentSourceId?: string | null;
       sources?: ReadonlyArray<{
         sourceId: string;
@@ -242,7 +253,7 @@ export function monitorCardFigures(input: {
     }
   }
   return {
-    modelsAnalyzed: baseline.progress.familiesAnalyzed,
+    modelsAnalyzed: commercialFamilyCount(baseline),
     comprehensive,
     limited: !comprehensive,
     collectedRetailers,
@@ -274,7 +285,7 @@ export function summarizeMarketIntelligence(input: {
       id: monitor.id,
       lastSuccessfulJobId: monitor.lastSuccessfulJobId ?? null,
     });
-    modelsAnalyzed += baseline?.progress.familiesAnalyzed ?? 0;
+    modelsAnalyzed += baseline ? commercialFamilyCount(baseline) : 0;
   }
   return {
     configuredMonitors: input.monitors.length,

@@ -97,33 +97,48 @@ type RequestedMonitor = {
 };
 
 const SOLUSQUARE_PRODUCT_PAGE = /-p-[^/]+-coul-[^/]+/i;
+const SOLUSQUARE_LISTING_PAGE = /-c-\d+/i;
 
 /**
- * Remembers successful Solusquare product pages for one caller.
- * Listing and popularity URLs are not remembered.
+ * Remembers one successful response for an identical URL inside one execution.
+ * Product pages, default listing pages, and popularity pages stay on separate keys.
+ * A popularity response is never returned for a default listing URL.
+ * Collection JSON is not remembered: the identity confirmation must stay a real read.
  * A V1 public observation is still not a substitute for the page body.
  */
-export function shareFetchedProductPages(fetchPage: MonitorPageFetch): MonitorPageFetch {
+export function shareFetchedProductPages(
+  fetchPage: MonitorPageFetch,
+  options?: { onReuse?: () => void },
+): MonitorPageFetch {
   const bodies = new Map<string, Awaited<ReturnType<MonitorPageFetch>>>();
   return async (page) => {
-    let key: string | null = null;
-    try {
-      const parsed = new URL(page.url);
-      if (SOLUSQUARE_PRODUCT_PAGE.test(parsed.pathname)) {
-        parsed.hash = "";
-        key = parsed.toString();
-      }
-    } catch {
-      key = null;
-    }
+    const key = reusableResponseKey(page.url);
     if (key) {
       const hit = bodies.get(key);
-      if (hit) return hit;
+      if (hit) {
+        options?.onReuse?.();
+        return hit;
+      }
     }
     const result = await fetchPage(page);
     if (key && result.ok && result.bodyText) bodies.set(key, result);
     return result;
   };
+}
+
+function reusableResponseKey(rawUrl: string): string | null {
+  try {
+    const url = new URL(rawUrl);
+    url.hash = "";
+    if (/\.json$/i.test(url.pathname)) return null;
+    if (SOLUSQUARE_PRODUCT_PAGE.test(url.pathname)) return `product\u0000${url.toString()}`;
+    if (url.searchParams.get("tri") === "ventes") return `popularity\u0000${url.toString()}`;
+    if (url.searchParams.get("tri")) return null;
+    if (SOLUSQUARE_LISTING_PAGE.test(url.pathname)) return `listing\u0000${url.toString()}`;
+    return null;
+  } catch {
+    return null;
+  }
 }
 
 function demandForRequest(
@@ -604,6 +619,7 @@ export async function acquireWeeklySource(input: {
         let colorIds: string[] | null = null;
         let priceAmount: string | number | null = null;
         let currency: string | null = null;
+        let priceSpan: { minAmount: string; maxAmount: string } | null = null;
         let variantRows: SolusquareVariantReading[] | null = null;
         const hydrated = family.hydrated;
         if (hydrated) {
@@ -611,6 +627,7 @@ export async function acquireWeeklySource(input: {
           colorIds = hydrated.colorIds;
           priceAmount = hydrated.sharedPriceAmount;
           currency = hydrated.currency;
+          priceSpan = hydrated.priceEvidence.kind === "range" ? hydrated.priceEvidence : null;
           variantRows = hydrated.variantRows;
         } else if (sharedPage) {
           canonicalUrl = sharedPage.canonicalUrl.startsWith("https://") ? sharedPage.canonicalUrl : family.productUrl;
@@ -656,6 +673,7 @@ export async function acquireWeeklySource(input: {
             colorIds,
             priceAmount,
             currency,
+            priceSpan,
             variantRows,
             popularity,
             prior: priorByFamily.get(family.familyId) ?? null,

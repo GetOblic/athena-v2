@@ -88,6 +88,7 @@ import {
 import { createMemoryMonitorStore } from "@/services/monitor/monitorMemoryStore";
 import { getMonitorSource } from "@/services/monitor/monitorSources";
 import {
+  catalogRowEstablishedBy,
   catalogRowsByFamily,
   categoryNamesFrom,
   commercialProductsFromPrivateObservations,
@@ -101,6 +102,12 @@ import {
   type WeeklyCycleGroup,
 } from "@/services/monitor/wsi/commercialProjection";
 import { weeklyReadOrganization } from "@/services/monitor/wsi/browserSfraCapabilities";
+import {
+  attachWeeklyEvidence,
+  readWeeklyEvidence,
+  weeklyRowsForExplicitEvidence,
+} from "@/services/monitor/wsi/weeklyEvidenceProvenance";
+import type { WeeklyIndicatorRecord } from "@/services/monitor/wsi/weeklyIndicator";
 import {
   pointInTimeBrowserProducts,
   selectedExecutionOwnsPointInTimeEvidence,
@@ -317,7 +324,7 @@ export function createMonitorService(deps: {
             commercialProductsFromPrivateObservations(ownedObservations ?? [], {
               organizationId: id,
               sourceId: source.sourceId,
-            }),
+            }).filter((row) => catalogRowEstablishedBy(row.createdAt, execution?.completedAt ?? null)),
           ),
         });
         continue;
@@ -341,21 +348,57 @@ export function createMonitorService(deps: {
           : store.listPublicObservations(shared.id),
       ]);
       const completedAt = execution?.completedAt ?? null;
-      const current = completedAt
-        ? storedCurrent.filter((row) => weeklyRecordEstablishedBy(row, completedAt))
-        : storedCurrent;
-      const previous = completedAt
-        ? storedPrevious.filter((row) => weeklyRecordEstablishedBy(row, completedAt))
-        : storedPrevious;
-      const earlier = completedAt
-        ? storedEarlier.filter((row) => weeklyRecordEstablishedBy(row, completedAt))
-        : storedEarlier;
+      const provenance = execution ? readWeeklyEvidence(execution.progress) : { kind: "legacy" as const };
+      const evidenceCutoff = provenance.kind === "explicit" ? provenance.provenance.sealedAt : completedAt;
+      const rowsForCycle = async (stored: WeeklyIndicatorRecord[], cycleKey: string) => {
+        if (provenance.kind === "unusable") return [];
+        if (provenance.kind === "legacy") {
+          return completedAt ? stored.filter((row) => weeklyRecordEstablishedBy(row, completedAt)) : stored;
+        }
+        const manifestIdByCategory = new Map<string, string | null>();
+        for (const categoryKey of allowedCategoryKeys) {
+          const ref = provenance.provenance.refs.find(
+            (item) =>
+              item.sourceId === shared.id &&
+              item.registeredSourceId === source.sourceId &&
+              item.organizationId === organizationScope &&
+              item.cycleKey === cycleKey &&
+              item.categoryKey === categoryKey,
+          );
+          if (!ref) {
+            manifestIdByCategory.set(categoryKey, null);
+            continue;
+          }
+          const manifest = await store.getWeeklyManifest(shared.id, cycleKey, categoryKey, organizationScope);
+          const confirmed =
+            manifest?.recordKind === "manifest" &&
+            manifest.id === ref.manifestId &&
+            manifest.sourceId === ref.sourceId &&
+            manifest.registeredSourceId === ref.registeredSourceId &&
+            (manifest.organizationId ?? null) === ref.organizationId &&
+            manifest.cycleKey === ref.cycleKey &&
+            manifest.categoryKeys[0] === categoryKey
+              ? manifest.id
+              : null;
+          manifestIdByCategory.set(categoryKey, confirmed);
+        }
+        return weeklyRowsForExplicitEvidence({
+          rows: stored,
+          sealedAt: provenance.provenance.sealedAt,
+          allowedCategoryKeys,
+          manifestIdByCategory,
+        });
+      };
+      const current = await rowsForCycle(storedCurrent, cycles.current);
+      const previous = await rowsForCycle(storedPrevious, cycles.previous);
+      const earlier = await rowsForCycle(storedEarlier, cycles.earlier);
       const hasCompleteBaseline = current.some(
         (record) => record.recordKind === "product" && record.coverageStatus === "complete",
       );
-      const pointInTime = hasCompleteBaseline
-        ? []
-        : pointInTimeBrowserProducts({
+      const pointInTime =
+        provenance.kind !== "legacy" || hasCompleteBaseline
+          ? []
+          : pointInTimeBrowserProducts({
             registeredSourceId: source.sourceId,
             organizationId: id,
             observations: liveBrowserObservations.filter((observation) => observation.sourceId === source.sourceId),
@@ -370,7 +413,9 @@ export function createMonitorService(deps: {
         previous,
         earlier,
         categoryNames: categoryNamesFrom(categories),
-        catalogRows: catalogRowsByFamily(privateRows ?? publications),
+        catalogRows: catalogRowsByFamily(
+          (privateRows ?? publications).filter((row) => catalogRowEstablishedBy(row.createdAt, evidenceCutoff)),
+        ),
       });
     }
     return groups;
@@ -1172,6 +1217,13 @@ export function createMonitorService(deps: {
         errorMessage: input.errorMessage,
         errorMetadata: input.errorMetadata,
       });
+      const sealedAt = now().toISOString();
+      const progress = await attachWeeklyEvidence({
+        job,
+        progress: input.progress ?? job.progress,
+        sealedAt,
+        store,
+      });
       const finalized = await store.finalize({
         jobId: job.id,
         claimToken: input.claimToken,
@@ -1180,7 +1232,7 @@ export function createMonitorService(deps: {
         errorMessage: diagnostic.errorMessage,
         errorMetadata: diagnostic.errorMetadata,
         sourceCoverage,
-        progress: input.progress ?? job.progress,
+        progress,
         executionCursor: input.executionCursor ?? job.executionCursor,
       });
       if (!finalized) throw new MonitorOperationError("STALE_CLAIM");

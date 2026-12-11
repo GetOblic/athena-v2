@@ -85,72 +85,98 @@ export function createMonitorPageFetch(resources: MonitorResourceTracker): Monit
     const timeout = AbortSignal.timeout(input.timeoutMs);
     const signals = [requestSignal, timeout, ...(input.signal ? [input.signal] : [])];
     const signal = AbortSignal.any(signals);
+    const network = { attempts: 0, successes: 0, failures: 0 };
+    const finish = <T extends { ok: boolean; finalUrl: string; status: number; bodyText: string | null }>(result: T) => ({
+      ...result,
+      networkAttempts: network.attempts,
+      networkSuccesses: network.successes,
+      networkFailures: network.failures,
+    });
     try {
       if (isHardDeniedMonitorUrl(input.url)) {
-        return { ok: false, finalUrl: input.url, status: 0, bodyText: null, errorCode: "URL_DENIED" };
+        return finish({ ok: false, finalUrl: input.url, status: 0, bodyText: null, errorCode: "URL_DENIED" });
       }
       let currentUrl = canonicalizePageUrl(input.url) ?? input.url;
       for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
         if (!isSameRegistrableDomain(currentUrl, input.registrableDomain)) {
-          return { ok: false, finalUrl: currentUrl, status: 0, bodyText: null, errorCode: "CROSS_DOMAIN_REJECTED" };
+          return finish({ ok: false, finalUrl: currentUrl, status: 0, bodyText: null, errorCode: "CROSS_DOMAIN_REJECTED" });
         }
         let hostname = "";
         try {
           hostname = new URL(currentUrl).hostname;
         } catch {
-          return { ok: false, finalUrl: currentUrl, status: 0, bodyText: null, errorCode: "INVALID_URL" };
+          return finish({ ok: false, finalUrl: currentUrl, status: 0, bodyText: null, errorCode: "INVALID_URL" });
         }
         try {
           await assertPublicHostname(hostname, { redirectDepth: hop });
         } catch (error) {
-          return {
+          return finish({
             ok: false,
             finalUrl: currentUrl,
             status: 0,
             bodyText: null,
             errorCode: error instanceof Error ? error.message : "DNS_LOOKUP_FAILED",
-          };
+          });
         }
-        const response = await fetch(currentUrl, {
-          method: "GET",
-          redirect: "manual",
-          signal,
-          headers: {
-            "User-Agent": DEEP_SCRAPE_CRAWL_POLICY.userAgent,
-            Accept: input.acceptXml
-              ? "application/xml,text/xml,text/html;q=0.9,*/*;q=0.1"
-              : "text/html,application/xhtml+xml;q=0.9,*/*;q=0.1",
-          },
-        });
+        let response: Response;
+        try {
+          response = await fetch(currentUrl, {
+            method: "GET",
+            redirect: "manual",
+            signal,
+            headers: {
+              "User-Agent": DEEP_SCRAPE_CRAWL_POLICY.userAgent,
+              Accept: input.acceptXml
+                ? "application/xml,text/xml,text/html;q=0.9,*/*;q=0.1"
+                : "text/html,application/xhtml+xml;q=0.9,*/*;q=0.1",
+            },
+          });
+        } catch (error) {
+          network.attempts += 1;
+          network.failures += 1;
+          const message = error instanceof Error ? error.message : String(error);
+          const errorCode = /abort/i.test(message) ? "ABORTED" : "FETCH_FAILED";
+          return finish({ ok: false, finalUrl: currentUrl, status: 0, bodyText: null, errorCode });
+        }
+        network.attempts += 1;
         if ([301, 302, 303, 307, 308].includes(response.status)) {
+          network.successes += 1;
           const location = response.headers.get("location");
           if (!location) {
-            return { ok: false, finalUrl: currentUrl, status: response.status, bodyText: null, errorCode: "REDIRECT_MISSING_LOCATION" };
+            return finish({
+              ok: false,
+              finalUrl: currentUrl,
+              status: response.status,
+              bodyText: null,
+              errorCode: "REDIRECT_MISSING_LOCATION",
+            });
           }
           currentUrl = new URL(location, currentUrl).toString();
           continue;
         }
         if (!response.ok) {
-          return {
+          network.failures += 1;
+          return finish({
             ok: false,
             finalUrl: currentUrl,
             status: response.status,
             bodyText: null,
             errorCode: `HTTP_${response.status}`,
             retryAfterSeconds: retryAfterSeconds(response.headers.get("retry-after")),
-          };
+          });
         }
+        network.successes += 1;
         const bodyText = await readLimited(response, DEEP_SCRAPE_CRAWL_POLICY.maxResponseBytes);
         if (bodyText == null) {
-          return { ok: false, finalUrl: currentUrl, status: response.status, bodyText: null, errorCode: "RESPONSE_TOO_LARGE" };
+          return finish({ ok: false, finalUrl: currentUrl, status: response.status, bodyText: null, errorCode: "RESPONSE_TOO_LARGE" });
         }
-        return { ok: true, finalUrl: currentUrl, status: response.status, bodyText };
+        return finish({ ok: true, finalUrl: currentUrl, status: response.status, bodyText });
       }
-      return { ok: false, finalUrl: currentUrl, status: 0, bodyText: null, errorCode: "REDIRECT_DEPTH_EXCEEDED" };
+      return finish({ ok: false, finalUrl: currentUrl, status: 0, bodyText: null, errorCode: "REDIRECT_DEPTH_EXCEEDED" });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       const errorCode = /abort/i.test(message) ? "ABORTED" : "FETCH_FAILED";
-      return { ok: false, finalUrl: input.url, status: 0, bodyText: null, errorCode };
+      return finish({ ok: false, finalUrl: input.url, status: 0, bodyText: null, errorCode });
     } finally {
       resources.release(requestSignal);
     }

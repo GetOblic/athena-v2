@@ -5,6 +5,7 @@
  */
 
 import { humanCategoryLabel } from "@/lib/monitor/monitorDashboard";
+import { canonicalProductLink } from "@/services/monitor/canonicalProductUrl";
 import {
   assertPublicCommercialReading,
   publicHttpsUrl,
@@ -116,7 +117,8 @@ function projectOne(
   allowed: ReadonlySet<string>,
 ): CommercialReading | null {
   if (!attributable(current, allowed)) return null;
-  const productUrl = publicHttpsUrl(current.canonicalUrl);
+  const link = canonicalProductLink(group.registeredSourceId, current.canonicalUrl, current.familyId);
+  const productUrl = link.state === "product" ? link.url : link.state === "rejected" ? null : publicHttpsUrl(current.canonicalUrl);
   if (!productUrl) return null;
   const usablePrior = prior && attributable(prior, allowed) ? prior : null;
   const evidence = current.observationOutcome as CommercialEvidence;
@@ -134,8 +136,19 @@ function projectOne(
     popularity: popularityOf(current, usablePrior, allowed, group.categoryNames),
     price: priceOf(current, usablePrior),
   };
-  const catalog = selectCommercialCatalog(group.catalogRows?.get(current.familyId) ?? [], current.canonicalUrl);
-  if (catalog) reading.catalog = catalog;
+  const catalog = selectCommercialCatalog(
+    group.catalogRows?.get(current.familyId) ?? [],
+    current.canonicalUrl,
+    allowed,
+  );
+  if (catalog) {
+    const category =
+      catalog.category ||
+      (current.categoryKeys.filter((key) => allowed.has(key)).length === 1
+        ? categoryPresentation(current.categoryKeys.find((key) => allowed.has(key)) ?? "", group.categoryNames)
+        : null);
+    reading.catalog = category && category !== catalog.category ? { ...catalog, category } : catalog;
+  }
   assertPublicCommercialReading(reading);
   return reading;
 }
@@ -196,7 +209,7 @@ function availabilityOf(record: WeeklyProductRecord): CommercialAvailability {
 
 function categoryPresentation(scopeKey: string, names: ReadonlyMap<string, string> | undefined): string {
   const named = names?.get(scopeKey)?.trim();
-  return named || humanCategoryLabel(scopeKey);
+  return humanCategoryLabel(named || scopeKey);
 }
 
 function popularityOf(
@@ -236,7 +249,10 @@ function popularityOf(
         fact.denominator != null &&
         fact.representsVerifiedSales === false &&
         (colorCard || productCard);
+      const sameCoverage =
+        current.coverageStatus === "complete" && prior?.coverageStatus === "complete";
       const earlierReported =
+        sameCoverage &&
         earlier != null &&
         earlier.complete &&
         earlier.sortValidated &&
@@ -279,6 +295,25 @@ function priceOf(current: WeeklyProductRecord, prior: WeeklyProductRecord | null
   if (current.observationOutcome === "failed") return { ...absent, status: "failed" };
   if (current.observationOutcome === "missing") return absent;
   const price = current.payload.price;
+  if (price?.minAmount && price.maxAmount && price.amount == null) {
+    const origin = price.origin === "cached" || price.origin === "observed" ? price.origin : null;
+    const direction =
+      price.comparable && (price.direction === "reduced" || price.direction === "increased")
+        ? price.direction
+        : price.comparable
+          ? "unchanged"
+          : null;
+    return {
+      status: "range",
+      amount: null,
+      minAmount: price.minAmount,
+      maxAmount: price.maxAmount,
+      currency: price.currency,
+      priorAmount: null,
+      direction,
+      origin,
+    };
+  }
   if (!price || price.amount == null) return absent;
   const origin = price.origin === "cached" || price.origin === "observed" ? price.origin : null;
   const base: CommercialPriceChange = {

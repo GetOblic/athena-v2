@@ -4,6 +4,7 @@
  * Interrupted work stays unfinished. Cancelled work stays terminal.
  */
 
+import { activeAcquisitionEconomics } from "@/services/monitor/acquisitionEconomics";
 import { matchMonitorCriterion } from "@/services/monitor/monitorCriterion";
 import { MonitorOperationError } from "@/services/monitor/monitorErrors";
 import {
@@ -23,6 +24,7 @@ import type { MonitorService } from "@/services/monitor/monitorService";
 import { getMonitorSource } from "@/services/monitor/monitorSources";
 import type { MonitorStore } from "@/services/monitor/monitorStore";
 import { categoryKeyFromUrl } from "@/services/monitor/monitorWebsiteIdentity";
+import { retainWeeklyEvidence } from "@/services/monitor/wsi/weeklyEvidenceProvenance";
 import {
   MONITOR_ADAPTER_VERSION,
   MONITOR_PUBLIC_SCHEMA_VERSION,
@@ -81,7 +83,7 @@ function progressFrom(job: MonitorJob, now: string, patch: Partial<MonitorProgre
   const coverage = job.sourceCoverage;
   const sum = (read: (source: MonitorSourceCoverage) => number | undefined) =>
     coverage.reduce((total, source) => total + (read(source) ?? 0), 0);
-  return {
+  const rebuilt: MonitorProgress = {
     version: 1,
     familiesDiscovered: patch.familiesDiscovered ?? sum((source) => source.familiesDiscovered),
     familiesAnalyzed: patch.familiesAnalyzed ?? sum((source) => source.familiesAnalyzed),
@@ -95,7 +97,18 @@ function progressFrom(job: MonitorJob, now: string, patch: Partial<MonitorProgre
     familiesFailed: patch.familiesFailed ?? sum((source) => source.familiesFailed),
     updatedAt: now,
     ...(job.progress.forceFresh === true ? { forceFresh: true as const } : {}),
+    ...(activeAcquisitionEconomics()
+      ? { acquisitionEconomics: activeAcquisitionEconomics()!.snapshot() }
+      : job.progress.acquisitionEconomics
+        ? { acquisitionEconomics: job.progress.acquisitionEconomics }
+        : {}),
   };
+  return retainWeeklyEvidence(rebuilt, job.progress);
+}
+
+/** Heartbeat and yield rebuild progress. Explicit weekly evidence stays on this execution. */
+export function monitorContinuationProgress(job: MonitorJob, now: string): MonitorProgress {
+  return progressFrom(job, now);
 }
 
 function scopeKeyFor(selection: MonitorSelection): string {
@@ -214,8 +227,17 @@ export async function executeMonitorJob(input: {
   let job = input.job;
   let consumed = 0;
   let spins = 0;
+  const economics = activeAcquisitionEconomics();
+  const executionStartedMs = now().getTime();
+  let executionStamped = false;
+  const stampExecution = () => {
+    if (executionStamped || !economics) return;
+    executionStamped = true;
+    economics.addExecution(Math.max(0, now().getTime() - executionStartedMs));
+  };
 
   const yieldJob = async (next: MonitorJob): Promise<MonitorJob> => {
+    stampExecution();
     const stamp = now().toISOString();
     return input.service.yieldMonitorJob({
       jobId: next.id,
@@ -235,6 +257,7 @@ export async function executeMonitorJob(input: {
       }
       job = current;
       if (job.cancellationRequestedAt) {
+        stampExecution();
         const finalized = await input.service.finalizeMonitorJob({
           jobId: job.id,
           claimToken: job.claimToken ?? "",
@@ -293,6 +316,7 @@ export async function executeMonitorJob(input: {
           status === "completed" && !coverage.every((source) => completedSourceIsAccounted(source))
             ? "partial"
             : status;
+        stampExecution();
         const finalized = await input.service.finalizeMonitorJob({
           jobId: latest.id,
           claimToken: latest.claimToken ?? "",
@@ -349,6 +373,7 @@ export async function executeMonitorJob(input: {
         return { job: latest, outcome: latest.status === "cancelled" ? "cancelled" : latest.status };
       }
       if (error.code === "CANCELLED" && latest?.claimToken) {
+        stampExecution();
         const finalized = await input.service.finalizeMonitorJob({
           jobId: latest.id,
           claimToken: latest.claimToken,
@@ -358,6 +383,7 @@ export async function executeMonitorJob(input: {
           sourceCoverage: latest.sourceCoverage.map((source) =>
             OPEN.has(source.status) ? { ...source, status: "cancelled", errorCode: "CANCELLED" } : source,
           ),
+          progress: progressFrom(latest, now().toISOString(), { phase: null }),
         });
         return { job: finalized, outcome: "cancelled" };
       }
@@ -977,6 +1003,7 @@ async function extractSource(
   let persisted = job.progress.familiesPersisted;
 
   if (toReuse.length > 0) {
+    activeAcquisitionEconomics()?.recordReusedPublicObservations(toReuse.length);
     const categoryIdsByFamily = Object.fromEntries(
       toReuse.map((familyId) => [familyId, [...(membership.get(familyId) ?? [])]]),
     );
@@ -1018,6 +1045,10 @@ async function extractSource(
         continue;
       }
       const observedAt = input.now().toISOString();
+      const categoryUrls = [...(membership.get(familyId) ?? [])].flatMap((key) => {
+        const category = categories.find((item) => item.categoryKey === key);
+        return category ? [category.canonicalUrl] : [];
+      });
       const extractedProduct = await adapter.extractFamily({
         familyId,
         productUrl,
@@ -1026,6 +1057,7 @@ async function extractSource(
         timeoutMs: job.requestTimeoutMs ?? ATHENA_MONITOR_WORKER_DEFAULTS.requestTimeoutMs,
         signal,
         observedAt,
+        categoryUrls,
       });
       if (!extractedProduct.ok) {
         if (extractedProduct.message.includes("aborted") || input.shouldStop()) {
@@ -1071,6 +1103,7 @@ async function extractSource(
           },
         ],
       });
+      activeAcquisitionEconomics()?.recordFreshPublicObservations(1);
       extracted += 1;
       analyzed += 1;
       persisted += 1;

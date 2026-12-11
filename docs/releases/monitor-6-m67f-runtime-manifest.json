@@ -1,0 +1,245 @@
+{
+  "release": "monitor-6-m67f",
+  "gate": "M6.7F",
+  "accepts": "M6.7A-M6.7D",
+  "preparation": "M6.7E",
+  "parentSha": "d46edda4206d8d0e485da6ebf23622bd805fe16d",
+  "parentBuildId": "THtYv4iJeWA4rlLF1jVZe",
+  "branch": "session/20261210-monitor-6",
+  "remote": "origin/v3-development",
+  "regressionBaseline": "688/688 PASS",
+  "regressionRerun": "not repeated; accepted runtime source unchanged by this freeze",
+  "migrationRequired": false,
+  "migrationExecuted": false,
+  "productionSqlExecutedByThisGate": false,
+  "githubPushed": false,
+  "webRebuildRequired": true,
+  "monitorWorkerRebuildRequired": true,
+  "mainWorkerRebuild": false,
+  "privateWeeklyWrites": "on",
+  "acquisitionAllowlist": "toscane,armand-thiery,pamela-scott",
+  "sfraColorRecovery": "Accepted development source. Not imported by the web server or the Monitor worker. Not an active runtime collector.",
+  "preparedW50RecoverySql": {
+    "path": "docs/releases/monitor-6-m65d7-w50-recovery.sql",
+    "sha256": "834aca7a1b4b632406d7e8df11538103601733e3263b28f9ea2e06c5fda4aa11",
+    "committed": false,
+    "executed": false,
+    "note": "The original prepared statement was not executed. A separate strengthened recovery transaction was executed and verified by the CTO."
+  },
+  "telemetryCrashWindow": "Weekly acquisition counts stay in the process ledger after the yield write and are stored on the next heartbeat or finalize. A crash in that gap drops that pass only. The economics ledger is restored from job progress across a normal yield.",
+  "runtimeFiles": [
+    {
+      "path": "components/monitor/BrowserAssistant.tsx",
+      "bytes": 6172,
+      "sha256": "7ef01bab77f9633feb8c52dd81edb0ad72ee4f9736f84ab02f55bf858fd3384b",
+      "role": "runtime"
+    },
+    {
+      "path": "components/monitor/CommercialIndicators.tsx",
+      "bytes": 14864,
+      "sha256": "6db772b305dd5cf75819008a15d1dd82621cac122858581921483edabaea2978",
+      "role": "runtime"
+    },
+    {
+      "path": "components/monitor/IntelligenceProductCard.tsx",
+      "bytes": 11402,
+      "sha256": "9e3fb0ee6b6ae6016d5b3eb420b0a803244deef4cb4dab753fffef25d8d8b5cc",
+      "role": "runtime"
+    },
+    {
+      "path": "components/monitor/MonitorWorkspace.tsx",
+      "bytes": 98566,
+      "sha256": "7e2fb99aa87d1a83331354d63b952a8d7581dd405a32b51287cb15a834567ca2",
+      "role": "runtime"
+    },
+    {
+      "path": "components/monitor/useBrowserAssistant.ts",
+      "bytes": 12306,
+      "sha256": "112efb710b162eeb4945066a27c64317727bfc9d6a476820842c17955d1b6543",
+      "role": "runtime"
+    },
+    {
+      "path": "lib/monitor/browserAssistantRelevance.ts",
+      "bytes": 2332,
+      "sha256": "c99d65482c4d06e4687b34c23c5eaf954b86dda5193aa1f85b460c9646423f62",
+      "role": "runtime"
+    },
+    {
+      "path": "lib/monitor/categoryLabel.ts",
+      "bytes": 5513,
+      "sha256": "1d521dae170d65a1c54f101896325258362c34ac3338b1d13fe64e17de173e04",
+      "role": "runtime"
+    },
+    {
+      "path": "lib/monitor/commercialIntelligence.ts",
+      "bytes": 5232,
+      "sha256": "e063e956e9201db91fc9387d7222241304d997265bda033e12d0332c9f2a2376",
+      "role": "runtime"
+    },
+    {
+      "path": "lib/monitor/familyCounts.ts",
+      "bytes": 1826,
+      "sha256": "1852bf0d1665a6124a6b6ae7e4168d95a50ff0b428a1caca6f850b11b039b57b",
+      "role": "runtime"
+    },
+    {
+      "path": "lib/monitor/monitorDashboard.ts",
+      "bytes": 24640,
+      "sha256": "5cd1634880c448290f6023d8c80e7639391094518c2d7ba86d1778533490ff6f",
+      "role": "runtime"
+    },
+    {
+      "path": "lib/monitor/monitorWorkspaceModel.ts",
+      "bytes": 21441,
+      "sha256": "fa7c7b354dd3500831b5aa2b7058bdaf2f3c1482836e3cd6b17becb2e0d434a3",
+      "role": "runtime"
+    },
+    {
+      "path": "services/monitor/acquisitionEconomics.ts",
+      "bytes": 12155,
+      "sha256": "0f2a6f703dd1220a5f802c06db82a3ddd11240235807e5de4c5a8c9d1e97aac1",
+      "role": "runtime"
+    },
+    {
+      "path": "services/monitor/cachedMetadataEnrichment.ts",
+      "bytes": 2558,
+      "sha256": "7f439a483075721ebcba33cd8e22180f4dd319f55a548c5990c4d7a54e2b4aa0",
+      "role": "runtime"
+    },
+    {
+      "path": "services/monitor/canonicalProductUrl.ts",
+      "bytes": 4859,
+      "sha256": "223f8b803d20d18f2a326d3e1bdefb6989bae4968c90c525e00fa1528188c4cb",
+      "role": "runtime"
+    },
+    {
+      "path": "services/monitor/intelligenceScore.ts",
+      "bytes": 16780,
+      "sha256": "f2bd36913b8b572fab1a95dd47c7a4b7f1ac7fcd94441a486e8ca0bf7b09b5a9",
+      "role": "runtime"
+    },
+    {
+      "path": "services/monitor/monitorAdapter.ts",
+      "bytes": 3545,
+      "sha256": "bc4b99e6940b78a7273162c06f8dc25fa75a283ee34b2dddacafcc54ba7b6891",
+      "role": "runtime"
+    },
+    {
+      "path": "services/monitor/monitorCompanionIngest.ts",
+      "bytes": 46232,
+      "sha256": "0782fa8a466948d161107e3c410bbca746fa97c243304e314927038426618ea4",
+      "role": "runtime"
+    },
+    {
+      "path": "services/monitor/monitorCustomerApi.ts",
+      "bytes": 55336,
+      "sha256": "bc4e5de512d5525e9263026a0f6072c452cbeec8fda860d4760d0abb8b007fd8",
+      "role": "runtime"
+    },
+    {
+      "path": "services/monitor/monitorEngine.ts",
+      "bytes": 48214,
+      "sha256": "14faa81bb7894c01e470446a6c12c52332e4a87d5cb7d3c335d9681d8ef02883",
+      "role": "runtime"
+    },
+    {
+      "path": "services/monitor/monitorHttp.ts",
+      "bytes": 6902,
+      "sha256": "7620c356667686fb76b48dc004348d5085bcdf45e2812363a9f6886f4f779517",
+      "role": "runtime"
+    },
+    {
+      "path": "services/monitor/monitorResultPage.ts",
+      "bytes": 8469,
+      "sha256": "174c6353f9533b1456f6beed34e580cd5b325bcf6795776d4e2baacae0b78f04",
+      "role": "runtime"
+    },
+    {
+      "path": "services/monitor/monitorService.ts",
+      "bytes": 57824,
+      "sha256": "02a83b1b96be5077166907b5fd70788654a4f6415d21e6e92a453d4748ea5540",
+      "role": "runtime"
+    },
+    {
+      "path": "services/monitor/monitorTypes.ts",
+      "bytes": 14232,
+      "sha256": "d883a7347a09afce82d7ed9e5f83e99ad283bbb2f6e885ad7d439e7031402ebd",
+      "role": "runtime"
+    },
+    {
+      "path": "services/monitor/shopifyAcquisition.ts",
+      "bytes": 34943,
+      "sha256": "9b2a7cffcdb4c59df8a92ec29875abb152abfd7bf20f6f5ec37f795bec427827",
+      "role": "runtime"
+    },
+    {
+      "path": "services/monitor/shopifyAdapter.ts",
+      "bytes": 11098,
+      "sha256": "7cad136af8ffbb8406c7b00540c4ce8945cc826d61722eb89e1d4b659b96e9d0",
+      "role": "runtime"
+    },
+    {
+      "path": "services/monitor/shopifyProduct.ts",
+      "bytes": 8803,
+      "sha256": "452a94f5140c6aa767db5af68910348dc0e6193a042d70e76a9efb7511aafced",
+      "role": "runtime"
+    },
+    {
+      "path": "services/monitor/wsi/commercialCatalog.ts",
+      "bytes": 6486,
+      "sha256": "55d683cc1e31bdd803f4133b1e347517c1b5288b977f7d5fa0803a2c47fb141b",
+      "role": "runtime"
+    },
+    {
+      "path": "services/monitor/wsi/commercialProjection.ts",
+      "bytes": 16898,
+      "sha256": "03f85f98179b5b023173b501f08a9adc907a5b8bd2398b9e53a0a669e34be387",
+      "role": "runtime"
+    },
+    {
+      "path": "services/monitor/wsi/weeklyAcquisition.ts",
+      "bytes": 31339,
+      "sha256": "c50f13de6e21c8e7716fca3d715f35153498163ce679d3b5f949375413150093",
+      "role": "runtime"
+    },
+    {
+      "path": "services/monitor/wsi/weeklyEvidenceProvenance.ts",
+      "bytes": 7365,
+      "sha256": "120fefeabea11d58243a6f9f71eeab696d0e5a5ad7ff7e970a2cf4bdaa164b75",
+      "role": "runtime"
+    },
+    {
+      "path": "services/monitor/wsi/weeklyIndicator.ts",
+      "bytes": 47913,
+      "sha256": "0c18d9f79472919e296314656c7962ef33e575f6b016a9f2068585d074fde7c6",
+      "role": "runtime"
+    },
+    {
+      "path":     "workers/athenaMonitorWorker.ts",
+      "bytes": 17752,
+      "sha256": "db07e3c7e492cc7aecc464def688dcd72598c858d639bc18cf0cb9f78b89b2f8",
+      "role": "runtime"
+    }
+  ],
+  "developmentSourceNotRuntime": [
+    {
+      "path": "services/monitor/sfraColorRecovery.ts",
+      "bytes": 6019,
+      "sha256": "a96d9306fa930203e3271456f70d7b6bc9244b05906237b265d135986c614a92",
+      "role": "Accepted development planner. Tests import it. The web server and the Monitor worker do not. It does not fetch and it is not an active collector."
+    }
+  ],
+  "notTransferred": [
+    "docs/releases/monitor-6-m65d7-w50-recovery.sql",
+    "tests/monitor/acquisitionAccuracy.test.ts",
+    "tests/monitor/acquisitionEconomics.test.ts",
+    "tests/monitor/commercialUxMetadata.test.ts",
+    "tests/monitor/integration/run_weekly_historical_integrity.sh",
+    "tests/monitor/integration/weekly_historical_integrity.sql",
+    "tests/monitor/maximumPriceQualification.test.ts",
+    "tests/monitor/shopifyExtractionCorrection.test.ts",
+    "tests/monitor/weeklyEvidenceProvenance.test.ts",
+    "tests/monitor/weeklyEvolutionIntegrity.test.ts",
+    "services/monitor/sfraColorRecovery.ts"
+  ]
+}

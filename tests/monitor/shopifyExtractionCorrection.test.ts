@@ -196,7 +196,7 @@ describe("M6.5D11 Shopify extraction correction", () => {
         ],
         ["collections/tops", SCOPE],
       ),
-      "dresses > tops",
+      "Dresses > Tops",
     );
     assert.equal(
       shopifyAssignedCategoryLabel(
@@ -327,7 +327,7 @@ describe("M6.5D11 Shopify extraction correction", () => {
     assert.equal(new Set(rows.map((row) => row.familyId)).size, 22);
     for (const row of rows) {
       assert.equal(row.productUrl, `${ORIGIN}/products/dress-${row.familyId}`);
-      assert.equal(row.payload.category, "dresses");
+      assert.equal(row.payload.category, "Dresses");
       assert.deepEqual(row.categoryIds, [SCOPE]);
       assert.equal(row.reused, false);
     }
@@ -447,7 +447,8 @@ describe("M6.5D11 Shopify extraction correction", () => {
     assert.equal(stored[0]?.id, coverageId);
     const rows = await foundation.store.listObservations(ORG_A, job?.id ?? "");
     assert.deepEqual(rows.map((row) => row.familyId).sort(), ["8101", "8102"]);
-    assert.equal(rows.every((row) => row.payload.category === "dresses"), true);
+    assert.equal(rows.every((row) => row.payload.category === "Dresses"), true);
+    assert.equal(rows.every((row) => row.categoryIds?.[0] === SCOPE), true);
     assert.equal(urls.some((url) => url.includes("/products.json")), true);
     assert.equal(urls.some((url) => url.includes("sort_by=")), false);
     assert.equal(JSON.stringify(await foundation.store.getWeeklyManifest(listed.source.id, cycle, SCOPE)), manifestBefore);

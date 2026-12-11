@@ -23,6 +23,7 @@ import {
   SFRA_COMPANION_PARSER_VERSION,
 } from "@/services/monitor/monitorAcquisition";
 import { resolveColorIdentity } from "@/services/monitor/monitorColorIdentity";
+import { retainWeeklyEvidence } from "@/services/monitor/wsi/weeklyEvidenceProvenance";
 import type { CompanionCategorySuggestion } from "@/services/monitor/monitorCompanionAuth";
 import { resolveCompanionCredential } from "@/services/monitor/monitorCompanionAuth";
 import type { MonitorPlanResolver } from "@/services/monitor/monitorAuthorization";
@@ -257,14 +258,17 @@ async function ownedBrowserJob(
 }
 
 function progressFrom(job: MonitorJob, patch: Partial<MonitorProgress>): MonitorProgress {
-  return {
-    ...job.progress,
-    ...patch,
-    acquisitionMode: "BROWSER_COMPANION",
-    acceptedBatchIds: patch.acceptedBatchIds ?? job.progress.acceptedBatchIds,
-    collectorOwner: patch.collectorOwner ?? job.progress.collectorOwner,
-    categoryCoverageDiagnostics: patch.categoryCoverageDiagnostics ?? job.progress.categoryCoverageDiagnostics,
-  };
+  return retainWeeklyEvidence(
+    {
+      ...job.progress,
+      ...patch,
+      acquisitionMode: "BROWSER_COMPANION",
+      acceptedBatchIds: patch.acceptedBatchIds ?? job.progress.acceptedBatchIds,
+      collectorOwner: patch.collectorOwner ?? job.progress.collectorOwner,
+      categoryCoverageDiagnostics: patch.categoryCoverageDiagnostics ?? job.progress.categoryCoverageDiagnostics,
+    },
+    job.progress,
+  );
 }
 
 function readCollectorSession(value: unknown): string | null {

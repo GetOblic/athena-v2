@@ -45,6 +45,7 @@ export function BrowserAssistant({
   onActivate,
   onDisconnect,
   onReload,
+  required = true,
 }: {
   copy: AssistantCopy;
   state: BrowserAssistantState;
@@ -52,7 +53,10 @@ export function BrowserAssistant({
   onActivate: () => void;
   onDisconnect: () => void;
   onReload: () => void;
+  /** Server-only work does not surface an assistant failure. */
+  required?: boolean;
 }) {
+  if (!required && state !== "connected") return null;
   const listing = publishedDistributionUrl(BROWSER_ASSISTANT_DISTRIBUTION_URL);
   const busy = state === "checking" || state === "verifying";
   const connected = state === "connected";

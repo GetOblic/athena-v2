@@ -76,6 +76,33 @@ export function monitorResultPrice(amount: string | null | undefined): number | 
   return cents == null ? null : Number(cents) / 100;
 }
 
+const PRICE_CURRENCY = /^[A-Z]{3}$/;
+
+export type MaximumPriceEvidence = {
+  amount?: string | null;
+  minAmount?: string | null;
+  maxAmount?: string | null;
+  currency?: string | null;
+};
+
+/**
+ * A single confirmed amount keeps the existing ceiling comparison.
+ * A variable price qualifies only when its confirmed maximum is at or below the ceiling.
+ * Incomplete or incompatible evidence does not qualify, and no representative amount is invented.
+ */
+export function qualifiesUnderMaximumPrice(evidence: MaximumPriceEvidence, maxPrice: number): boolean {
+  if (!Number.isFinite(maxPrice)) return false;
+  if (evidence.amount != null && evidence.amount !== "") {
+    const single = monitorResultPrice(evidence.amount);
+    return single != null && single <= maxPrice;
+  }
+  const minimum = monitorResultPrice(evidence.minAmount);
+  const maximum = monitorResultPrice(evidence.maxAmount);
+  if (minimum == null || maximum == null || minimum >= maximum) return false;
+  if (!evidence.currency || !PRICE_CURRENCY.test(evidence.currency)) return false;
+  return maximum <= maxPrice;
+}
+
 export function pageWindow(total: number, page: number, pageSize: number): {
   page: number;
   pageSize: number;
@@ -116,9 +143,8 @@ export function monitorResultMatches(
   ) {
     return false;
   }
-  if (query.maxPrice != null) {
-    const price = monitorResultPrice(fields.priceAmount);
-    if (price == null || price > query.maxPrice) return false;
+  if (query.maxPrice != null && !qualifiesUnderMaximumPrice({ amount: fields.priceAmount }, query.maxPrice)) {
+    return false;
   }
   if (query.observedAfter) {
     const observed = Date.parse(fields.observedAt);

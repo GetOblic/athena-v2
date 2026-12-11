@@ -5,6 +5,14 @@
  * It does not edit PM2 process definitions and it does not start itself on import.
  * Future process name: athena-v2-monitor-worker.
  */
+import {
+  bindAcquisitionEconomics,
+  createAcquisitionEconomicsLedger,
+  instrumentAcquisitionFetch,
+  jobCanBeginAcquisitionEconomics,
+  readServerAcquisitionEconomics,
+  type AcquisitionEconomicsLedger,
+} from "@/services/monitor/acquisitionEconomics";
 import { executeMonitorJob } from "@/services/monitor/monitorEngine";
 import { MonitorOperationError } from "@/services/monitor/monitorErrors";
 import {
@@ -13,6 +21,7 @@ import {
   type MonitorResourceTracker,
 } from "@/services/monitor/monitorHttp";
 import type { MonitorPageFetch } from "@/services/monitor/monitorAdapter";
+import { bindShopifyEvidenceExecution } from "@/services/monitor/shopifyAdapter";
 import {
   MONITOR_CLAIM_BACKOFF_CAP_MS,
   MONITOR_CLAIM_BACKOFF_MAX_STEP,
@@ -69,9 +78,37 @@ export async function runAthenaMonitorWorker(input: {
   const pollIntervalMs = input.pollIntervalMs ?? ATHENA_MONITOR_WORKER_DEFAULTS.pollIntervalMs;
   let sharedJobId: string | null = null;
   let sharedFetch: MonitorPageFetch = fetchPage;
-  const fetchForJob = (jobId: string): MonitorPageFetch => {
+  const ledgers = new Map<string, AcquisitionEconomicsLedger>();
+  const settledWeekly = new Set<string>();
+  const ledgerFor = (job: MonitorJob): AcquisitionEconomicsLedger | null => {
+    const existing = ledgers.get(job.id);
+    if (existing) return existing;
+    const stored = readServerAcquisitionEconomics(job.progress.acquisitionEconomics);
+    if (stored) {
+      const ledger = createAcquisitionEconomicsLedger(stored);
+      ledgers.set(job.id, ledger);
+      return ledger;
+    }
+    if (
+      jobCanBeginAcquisitionEconomics({
+        familiesDiscovered: job.progress.familiesDiscovered,
+        familiesAnalyzed: job.progress.familiesAnalyzed,
+        familiesPersisted: job.progress.familiesPersisted,
+        sources: job.executionCursor?.sources ?? [],
+      })
+    ) {
+      const ledger = createAcquisitionEconomicsLedger();
+      ledgers.set(job.id, ledger);
+      return ledger;
+    }
+    return null;
+  };
+  const fetchForJob = (jobId: string, ledger: AcquisitionEconomicsLedger | null): MonitorPageFetch => {
     if (sharedJobId !== jobId) {
-      sharedFetch = shareFetchedProductPages(fetchPage);
+      const counted = ledger ? instrumentAcquisitionFetch(fetchPage, ledger) : fetchPage;
+      sharedFetch = shareFetchedProductPages(counted, {
+        onReuse: () => ledger?.recordReusedAcquisition(1),
+      });
       sharedJobId = jobId;
     }
     return sharedFetch;
@@ -129,43 +166,55 @@ export async function runAthenaMonitorWorker(input: {
       if (claimed.disposition !== "claimed" || isTerminalMonitorStatus(claimed.job.status)) {
         continue;
       }
-      const jobFetch = fetchForJob(claimed.job.id);
+      bindShopifyEvidenceExecution(claimed.job.id);
+      const ledger = ledgerFor(claimed.job);
+      bindAcquisitionEconomics(ledger);
+      const jobFetch = fetchForJob(claimed.job.id, ledger);
       let executionOutcome: Awaited<ReturnType<typeof executeMonitorJob>>["outcome"] | null = null;
       try {
-        const result = await executeMonitorJob({
-          service: input.service,
-          store: input.store,
-          job: claimed.job,
-          fetchPage: jobFetch,
-          now: input.now,
-          shouldStop: input.shouldStop,
-          forceFresh: input.forceFresh === true || claimed.job.progress.forceFresh === true,
-          resources,
-        });
-        executionOutcome = result.outcome;
-      } catch (error) {
-        const contained = await containClaimedJobFailure({
-          service: input.service,
-          job: claimed.job,
-          error,
-          sleep,
-        });
-        if (contained === "reclaim") continue;
+        try {
+          const result = await executeMonitorJob({
+            service: input.service,
+            store: input.store,
+            job: claimed.job,
+            fetchPage: jobFetch,
+            now: input.now,
+            shouldStop: input.shouldStop,
+            forceFresh: input.forceFresh === true || claimed.job.progress.forceFresh === true,
+            resources,
+          });
+          executionOutcome = result.outcome;
+        } catch (error) {
+          const contained = await containClaimedJobFailure({
+            service: input.service,
+            job: claimed.job,
+            error,
+            sleep,
+          });
+          if (contained === "reclaim") continue;
+        }
+        if (executionOutcome && executionOutcome !== "interrupted") {
+          await runManualWeeklyAcquisition({
+            weekly: input.weeklyAcquisition,
+            store: input.store,
+            fetchPage: jobFetch,
+            now: input.now,
+            shouldStop: input.shouldStop,
+            job: claimed.job,
+            settledWeekly,
+          });
+        }
+        if (executionOutcome && executionOutcome !== "yielded" && executionOutcome !== "interrupted") {
+          ledgers.delete(claimed.job.id);
+          for (const key of [...settledWeekly]) {
+            if (key.startsWith(`${claimed.job.id}\u0000`)) settledWeekly.delete(key);
+          }
+          releaseSharedFetch();
+        }
+        if (executionOutcome === "interrupted") break;
+      } finally {
+        bindAcquisitionEconomics(null);
       }
-      if (executionOutcome && executionOutcome !== "interrupted") {
-        await runManualWeeklyAcquisition({
-          weekly: input.weeklyAcquisition,
-          store: input.store,
-          fetchPage: jobFetch,
-          now: input.now,
-          shouldStop: input.shouldStop,
-          job: claimed.job,
-        });
-      }
-      if (executionOutcome && executionOutcome !== "yielded" && executionOutcome !== "interrupted") {
-        releaseSharedFetch();
-      }
-      if (executionOutcome === "interrupted") break;
     }
   } finally {
     if (input.closeOnStop || !input.resources) resources.close();
@@ -181,15 +230,17 @@ async function runManualWeeklyAcquisition(input: {
   now?: () => Date;
   shouldStop: () => boolean;
   job: MonitorJob;
+  settledWeekly: Set<string>;
 }): Promise<void> {
   const sourceIds = weeklyAcquisitionSourceIds(input.weekly);
   if (sourceIds.length === 0 || input.shouldStop()) return;
   const sources = input.job.configurationSnapshot?.sources;
   if (!input.job.monitorId || !sources) return;
   let nowIso: string;
+  let cycleKey: string;
   try {
     nowIso = (input.now?.() ?? new Date()).toISOString();
-    isoWeekCycleKey(nowIso);
+    cycleKey = isoWeekCycleKey(nowIso);
   } catch {
     return;
   }
@@ -198,6 +249,18 @@ async function runManualWeeklyAcquisition(input: {
     sources: sources.map((source) => ({ sourceId: source.sourceId, selection: source.selection })),
   };
   for (const registeredSourceId of sourceIds) {
+    const settledKey = `${input.job.id}\u0000${registeredSourceId}\u0000${cycleKey}`;
+    if (input.settledWeekly.has(settledKey)) {
+      console.log("[ATHENA_MONITOR_WORKER] weekly_acquisition", {
+        action: "reused",
+        reason: "reused_v2",
+        registeredSourceId,
+        cycleKey,
+        repeatedEligibilityCheck: "skipped",
+        monitorId: input.job.monitorId,
+      });
+      continue;
+    }
     try {
       const report = await acquireWeeklySource({
         store: input.store,
@@ -207,6 +270,12 @@ async function runManualWeeklyAcquisition(input: {
         clock: () => (input.now?.() ?? new Date()).toISOString(),
         requestedMonitor,
       });
+      if (
+        !report.retryable &&
+        (report.action === "reused" || report.action === "acquired" || report.reason === "retry_exhausted")
+      ) {
+        input.settledWeekly.add(settledKey);
+      }
       console.log("[ATHENA_MONITOR_WORKER] weekly_acquisition", {
         action: report.action,
         reason: report.reason,

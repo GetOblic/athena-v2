@@ -4,6 +4,7 @@
  * Table columns stay snake_case and are mapped at the persistence boundary.
  */
 
+import type { ServerAcquisitionEconomics } from "@/services/monitor/acquisitionEconomics";
 import type { CategoryCoverageDiagnostic } from "@/lib/monitor/coverageDiagnostic";
 
 export const MONITOR_CONFIGURATION_VERSION = 1 as const;
@@ -199,6 +200,32 @@ export type MonitorProgress = {
    * Absent on jobs collected before the diagnostic was retained on the execution.
    */
   categoryCoverageDiagnostics?: CategoryCoverageDiagnostic[];
+  /**
+   * Compact server acquisition counts. Absent on executions collected before instrumentation.
+   * Absence is not zero. Browser HTTP is not recorded here.
+   */
+  acquisitionEconomics?: ServerAcquisitionEconomics;
+  /**
+   * Manifests this execution consumed. Absent means the completion-time cutoff.
+   * A present value is exact and is not replaced by another manifest from the same cycle.
+   */
+  weeklyEvidence?: WeeklyEvidenceProvenance;
+};
+
+export type WeeklyEvidenceRef = {
+  manifestId: string;
+  sourceId: string;
+  registeredSourceId: string;
+  /** Null is public evidence. A UUID is private evidence for that organization. */
+  organizationId: string | null;
+  cycleKey: string;
+  categoryKey: string;
+};
+
+export type WeeklyEvidenceProvenance = {
+  version: 1;
+  sealedAt: string;
+  refs: WeeklyEvidenceRef[];
 };
 
 export type MonitorJob = {

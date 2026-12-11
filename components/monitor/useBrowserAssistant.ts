@@ -5,7 +5,6 @@ import { useEffect, useRef, useState } from "react";
 import {
   activationCleanup,
   beginActivation,
-  classifyBrowserAssistant,
   companionLinkFor,
   disconnectPlan,
   failedPairCleanup,
@@ -14,6 +13,7 @@ import {
   type AssistantReport,
   type BrowserAssistantState,
 } from "@/lib/monitor/browserAssistant";
+import { assistantStateAfterProbe } from "@/lib/monitor/browserAssistantRelevance";
 import { browserAssistantBridgePresent } from "@/lib/monitor/browserAssistantPresence";
 import { createCompanionBridgeClient, type CompanionBridgeClient } from "@/lib/monitor/companionBridgeClient";
 import type { CompanionLinkState } from "@/lib/monitor/monitorWorkflowGuide";
@@ -67,6 +67,11 @@ export function useBrowserAssistant(locale: string): {
   reload: () => void;
 } {
   const [state, setState] = useState<BrowserAssistantState>("checking");
+  const stateRef = useRef<BrowserAssistantState>("checking");
+  function publish(next: BrowserAssistantState): void {
+    stateRef.current = next;
+    setState(next);
+  }
   const [collectionProtected, setCollectionProtected] = useState(false);
   const clientRef = useRef<CompanionBridgeClient | null>(null);
   const activationRef = useRef(false);
@@ -81,13 +86,21 @@ export function useBrowserAssistant(locale: string): {
       if (probe.report.credentialId) credentialRef.current = probe.report.credentialId;
       setCollectionProtected(probe.report.activeCollection);
     }
-    setState(classifyBrowserAssistant({ browserSupported, phase: "ready", probe }));
+    publish(
+      assistantStateAfterProbe({
+        browserSupported,
+        phase: "ready",
+        probe,
+        prior: stateRef.current,
+        bridgePresent: browserAssistantBridgePresent(typeof window === "undefined" ? {} : window),
+      }),
+    );
   }
 
   useEffect(() => {
     const browserSupported = supportedChromeEnvironment(window.navigator.userAgent);
     if (!browserSupported) {
-      setState("unsupported_browser");
+      publish("unsupported_browser");
       return;
     }
     let disposed = false;
@@ -137,21 +150,21 @@ export function useBrowserAssistant(locale: string): {
     const client = clientRef.current;
     if (!client || state === "unsupported_browser") return;
     activationRef.current = true;
-    setState("verifying");
+    publish("verifying");
     setCollectionProtected(false);
     let issuedId: string | null = null;
     try {
       const availability = await client.probe({ checkConnection: false });
       if (availability.kind === "legacy" || availability.kind === "incompatible") {
-        setState("update_required");
+        publish("update_required");
         return;
       }
       if (availability.kind === "no_signal") {
-        setState("not_detected");
+        publish("not_detected");
         return;
       }
       if (availability.kind !== "status") {
-        setState("temporarily_unavailable");
+        publish("temporarily_unavailable");
         return;
       }
       if (availability.kind === "status" && availability.report.activeCollection) {
@@ -166,7 +179,7 @@ export function useBrowserAssistant(locale: string): {
       const response = await fetch("/api/monitor/companion/credentials", { method: "POST", cache: "no-store" });
       const payload = (await response.json()) as { ok?: boolean; token?: unknown; credentialId?: unknown };
       if (!response.ok || payload.ok !== true || typeof payload.token !== "string") {
-        setState("temporarily_unavailable");
+        publish("temporarily_unavailable");
         return;
       }
       issuedId = typeof payload.credentialId === "string" ? payload.credentialId : null;
@@ -176,7 +189,7 @@ export function useBrowserAssistant(locale: string): {
         const cleanup = failedPairCleanup(issuedId != null);
         if (cleanup.revokeIssued && issuedId) await confirmServerRevoke(issuedId);
         if (paired.errorCode === "PROTOCOL_UNSUPPORTED") {
-          setState("update_required");
+          publish("update_required");
           return;
         }
         const again = await client.probe({ checkConnection: true });
@@ -186,7 +199,7 @@ export function useBrowserAssistant(locale: string): {
           return;
         }
         if (paired.errorCode === "COLLECTION_ACTIVE") setCollectionProtected(true);
-        setState("temporarily_unavailable");
+        publish("temporarily_unavailable");
         return;
       }
       const verified = await client.probe({ checkConnection: true });
@@ -207,11 +220,11 @@ export function useBrowserAssistant(locale: string): {
       if (verified.kind === "status" && verified.report.activeCollection && !cleanup.connected) setCollectionProtected(true);
       apply(verified, true);
       if (!cleanup.connected && verified.kind === "status" && bindingOf(verified) === "unavailable") {
-        setState("temporarily_unavailable");
+        publish("temporarily_unavailable");
       }
     } catch {
       if (issuedId) await confirmServerRevoke(issuedId);
-      setState("temporarily_unavailable");
+      publish("temporarily_unavailable");
     } finally {
       activationRef.current = false;
     }
@@ -222,7 +235,7 @@ export function useBrowserAssistant(locale: string): {
     if (!client || activationRef.current) return;
     const probe = await client.probe({ checkConnection: true });
     if (probe.kind !== "status") {
-      setState("temporarily_unavailable");
+      publish("temporarily_unavailable");
       return;
     }
     const plan = disconnectPlan({
@@ -244,12 +257,12 @@ export function useBrowserAssistant(locale: string): {
     if (!released.revoked || !released.localRemoved) {
       const again = await client.probe({ checkConnection: true });
       if (again.kind === "status") apply(again, true);
-      else setState("temporarily_unavailable");
+      else publish("temporarily_unavailable");
       return;
     }
     credentialRef.current = null;
     setCollectionProtected(false);
-    setState("activation_required");
+    publish("activation_required");
   }
 
   async function prepareCollection(): Promise<AssistantReport | null> {

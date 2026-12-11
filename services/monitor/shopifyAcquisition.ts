@@ -7,6 +7,7 @@
 
 import * as cheerio from "cheerio";
 
+import { classifyAcquisitionUrl, noteReusedAcquisitionEvidence } from "@/services/monitor/acquisitionEconomics";
 import type { MonitorPageFetch } from "@/services/monitor/monitorAdapter";
 import type { ShopifySourceConfig } from "@/services/monitor/shopifyConfig";
 import { shopifyCollectionHandle } from "@/services/monitor/shopifyConfig";
@@ -33,8 +34,83 @@ type HostPace = { tail: Promise<void>; lastAt: number };
 
 const hostPace = new Map<string, HostPace>();
 
+type ReusableShopifyWalk = {
+  identity: ShopifyCollectionIdentity;
+  products: readonly ShopifyNormalizedProduct[];
+  pagesRead: number;
+  terminalPage: number | null;
+  terminalPageSize: number | null;
+  completion: ShopifyJsonCompletion;
+};
+
+const attemptedWalks = new Set<string>();
+const reusableWalks = new Map<string, ReusableShopifyWalk>();
+/** Test-only. Production leaves this null and uses SHOPIFY_REQUEST_GAP_MS. */
+let gapOverrideMs: number | null = null;
+
+export function setShopifyRequestGapOverrideMs(ms: number | null): void {
+  gapOverrideMs = ms;
+}
+
+function walkKey(sourceId: string, handle: string): string {
+  return `${sourceId}\u0000${handle}`;
+}
+
+export function resetShopifyCollectionWalks(): void {
+  attemptedWalks.clear();
+  reusableWalks.clear();
+}
+
 export function resetShopifyRequestPacing(): void {
   hostPace.clear();
+  resetShopifyCollectionWalks();
+  gapOverrideMs = null;
+}
+
+/** A walk already performed in this process. Recovery does not repeat it. */
+export function shopifyCollectionWalkAttempted(sourceId: string, handle: string): boolean {
+  return attemptedWalks.has(walkKey(sourceId, handle));
+}
+
+/**
+ * Complete collection JSON from this execution.
+ * The same handle, identity, and product count are required.
+ * Popularity is not stored here and is never replaced by this record.
+ */
+export function reusableShopifyCollectionWalk(sourceId: string, handle: string): ReusableShopifyWalk | null {
+  return reusableWalks.get(walkKey(sourceId, handle)) ?? null;
+}
+
+export function noteShopifyCollectionWalk(input: {
+  sourceId: string;
+  handle: string;
+  complete: boolean;
+  identity: ShopifyCollectionIdentity | null;
+  products: readonly ShopifyNormalizedProduct[];
+  pagesRead: number;
+  terminalPage: number | null;
+  terminalPageSize: number | null;
+  completion: ShopifyJsonCompletion | null;
+}): void {
+  const key = walkKey(input.sourceId, input.handle);
+  attemptedWalks.add(key);
+  if (
+    !input.complete ||
+    !input.identity ||
+    !input.completion ||
+    input.products.length !== input.identity.productsCount
+  ) {
+    reusableWalks.delete(key);
+    return;
+  }
+  reusableWalks.set(key, {
+    identity: input.identity,
+    products: input.products,
+    pagesRead: input.pagesRead,
+    terminalPage: input.terminalPage,
+    terminalPageSize: input.terminalPageSize,
+    completion: input.completion,
+  });
 }
 
 function delay(ms: number): Promise<void> {
@@ -63,7 +139,7 @@ export function paceShopifyFetch(
     sleep?: (ms: number) => Promise<void>;
   },
 ): MonitorPageFetch {
-  const gapMs = options?.gapMs ?? SHOPIFY_REQUEST_GAP_MS;
+  const gapMs = options?.gapMs ?? gapOverrideMs ?? SHOPIFY_REQUEST_GAP_MS;
   const maxRetries = options?.maxRetries ?? SHOPIFY_MAX_RETRIES;
   const sleep = options?.sleep ?? delay;
   return async (input) => {
@@ -77,7 +153,7 @@ export function paceShopifyFetch(
           const wait = gapMs - (Date.now() - state.lastAt);
           if (wait > 0) await sleep(wait);
         }
-        const result = await fetchPage(input);
+        const result = await fetchPage({ ...input, retry: attempt > 0 ? true : undefined });
         state.lastAt = Date.now();
         const limited = !result.ok && (result.status === 429 || result.errorCode === "HTTP_429");
         if (!limited || attempt >= maxRetries) return result;
@@ -331,6 +407,7 @@ async function fetchText(input: {
     registrableDomain: input.config.registrableDomain,
     timeoutMs: input.timeoutMs,
     signal: input.signal,
+    purpose: classifyAcquisitionUrl(input.url),
   });
 }
 
@@ -819,7 +896,34 @@ export async function acquireShopifyCategory(input: {
     };
   }
   const shared = { fetchPage, config: input.config, handle, timeoutMs: input.timeoutMs, signal: input.signal };
-  const json = await walkShopifyCollectionJson(shared);
+  const remembered = reusableShopifyCollectionWalk(input.config.sourceId, handle);
+  const json = remembered
+    ? {
+        complete: true,
+        identity: remembered.identity,
+        products: remembered.products.map((product) => ({ ...product })),
+        pageLimit: null,
+        terminalPage: remembered.terminalPage,
+        terminalPageSize: remembered.terminalPageSize,
+        pagesRead: remembered.pagesRead,
+        completion: remembered.completion,
+        errorCode: null,
+      }
+    : await walkShopifyCollectionJson(shared);
+  if (remembered) noteReusedAcquisitionEvidence(remembered.products.length);
+  else {
+    noteShopifyCollectionWalk({
+      sourceId: input.config.sourceId,
+      handle,
+      complete: json.complete,
+      identity: json.identity,
+      products: json.products,
+      pagesRead: json.pagesRead,
+      terminalPage: json.terminalPage,
+      terminalPageSize: json.terminalPageSize,
+      completion: json.completion,
+    });
+  }
   const storefront = await walkShopifyBestSelling({
     ...shared,
     jsonProducts: json.products,

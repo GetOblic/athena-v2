@@ -10,6 +10,16 @@ export type MonitorPageFetch = (input: {
   timeoutMs: number;
   acceptXml?: boolean;
   signal?: AbortSignal;
+  /** Set by the caller when the URL alone does not name the acquisition role. */
+  purpose?:
+    | "listing"
+    | "popularity"
+    | "product_detail"
+    | "additional_color"
+    | "collection_metadata"
+    | "other";
+  /** True only for a reissue after a failed attempt. Redirect hops are not retries. */
+  retry?: boolean;
 }) => Promise<{
   ok: boolean;
   finalUrl: string;
@@ -18,6 +28,10 @@ export type MonitorPageFetch = (input: {
   errorCode?: string;
   /** Seconds from a Retry-After header. Absent unless the response carried one. */
   retryAfterSeconds?: number | null;
+  /** Transport fetch calls, including redirects. Absent on a mock means one attempt. */
+  networkAttempts?: number;
+  networkSuccesses?: number;
+  networkFailures?: number;
 }>;
 
 export type MonitorAdapterCategory = {
@@ -105,5 +119,7 @@ export interface MonitorProductionAdapter {
     timeoutMs: number;
     signal?: AbortSignal;
     observedAt: string;
+    /** Collection URLs already stored for this family. Recovery does not invent a collection. */
+    categoryUrls?: readonly string[];
   }): Promise<MonitorAdapterResult<MonitorExtractedProduct>>;
 }
