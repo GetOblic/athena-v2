@@ -119,9 +119,9 @@ export const shopifyProductionAdapter: MonitorProductionAdapter = {
       signal: input.signal,
     });
     rememberShopifyProducts(config.sourceId, walked.products);
+    // The collection walk already finished. The worker batch limits extraction, not this universe.
     const families = walked.products
       .filter((product) => !input.alreadySeen.has(product.productId))
-      .slice(0, input.familyLimit)
       .map((product) => ({
         familyId: product.productId,
         productUrl: product.productUrl,

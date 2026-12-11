@@ -34,6 +34,8 @@ export const COMPLETION_CLAUSES = [
   "card_total_disagrees",
   "link_total_disagrees",
   "declared_conflict",
+  /** The public collection endpoint ended before the admin product count. */
+  "endpoint_exhausted",
   "next_page",
   "load_more",
   "earlier_page",
@@ -65,6 +67,10 @@ export type ListingCompletionDiagnostic = {
   renderedCount?: number | null;
   /** True when that counter disagrees with the unique color-card count. Absent when the finish omitted it. */
   renderedCountDisagrees?: boolean;
+  /** JSON page that held the last products. Absent on an SFRA finish. */
+  terminalPage?: number | null;
+  /** Products read on that JSON page. Absent on an SFRA finish. */
+  observedPageSize?: number | null;
 };
 
 export const POPULARITY_TERMINAL_REASONS = [
@@ -120,6 +126,12 @@ export type CategoryCoverageDiagnostic = {
   completion?: ListingCompletionDiagnostic;
   /** Absent on a 0.4.0 finish. */
   popularity?: PopularityCoverageDiagnostic;
+  /** Shopify JSON and storefront universes. Absent on an SFRA finish. */
+  reconciliation?: {
+    matchedProductCount: number;
+    jsonOnlyCount: number;
+    storefrontOnlyCount: number;
+  };
 };
 
 const NATURAL = new Set(["declared_count", "earlier_page", "disabled_pager", "natural_end"]);
@@ -204,14 +216,22 @@ function parseCompletion(value: unknown): ListingCompletionDiagnostic | undefine
  */
 function secondaryRenderedEvidence(
   record: Record<string, unknown>,
-): Pick<ListingCompletionDiagnostic, "renderedCount" | "renderedCountDisagrees"> {
-  const evidence: Pick<ListingCompletionDiagnostic, "renderedCount" | "renderedCountDisagrees"> = {};
+): Pick<ListingCompletionDiagnostic, "renderedCount" | "renderedCountDisagrees" | "terminalPage" | "observedPageSize"> {
+  const evidence: Pick<ListingCompletionDiagnostic, "renderedCount" | "renderedCountDisagrees" | "terminalPage" | "observedPageSize"> = {};
   if ("renderedCount" in record) {
     const renderedCount = optionalCount(record.renderedCount, 100000);
     if (record.renderedCount == null || renderedCount != null) evidence.renderedCount = renderedCount ?? null;
   }
   if ("renderedCountDisagrees" in record && typeof record.renderedCountDisagrees === "boolean") {
     evidence.renderedCountDisagrees = record.renderedCountDisagrees;
+  }
+  if ("terminalPage" in record) {
+    const terminalPage = optionalCount(record.terminalPage, 100000);
+    if (record.terminalPage == null || terminalPage != null) evidence.terminalPage = terminalPage ?? null;
+  }
+  if ("observedPageSize" in record) {
+    const observedPageSize = optionalCount(record.observedPageSize, 100000);
+    if (record.observedPageSize == null || observedPageSize != null) evidence.observedPageSize = observedPageSize ?? null;
   }
   return evidence;
 }
@@ -243,14 +263,26 @@ function parsePopularity(value: unknown): PopularityCoverageDiagnostic | undefin
   };
 }
 
+function parseReconciliation(value: unknown): CategoryCoverageDiagnostic["reconciliation"] {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const record = value as Record<string, unknown>;
+  const matchedProductCount = boundedCount(record.matchedProductCount, 100000);
+  const jsonOnlyCount = boundedCount(record.jsonOnlyCount, 100000);
+  const storefrontOnlyCount = boundedCount(record.storefrontOnlyCount, 100000);
+  if (matchedProductCount == null || jsonOnlyCount == null || storefrontOnlyCount == null) return undefined;
+  return { matchedProductCount, jsonOnlyCount, storefrontOnlyCount };
+}
+
 function withBoundedFacts(diagnostic: CategoryCoverageDiagnostic, report: object): CategoryCoverageDiagnostic {
-  const record = report as { completion?: unknown; popularity?: unknown };
+  const record = report as { completion?: unknown; popularity?: unknown; reconciliation?: unknown };
   const completion = parseCompletion(record.completion);
   const popularity = parsePopularity(record.popularity);
+  const reconciliation = parseReconciliation(record.reconciliation);
   return {
     ...diagnostic,
     ...(completion ? { completion } : {}),
     ...(popularity ? { popularity } : {}),
+    ...(reconciliation ? { reconciliation } : {}),
   };
 }
 
@@ -325,9 +357,11 @@ function preferDiagnostic(
   if (!current) return incoming;
   const completion = incoming.completion ?? current.completion;
   const popularity = incoming.popularity ?? current.popularity;
+  const reconciliation = incoming.reconciliation ?? current.reconciliation;
   const facts = {
     ...(completion ? { completion } : {}),
     ...(popularity ? { popularity } : {}),
+    ...(reconciliation ? { reconciliation } : {}),
   };
   if (incoming.reason === "unconfirmed" && current.reason !== "unconfirmed") {
     return {

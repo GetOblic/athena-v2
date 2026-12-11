@@ -549,6 +549,10 @@ async function discoverSource(
     return { job, consumed: 0, outcome: "continue" };
   }
   if (cursor.nextIndex >= scopes.length) {
+    const listingAdapter = productionAdapterFor(configured.sourceId);
+    if (listingAdapter?.id === "shopify") {
+      return finishListingHydratedDiscovery(input, configured, listed.source, categories, scopes, cursor);
+    }
     return finishDiscovery(input, configured, listed.source, categories, scopes, cursor);
   }
   const scope = scopes[cursor.nextIndex];
@@ -641,15 +645,16 @@ async function discoverSource(
       return { job, consumed: 0, outcome: "continue" };
     }
     const mergedIds = [...new Set([...priorIds, ...enumerated.value.families.map((family) => family.familyId)])];
+    const failed = Boolean(enumerated.value.errorCode) && !enumerated.value.done;
+    const publishAcquired = adapter.id === "shopify" && failed && mergedIds.length > 0;
     const nextCursor = rememberFamilies(
       {
         ...cursor,
-        categoryUrl: enumerated.value.done ? null : enumerated.value.resumeUrl,
-        nextIndex: enumerated.value.done ? cursor.nextIndex + 1 : cursor.nextIndex,
+        categoryUrl: enumerated.value.done || publishAcquired ? null : enumerated.value.resumeUrl,
+        nextIndex: enumerated.value.done || publishAcquired ? cursor.nextIndex + 1 : cursor.nextIndex,
       },
       enumerated.value.families,
     );
-    const failed = Boolean(enumerated.value.errorCode) && !enumerated.value.done;
     const coverageStatus = enumerated.value.done ? "completed" : failed ? (mergedIds.length > 0 ? "partial" : "failed") : "partial";
     const saved = await input.service.recordSharedDiscoveryCoverage({
       organizationId: input.job.organizationId,
@@ -673,7 +678,7 @@ async function discoverSource(
         input.job,
         configured.sourceId,
         {
-          status: failed ? (mergedIds.length > 0 ? "partial" : "failed") : "discovering",
+          status: publishAcquired ? "discovering" : failed ? (mergedIds.length > 0 ? "partial" : "failed") : "discovering",
           errorCode: failed ? (enumerated.value.errorCode ?? "DISCOVERY_FAILED") : null,
           discoveryStatus: failed ? (mergedIds.length > 0 ? "partial" : "failed") : null,
           discoveryCoverageId: saved.id,
@@ -687,7 +692,13 @@ async function discoverSource(
       return {
         job,
         consumed: enumerated.value.families.length,
-        outcome: failed ? "continue" : "yield",
+        outcome: publishAcquired
+          ? enumerated.value.families.length >= input.budget
+            ? "yield"
+            : "continue"
+          : failed
+            ? "continue"
+            : "yield",
       };
     }
     const job = await writeSource(
@@ -706,6 +717,54 @@ async function discoverSource(
   } finally {
     if (signal) input.resources?.release(signal);
   }
+}
+
+async function finishListingHydratedDiscovery(
+  input: {
+    service: MonitorService;
+    store: MonitorStore;
+    now: () => Date;
+    forceFresh: boolean;
+    freshRequestedAt: string | null;
+    job: MonitorJob;
+  },
+  configured: MonitorSourceConfiguration,
+  source: SharedMonitorSource,
+  categories: readonly SharedMonitorCategory[],
+  scopes: readonly ScopeWork[],
+  cursor: MonitorExecutionCursorSource,
+): Promise<{ job: MonitorJob; consumed: number; outcome: "continue" | "yield" | "interrupted" | "cancelled" }> {
+  const latest = await Promise.all(
+    scopes.map((scope) => input.store.latestDiscoveryCoverageForScope(source.id, scope.key)),
+  );
+  const held = latest.every(
+    (coverage) => coverage && (coverage.status === "completed" || (coverage.status === "partial" && coverage.familyIds.length > 0)),
+  );
+  const partial = latest.some((coverage) => coverage?.status === "partial" && coverage.familyIds.length > 0);
+  if (!held || !partial) {
+    return finishDiscovery(input, configured, source, categories, scopes, cursor);
+  }
+  const discovered = new Set(latest.flatMap((coverage) => coverage?.familyIds ?? []));
+  const current = input.job.sourceCoverage.find((item) => item.sourceId === configured.sourceId);
+  const job = await writeSource(
+    input,
+    input.job,
+    configured.sourceId,
+    {
+      status: "extracting",
+      discoveryStatus: "partial",
+      errorCode: current?.errorCode ?? "UNEXPLAINED_GAP",
+      discoveryScopeKey: scopeKeyFor(configured.selection),
+      discoveryCoverageId: latest[latest.length - 1]?.id ?? null,
+      discoveredAt: latest[latest.length - 1]?.discoveredAt ?? input.now().toISOString(),
+      familiesDiscovered: discovered.size,
+      familiesFailed: 0,
+      failedFamilyIds: [],
+    },
+    { ...cursor, phase: "extract", nextIndex: 0, categoryUrl: null },
+    "extract",
+  );
+  return { job, consumed: 0, outcome: "continue" };
 }
 
 async function finishDiscovery(
@@ -818,10 +877,19 @@ async function extractSource(
   }
   const categories = snapshot.categories;
   const scopes = scopesFor(configured.selection, categories, snapshot.source.canonicalUrl);
+  const sourceState = input.job.sourceCoverage.find((source) => source.sourceId === configured.sourceId);
+  const acceptPartialEvidence = adapter.id === "shopify" && sourceState?.discoveryStatus === "partial";
+  const heldDiscovery = {
+    discoveryStatus: sourceState?.discoveryStatus ?? null,
+    errorCode: sourceState?.discoveryStatus === "partial" ? (sourceState.errorCode ?? null) : null,
+  };
   const membership = new Map<string, Set<string>>();
   for (const scope of scopes) {
     const latest = latestCoverageForScope(coverage, scope.key);
-    if (!latest || latest.status !== "completed") continue;
+    const usable =
+      latest?.status === "completed" ||
+      (acceptPartialEvidence && latest?.status === "partial" && latest.familyIds.length > 0);
+    if (!latest || !usable) continue;
     for (const familyId of latest.familyIds) {
       const keys = membership.get(familyId) ?? new Set<string>();
       if (scope.kind === "category") keys.add(scope.key);
@@ -882,7 +950,7 @@ async function extractSource(
         input,
         job,
         configured.sourceId,
-        counters(configured, families.length, analyzed, extracted, reused, matching, failed),
+        counters(configured, families.length, analyzed, extracted, reused, matching, failed, heldDiscovery),
         { ...cursor, nextIndex: cursor.nextIndex + Math.max(slice.indexOf(familyId), 0), phase: "extract" },
         "extract",
       );
@@ -912,7 +980,7 @@ async function extractSource(
             input,
             job,
             configured.sourceId,
-            counters(configured, families.length, analyzed, extracted, reused, matching, failed),
+            counters(configured, families.length, analyzed, extracted, reused, matching, failed, heldDiscovery),
             { ...cursor, nextIndex: cursor.nextIndex + Math.max(slice.indexOf(familyId), 0), phase: "extract" },
             "extract",
           );
@@ -967,7 +1035,7 @@ async function extractSource(
       progress: { ...job.progress, familiesPersisted: persisted },
     },
     configured.sourceId,
-    counters(configured, families.length, analyzed, extracted, reused, matching, failed),
+    counters(configured, families.length, analyzed, extracted, reused, matching, failed, heldDiscovery),
     { ...cursor, nextIndex, phase: "extract" },
     "extract",
   );
@@ -992,7 +1060,9 @@ function counters(
   reused: number,
   matching: number,
   failed: string[],
+  held?: { discoveryStatus: MonitorSourceCoverage["discoveryStatus"]; errorCode: string | null },
 ): Partial<MonitorSourceCoverage> {
+  const partialDiscovery = held?.discoveryStatus === "partial";
   return {
     status: "extracting",
     selection: configured.selection,
@@ -1003,7 +1073,8 @@ function counters(
     familiesMatching: matching,
     familiesFailed: failed.length,
     failedFamilyIds: failed,
-    errorCode: null,
+    errorCode: partialDiscovery ? held?.errorCode ?? null : null,
+    ...(partialDiscovery ? { discoveryStatus: "partial" as const } : {}),
   };
 }
 
@@ -1028,7 +1099,8 @@ async function completeExtraction(
   const current = input.job.sourceCoverage.find((source) => source.sourceId === configured.sourceId);
   const failed = totals?.failed ?? current?.failedFamilyIds ?? [];
   const analyzed = totals?.analyzed ?? current?.familiesAnalyzed ?? 0;
-  const done = failed.length === 0 && analyzed >= discovered;
+  const discoveryStatus = current?.discoveryStatus ?? "completed";
+  const done = discoveryStatus === "completed" && failed.length === 0 && analyzed >= discovered;
   const job = await writeSource(
     input,
     {
@@ -1041,8 +1113,8 @@ async function completeExtraction(
     configured.sourceId,
     {
       status: done ? "completed" : "partial",
-      errorCode: done ? null : "EXTRACTION_INCOMPLETE",
-      discoveryStatus: current?.discoveryStatus ?? "completed",
+      errorCode: done ? null : discoveryStatus === "partial" ? (current?.errorCode ?? "COVERAGE_INCOMPLETE") : "EXTRACTION_INCOMPLETE",
+      discoveryStatus,
       discoveryCoverageId: current?.discoveryCoverageId ?? null,
       discoveryScopeKey: current?.discoveryScopeKey ?? scopeKeyFor(configured.selection),
       discoveredAt: current?.discoveredAt ?? null,

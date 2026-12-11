@@ -1,0 +1,157 @@
+{
+  "release": "monitor-6-m65d7",
+  "gate": "M6.5D7",
+  "accepts": "M6.5D6",
+  "parentSha": "a7019b01cd3866f10853f1c497b8a8270316a529",
+  "parentBuildId": "Y-zggPA03M_el7E7ai7Nb",
+  "sessionWorktree": "/Users/laurentcohen/Athena/athena-v3-monitor-6",
+  "pushed": false,
+  "deployed": false,
+  "migrationRequired": false,
+  "migrationExecuted": false,
+  "migrationReconciledLocally": true,
+  "migrationProductionLedger": "unchanged",
+  "migrationNote": "supabase/migrations/20261211011000_extend_athena_monitor_sources_identity.sql is in the local commit. The CTO already applied that constraint by hand. This release does not execute it and does not change the production migration ledger. The file guard refuses a constraint that already lists shopify.",
+  "productionChanged": false,
+  "privateWeeklyWrites": "on",
+  "privateWeeklyWritesEnv": "ATHENA_MONITOR_PRIVATE_WEEKLY_WRITES",
+  "privateWeeklyWritesAction": "preserve",
+  "acquisitionAllowlist": "toscane,armand-thiery,pamela-scott",
+  "acquisitionAllowlistEnv": "ATHENA_MONITOR_WEEKLY_ACQUISITION",
+  "acquisitionAllowlistAction": "preserve-monitor-worker-only",
+  "autonomousWeeklyScheduling": "off",
+  "sourceUnchangedFromAcceptedM65d6": true,
+  "regressionBaseline": "633/633 PASS. Reused from the accepted M6.5D6 validation. The accepted source file list is unchanged, so the regression suite was not repeated.",
+  "webOnly": false,
+  "mainWorkerChanged": false,
+  "monitorWorkerEntryChanged": false,
+  "monitorWorkerRebuildRequired": true,
+  "transferWorkerBundle": true,
+  "workerActivationRequired": true,
+  "workerActivationReason": "workers/athenaMonitorWorker.ts is unchanged. shopifyAcquisition.ts, shopifyAdapter.ts, weeklyAcquisition.ts, and monitorEngine.ts are imported by the dedicated Monitor bundle. The idle loop still does not call autonomous weekly acquisition. The main Athena worker does not import these modules.",
+  "webDeploymentRequired": true,
+  "webDeploymentReason": "coverageDiagnostic.ts, shopifyAcquisition.ts, and shopifyAdapter.ts are on the Next.js server import graph through companion ingest, weekly indicator reads, and the Shopify adapter registration. Copying TypeScript without a Next.js build would leave the previous compiled read path active.",
+  "workerRestartContinuationLimitation": "Shopify variant payloads from a collection walk are stored in a process-local Map in shopifyAdapter.ts. The job cursor and discovery coverage persist family ids and product URLs only. extractFamily reads that Map and does not refetch the collection. A restart of athena-v2-monitor-worker after the enumeration claim is saved, and before extraction finishes, drops the Map. Remaining families fail closed and the execution ends partial. Yields inside the same process keep the Map. Weekly acquisition writes from the walk result in the same invocation and does not depend on a later claim. This release does not add restart recovery.",
+  "storageBaselineExpected": {
+    "publicWeeklyRows": 864,
+    "privateWeeklyRows": 199,
+    "finalizedManifests": 12,
+    "pamelaScottPartialRows": 180
+  },
+  "scope": "Accepted M6.5D6 Shopify acquisition and execution-engine correction. Endpoint exhaustion completes only after continuous pagination and unique product identities, with collection identity and count reconfirmed. A genuine unexplained gap stays partial. Same-page duplicate ranking fragments do not take a rank. Cross-page duplicate identities are rejected. A partial Shopify universe can publish across later claims in the same worker process. Solusquare and SFRA enumeration and completion stay on their existing paths. No production SQL and no W50 recovery execution.",
+  "runtimeFiles": [
+    {
+      "path": "lib/monitor/coverageDiagnostic.ts",
+      "bytes": 16244,
+      "sha256": "84eefa31980afd3b966574169823d2f7b96b26ab8302b368c9b6e37dee101a0f",
+      "parentSha256": "a171f555705f751359f59b15bb11036df981b94c747697bc40cf9b82f40602b4",
+      "role": "Web and Monitor worker. Accepts endpoint_exhausted, the terminal JSON page size, and the compact Shopify reconciliation counts. Existing SFRA clauses stay valid."
+    },
+    {
+      "path": "services/monitor/monitorEngine.ts",
+      "bytes": 44428,
+      "sha256": "433509c1c1810fa59cbf12664b0e0d0941c823e509b1dbd4f56718db6232c414",
+      "parentSha256": "f6ac03b662a85f3673bb4dbc968d99509703f5fdf24d3b57e172075bd2db2596",
+      "role": "Monitor worker. A finished partial Shopify listing can move to extraction on a later claim. Partial discovery status is preserved through extraction. Non-Shopify adapters still require completed discovery coverage."
+    },
+    {
+      "path": "services/monitor/shopifyAcquisition.ts",
+      "bytes": 31505,
+      "sha256": "2c7f22fc464a7e42a0f06ace285ad60bb60ccc0492360aecfddb0bfba2ab1bd4",
+      "parentSha256": "5f0db2e3436c260db0202856b277b4532f15b0d5fa062c20e02c5679f4f05223",
+      "role": "Web and Monitor worker. Continuous JSON pagination, endpoint exhaustion, unexplained-gap refusal, and same-page ranking deduplication. Cross-page duplicate identities abort the walk."
+    },
+    {
+      "path": "services/monitor/shopifyAdapter.ts",
+      "bytes": 5668,
+      "sha256": "910b433847c40896b78add0fa23fa57352f2012fe3cbdb5d8b840d9b6f51789d",
+      "parentSha256": "ccf992b33f9aa911011dfc3f775ce10823fbe38b7226fe70af864b4fa3ea1df8",
+      "role": "Web and Monitor worker. The collection walk returns the whole accessible universe. Variant extraction reads the process-local listing evidence and does not slice that universe to the worker batch."
+    },
+    {
+      "path": "services/monitor/wsi/weeklyAcquisition.ts",
+      "bytes": 30447,
+      "sha256": "f20579b4a1269f5b8edce3e75ea5e54b3ea006920a76028950b02d43808567f9",
+      "parentSha256": "6a69b65d701de78ec2c10687f1309de158daf6f5a60a0d8c4fc8a088a70278fe",
+      "role": "Monitor worker. A claimed Shopify weekly category stores the compact coverage diagnostic on its manifest. It runs only on the manual acquisition path."
+    }
+  ],
+  "localCommitFilesNotTransferred": [
+    {
+      "path": "supabase/migrations/20261211011000_extend_athena_monitor_sources_identity.sql",
+      "bytes": 6598,
+      "sha256": "9ead76b34ba44f4663ab8f8736d3edb265748c8f17c4d250e6afb45831c98600",
+      "role": "Reconciled source migration. Already applied manually in production. Not executed and not transferred."
+    },
+    {
+      "path": "tests/monitor/monitorSchemaContract.test.ts",
+      "bytes": 14503,
+      "sha256": "1efb1252ca653ad2f1e4feedcda107ef008695ffb3a0beea6229d97eff15d072"
+    },
+    {
+      "path": "tests/monitor/shopifyPamelaScott.test.ts",
+      "bytes": 48962,
+      "sha256": "ca735415cfa2a0b2ad07448483998885bd13210d480918cb57968ed6d815d946"
+    },
+    {
+      "path": "tests/monitor/shopifySourceIdentityContract.test.ts",
+      "bytes": 5989,
+      "sha256": "9dbdf8eb51aa3902da25c37c56c419422534ccccf57512bc786bec2c340bc61b"
+    }
+  ],
+  "extension": {
+    "version": "0.4.1",
+    "protocol": 1,
+    "permissions": ["alarms", "storage", "scripting"],
+    "permissionsChanged": false,
+    "hostPermissionsChanged": false,
+    "storeIdentityChanged": false,
+    "zip": "prototype/monitor/chrome-companion/dist/athena-browser-assistant-0.4.1-commercial.zip",
+    "sha256": "0ef368932f7e16eed70c8cc994a74840bea7379042caef83128ed0c0698bdcbc",
+    "transferred": false,
+    "storeSubmission": false,
+    "rebuiltByThisGate": false
+  },
+  "unchangedGuards": [
+    {
+      "path": "workers/athenaMonitorWorker.ts",
+      "sha256": "88aa83f270d9600840f780cb9c79b7c4199e08dc300e4b19ec2562dfeb788a27"
+    },
+    {
+      "path": "workers/athenaWorker.ts",
+      "sha256": "8fff70428263ed0f77c0ff8182236d98e13f46e774a0444ab8e055124af4fa56"
+    },
+    {
+      "path": "ecosystem.config.cjs",
+      "sha256": "38573fd6c43e46ad8f106791f036decb24885ac56be3d9fd84b23e7bd4d82dd4"
+    },
+    {
+      "path": "ecosystem.monitor-worker.config.cjs",
+      "sha256": "284a5fec1e3efe638da6748b1383e0dbeec676dc7a9a674fd14f83bd61bc9ceb"
+    },
+    {
+      "path": "prototype/monitor/chrome-companion/manifest.json",
+      "sha256": "1bf221b5c543832a0c6e30fe7f285bdc53b283730713e391f07fb7c87654c9f1"
+    }
+  ],
+  "excluded": [
+    "Main Athena worker source and dist/worker/athenaWorker.js",
+    "Main Athena worker restart",
+    "Dedicated Monitor worker entry source, because it is unchanged",
+    "Chrome extension rebuild",
+    "Chrome Web Store submission",
+    "GitHub push",
+    "Tests and fixtures",
+    "The reconciled identity migration and any production SQL",
+    "Environment files and PM2 ecosystem application",
+    "Weekly row rewrite and W50 recovery execution",
+    "Retailer acquisition, AI calls, and autonomous scheduling"
+  ],
+  "deployment": {
+    "productionRoot": "/home/master/applications/esusfxktea/public_html",
+    "publicUrl": "https://athena-v2.getoblic.com",
+    "method": "Isolated server-side Next.js build and one dedicated Monitor worker bundle of the production tree plus this runtime delta. Activate the new .next directory, the checksummed source files, and dist/worker/athenaMonitorWorker.js. Restart only athena-v2 and athena-v2-monitor-worker. Preserve ATHENA_MONITOR_WEEKLY_ACQUISITION=toscane,armand-thiery,pamela-scott on the Monitor worker and ATHENA_MONITOR_PRIVATE_WEEKLY_WRITES=on on the web process. Preserve every other environment variable. Persist with pm2 save after the new processes are confirmed.",
+    "executed": false,
+    "authorized": true
+  }
+}

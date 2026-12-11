@@ -20,6 +20,7 @@ import { ATHENA_MONITOR_WORKER_DEFAULTS } from "@/services/monitor/monitorRuntim
 import { productionAdapterFor } from "@/services/monitor/monitorRegistry";
 import { getMonitorSource } from "@/services/monitor/monitorSources";
 import { readShopifyCategory } from "@/services/monitor/shopifyAdapter";
+import { shopifyCoverageDiagnostic } from "@/services/monitor/shopifyAcquisition";
 import { shopifyConfigFor } from "@/services/monitor/shopifyConfig";
 import type { ShopifyNormalizedProduct } from "@/services/monitor/shopifyProduct";
 import { readArmandThieryListing, readSolusquarePopularityListing } from "@/services/monitor/solusquareAdapter";
@@ -511,6 +512,7 @@ export async function acquireWeeklySource(input: {
       const families = new Map<string, ListedFamily>();
       let listingComplete = categoryUrl != null;
       const walks: PopularityWalkCards[] = [];
+      let shopifyDiagnostic: ReturnType<typeof shopifyCoverageDiagnostic> | null = null;
       const shopifyConfig = adapter.id === "shopify" ? shopifyConfigFor(input.registeredSourceId) : null;
       if (categoryUrl && adapter.id === "shopify") {
         if (!shopifyConfig) listingComplete = false;
@@ -527,6 +529,9 @@ export async function acquireWeeklySource(input: {
             sleep: input.shopifySleep,
           });
           if (!walked.json.complete) listingComplete = false;
+          if (categoryUrl.startsWith("https://")) {
+            shopifyDiagnostic = shopifyCoverageDiagnostic({ categoryUrl, acquisition: walked });
+          }
           for (const product of walked.products) {
             if (!families.has(product.productId)) {
               families.set(product.productId, {
@@ -747,6 +752,7 @@ export async function acquireWeeklySource(input: {
           acquiredAt: observed.length + keptObserved > 0 ? input.now : null,
           finalizedAt: input.now,
           createdAt: claim.record.createdAt,
+          coverageDiagnostic: shopifyDiagnostic,
         }),
       );
       heldKey = null;

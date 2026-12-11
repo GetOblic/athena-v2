@@ -24,6 +24,7 @@ const WEEKLY_PRIVILEGE_NAME = "20261209201500_restrict_weekly_indicator_service_
 const WEEKLY_CATEGORY_IDENTITY_NAME = "20261209214500_weekly_indicator_category_identity.sql";
 const WEEKLY_ORGANIZATION_SCOPE_NAME = "20261210145000_weekly_indicator_organization_scope.sql";
 const BROWSER_ENRICHMENT_NAME = "20261210191500_browser_observation_enrichment.sql";
+const SOURCE_IDENTITY_NAME = "20261211011000_extend_athena_monitor_sources_identity.sql";
 const MIGRATION = `supabase/migrations/${MIGRATION_NAME}`;
 const ORIGINAL_MIGRATION_SHA256 = "6a4865a833a5f62f95ba1bb5d5feafc9fb0105dd29ff705341f152c99b8d6529";
 
@@ -41,7 +42,7 @@ describe("Monitor schema source contract — not a PostgreSQL runtime test", () 
     assert.doesNotMatch(sql, /\bdblink\b/i);
     assert.equal(process.env.MONITOR_RUN_POSTGRES, undefined);
     const names = readdirSync(join(ROOT, "supabase/migrations")).filter((name) => name.endsWith(".sql"));
-    assert.equal(names.filter((name) => name.includes("athena_monitor")).length, 3);
+    assert.equal(names.filter((name) => name.includes("athena_monitor")).length, 4);
     assert.deepEqual(names.filter((name) => name > MIGRATION_NAME), [
       RECONCILE_NAME,
       COMPANION_NAME,
@@ -53,6 +54,7 @@ describe("Monitor schema source contract — not a PostgreSQL runtime test", () 
       WEEKLY_CATEGORY_IDENTITY_NAME,
       WEEKLY_ORGANIZATION_SCOPE_NAME,
       BROWSER_ENRICHMENT_NAME,
+      SOURCE_IDENTITY_NAME,
     ]);
     assert.equal(
       createHash("sha256").update(readFileSync(join(ROOT, MIGRATION))).digest("hex"),

@@ -24,6 +24,7 @@ import { it as itMessages } from "../../lib/tenantI18n/messages/it";
 import { pt } from "../../lib/tenantI18n/messages/pt";
 import { bestsellerScoreForDistinctColorPatternCount } from "../../services/monitor/bestsellerScoreContract";
 import { getIntelligenceSource } from "../../services/monitor/intelligenceNetwork";
+import { executeMonitorJob } from "../../services/monitor/monitorEngine";
 import { createMemoryMonitorStore } from "../../services/monitor/monitorMemoryStore";
 import type { MonitorPageFetch } from "../../services/monitor/monitorAdapter";
 import { productionAdapterFor } from "../../services/monitor/monitorRegistry";
@@ -39,6 +40,7 @@ import {
   paceShopifyFetch,
   readProductGridSectionId,
   resetShopifyRequestPacing,
+  shopifyCoverageDiagnostic,
   walkShopifyCollectionJson,
 } from "../../services/monitor/shopifyAcquisition";
 import {
@@ -60,7 +62,7 @@ import {
   weeklyRecordOrganization,
   type WeeklyProductRecord,
 } from "../../services/monitor/wsi/weeklyIndicator";
-import { ORG_A, ORG_B, USER_A } from "./helpers";
+import { createClock, createFoundation, ORG_A, ORG_B, USER_A } from "./helpers";
 
 const NOW = "2026-12-10T22:30:00.000Z";
 const ORIGIN = "https://www.pamelascott.com";
@@ -426,6 +428,18 @@ describe("reusable Shopify adapter and Pamela Scott", () => {
     const privateRows = await store.listWeeklyProductIndicators(sharedSourceId(), acquired.cycleKey, ORG_B);
     assert.equal(publicRows.length, 3);
     assert.equal(privateRows.length, 0);
+    const manifest = await store.getWeeklyManifest(sharedSourceId(), acquired.cycleKey, categoryKeyFromUrl(DRESSES));
+    assert.equal(manifest?.recordKind, "manifest");
+    if (manifest?.recordKind === "manifest") {
+      assert.equal(manifest.payload.coverageDiagnostic?.declaredListingCount, 3);
+      assert.equal(manifest.payload.coverageDiagnostic?.enumeratedProductLinks, 3);
+      assert.equal(manifest.payload.coverageDiagnostic?.completion?.clause, "declared_count");
+      assert.equal(manifest.payload.coverageDiagnostic?.popularity?.sortConfirmed, true);
+      assert.equal(manifest.payload.coverageDiagnostic?.popularity?.ranking, "accepted");
+      assert.equal(manifest.payload.coverageDiagnostic?.reconciliation?.jsonOnlyCount, 1);
+      assert.equal(manifest.payload.coverageDiagnostic?.reconciliation?.storefrontOnlyCount, 1);
+      assert.equal(manifest.payload.coverageDiagnostic?.reconciliation?.matchedProductCount, 2);
+    }
     assert.equal(publicRows.every((row) => weeklyRecordOrganization(row) == null), true);
     const annette = publicRows.find((row) => row.familyId === "101");
     const silver = publicRows.find((row) => row.familyId === "102");
@@ -563,7 +577,9 @@ describe("reusable Shopify adapter and Pamela Scott", () => {
           return { ok: true, finalUrl: url, status: 200, bodyText: collectionBody(182) };
         }
         if (url.includes("/products.json")) {
-          return { ok: true, finalUrl: url, status: 200, bodyText: JSON.stringify({ products: [ANNETTE] }) };
+          const page = new URL(url).searchParams.get("page");
+          const products = page === "2" ? [JACQUARD] : [ANNETTE];
+          return { ok: true, finalUrl: url, status: 200, bodyText: JSON.stringify({ products }) };
         }
         if (url === DRESSES) {
           return { ok: true, finalUrl: url, status: 200, bodyText: collectionHtml(gridCard(101, ANNETTE.handle), "created-descending", 179) };
@@ -575,8 +591,9 @@ describe("reusable Shopify adapter and Pamela Scott", () => {
     });
     assert.equal(walked.json.complete, false);
     assert.equal(walked.json.identity?.productsCount, 182);
-    assert.equal(walked.json.products.length, 1);
+    assert.equal(walked.json.products.length, 2);
     assert.equal(walked.json.errorCode, "UNEXPLAINED_GAP");
+    assert.equal(walked.json.completion, null);
     assert.equal(walked.storefront.complete, false);
     assert.equal(walked.storefront.declaredCount, 179);
     assert.equal(walked.storefront.popularity, null);
@@ -774,6 +791,236 @@ describe("reusable Shopify adapter and Pamela Scott", () => {
     );
     assert.match(french, /Carte produit 2 sur 3/);
     assert.match(french, /cartes produit/);
+  });
+
+  it("completes the accessible JSON universe when the next page is empty", async () => {
+    resetShopifyRequestPacing();
+    const walked = await acquireShopifyCategory({
+      config: PAMELA_SCOTT_SHOPIFY,
+      categoryUrl: DRESSES,
+      scopeKey: categoryKeyFromUrl(DRESSES),
+      acquiredAt: NOW,
+      timeoutMs: 1000,
+      requestGapMs: 0,
+      sleep: async () => undefined,
+      fetchPage: async ({ url }) => {
+        if (url.endsWith("/collections/dresses.json")) {
+          return { ok: true, finalUrl: url, status: 200, bodyText: collectionBody(182) };
+        }
+        if (url.includes("/products.json")) {
+          const page = new URL(url).searchParams.get("page");
+          const products = page === "1" ? [ANNETTE, JACQUARD] : [];
+          return { ok: true, finalUrl: url, status: 200, bodyText: JSON.stringify({ products }) };
+        }
+        if (url === DRESSES) {
+          return { ok: true, finalUrl: url, status: 200, bodyText: collectionHtml(gridCard(101, ANNETTE.handle), "created-descending", 179) };
+        }
+        return { ok: true, finalUrl: url, status: 200, bodyText: sectionHtml("", 179) };
+      },
+    });
+    assert.equal(walked.json.complete, true);
+    assert.equal(walked.json.completion, "endpoint_exhausted");
+    assert.equal(walked.json.identity?.productsCount, 182);
+    assert.equal(walked.json.products.length, 2);
+    assert.equal(walked.json.terminalPage, 1);
+    assert.equal(walked.json.terminalPageSize, 2);
+    assert.equal(walked.json.errorCode, null);
+    assert.equal(walked.storefront.popularity, null);
+    const diagnostic = shopifyCoverageDiagnostic({ categoryUrl: DRESSES, acquisition: walked });
+    assert.equal(diagnostic.declaredListingCount, 182);
+    assert.equal(diagnostic.enumeratedProductLinks, 2);
+    assert.equal(diagnostic.completion?.clause, "endpoint_exhausted");
+    assert.equal(diagnostic.completion?.terminalPage, 1);
+    assert.equal(diagnostic.completion?.observedPageSize, 2);
+    assert.equal(diagnostic.popularity?.ranking, "rejected");
+    assert.equal(diagnostic.reconciliation?.matchedProductCount, 0);
+    assert.equal(diagnostic.reason, "natural_end");
+  });
+
+  it("reads product-card handles and ignores duplicate grid fragments", async () => {
+    resetShopifyRequestPacing();
+    const noise = `<li class="promo"><span>Guide</span></li>`;
+    const annette = `<li class="grid__item"><a href="/products/${ANNETTE.handle}?variant=9">${ANNETTE.handle}</a></li>`;
+    const jacquard = `<li class="grid__item" data-product="102"><a href="/products/${JACQUARD.handle}">${JACQUARD.handle}</a></li>`;
+    const walked = await acquireShopifyCategory({
+      config: PAMELA_SCOTT_SHOPIFY,
+      categoryUrl: DRESSES,
+      scopeKey: categoryKeyFromUrl(DRESSES),
+      acquiredAt: NOW,
+      timeoutMs: 1000,
+      requestGapMs: 0,
+      sleep: async () => undefined,
+      fetchPage: async ({ url }) => {
+        if (url.endsWith("/collections/dresses.json")) {
+          return { ok: true, finalUrl: url, status: 200, bodyText: collectionBody(2) };
+        }
+        if (url.includes("/products.json")) {
+          const page = new URL(url).searchParams.get("page");
+          const products = page === "1" ? [ANNETTE, JACQUARD] : [];
+          return { ok: true, finalUrl: url, status: 200, bodyText: JSON.stringify({ products }) };
+        }
+        if (url === DRESSES) {
+          return {
+            ok: true,
+            finalUrl: url,
+            status: 200,
+            bodyText: collectionHtml(`${noise}${jacquard}${annette}`, "created-descending", 2),
+          };
+        }
+        const page = new URL(url).searchParams.get("page");
+        if (page === "2") return { ok: true, finalUrl: url, status: 200, bodyText: sectionHtml("", 2) };
+        return {
+          ok: true,
+          finalUrl: url,
+          status: 200,
+          bodyText: sectionHtml(`${noise}${annette}${annette}${jacquard}`, 2),
+        };
+      },
+    });
+    assert.equal(walked.json.complete, true);
+    assert.equal(walked.storefront.complete, true);
+    assert.equal(walked.storefront.sortValidated, true);
+    assert.equal(walked.storefront.enumeratedCards, 2);
+    assert.equal(walked.storefront.popularity?.cards[0]?.familyId, "101");
+    assert.equal(walked.storefront.popularity?.cards[1]?.familyId, "102");
+    assert.equal(walked.reconciliation.matchedProductCount, 2);
+    assert.equal(walked.reconciliation.jsonOnlyCount, 0);
+    assert.equal(walked.reconciliation.storefrontOnlyCount, 0);
+    assert.equal(walked.products.length, 2);
+  });
+
+  it("publishes a partial Shopify universe across a worker yield without walking twice", async () => {
+    resetShopifyRequestPacing();
+    clearShopifyProductEvidence();
+    const clock = createClock("2026-12-10T23:20:00.000Z");
+    const foundation = createFoundation({ plans: { [ORG_A]: "full" }, clock });
+    const urls: string[] = [];
+    const products = Array.from({ length: 23 }, (_, index) =>
+      shopifyProduct({
+        id: 5000 + index,
+        handle: `partial-dress-${index}`,
+        title: `Partial Dress ${index}`,
+        variants: [{ id: 8000 + index, color: "Black", size: "8", price: "42.00" }],
+      }),
+    );
+    const fetchPage: MonitorPageFetch = async ({ url }) => {
+      urls.push(url);
+      if (url.endsWith("/collections/dresses.json")) {
+        return { ok: true, finalUrl: url, status: 200, bodyText: collectionBody(30) };
+      }
+      if (url.includes("/products.json")) {
+        const page = new URL(url).searchParams.get("page");
+        const body = page === "2" ? [products[22]] : products.slice(0, 22);
+        return { ok: true, finalUrl: url, status: 200, bodyText: JSON.stringify({ products: body }) };
+      }
+      return { ok: false, finalUrl: url, status: 404, bodyText: null, errorCode: "HTTP_404" };
+    };
+    const monitor = await foundation.service.createMonitor({
+      organizationId: ORG_A,
+      userId: null,
+      configuration: {
+        version: 1,
+        name: "Pamela partial",
+        objective: "Find families with several distinct color patterns.",
+        sources: [
+          {
+            sourceId: "pamela-scott",
+            websiteUrl: `${ORIGIN}/`,
+            selection: { mode: "categories", categoryUrls: [DRESSES] },
+          },
+        ],
+        criterion: { id: "distinctColorPatternCount", operator: "gte", minimum: 2 },
+      },
+    });
+    await foundation.service.enqueueMonitorJob({ organizationId: ORG_A, monitorId: monitor.id });
+    let claimed = await foundation.service.claimNextMonitorJob();
+    assert.equal(claimed?.disposition, "claimed");
+    let job = claimed?.job;
+    assert.ok(job);
+    let outcome = "claimed";
+    for (let pass = 0; pass < 6 && job; pass += 1) {
+      const result = await executeMonitorJob({
+        service: foundation.service,
+        store: foundation.store,
+        job,
+        fetchPage,
+        now: clock.now,
+      });
+      job = result.job;
+      outcome = result.outcome;
+      if (result.outcome !== "yielded") break;
+      claimed = await foundation.service.claimNextMonitorJob();
+      assert.equal(claimed?.job.id, job.id);
+      job = claimed.job;
+    }
+    assert.equal(outcome, "partial");
+    const source = job?.sourceCoverage[0];
+    assert.equal(source?.status, "partial");
+    assert.equal(source?.discoveryStatus, "partial");
+    assert.equal(source?.errorCode, "UNEXPLAINED_GAP");
+    assert.equal(source?.familiesAnalyzed, 23);
+    assert.equal(source?.familiesDiscovered, 23);
+    const rows = await foundation.store.listObservations(ORG_A, job?.id ?? "");
+    assert.equal(rows.length, 23);
+    assert.equal(urls.filter((url) => url.includes("/products.json")).length, 2);
+    assert.equal(urls.filter((url) => url.endsWith("/collections/dresses.json")).length, 1);
+    assert.equal(urls.some((url) => url.includes("sort_by=")), false);
+    clearShopifyProductEvidence();
+  });
+
+  it("publishes a completed Shopify collection without inventing a rank", async () => {
+    resetShopifyRequestPacing();
+    clearShopifyProductEvidence();
+    const clock = createClock("2026-12-10T23:30:00.000Z");
+    const foundation = createFoundation({ plans: { [ORG_A]: "full" }, clock });
+    const urls: string[] = [];
+    const fetchPage: MonitorPageFetch = async ({ url }) => {
+      urls.push(url);
+      if (url.endsWith("/collections/dresses.json")) {
+        return { ok: true, finalUrl: url, status: 200, bodyText: collectionBody(2) };
+      }
+      if (url.includes("/products.json")) {
+        const page = new URL(url).searchParams.get("page");
+        const body = page === "1" ? [ANNETTE, JACQUARD] : [];
+        return { ok: true, finalUrl: url, status: 200, bodyText: JSON.stringify({ products: body }) };
+      }
+      return { ok: false, finalUrl: url, status: 404, bodyText: null, errorCode: "HTTP_404" };
+    };
+    const monitor = await foundation.service.createMonitor({
+      organizationId: ORG_A,
+      userId: null,
+      configuration: {
+        version: 1,
+        name: "Pamela complete",
+        objective: "Find families with several distinct color patterns.",
+        sources: [
+          {
+            sourceId: "pamela-scott",
+            websiteUrl: `${ORIGIN}/`,
+            selection: { mode: "categories", categoryUrls: [DRESSES] },
+          },
+        ],
+        criterion: { id: "distinctColorPatternCount", operator: "gte", minimum: 2 },
+      },
+    });
+    await foundation.service.enqueueMonitorJob({ organizationId: ORG_A, monitorId: monitor.id });
+    const claimed = await foundation.service.claimNextMonitorJob();
+    assert.equal(claimed?.disposition, "claimed");
+    const finished = await executeMonitorJob({
+      service: foundation.service,
+      store: foundation.store,
+      job: claimed!.job,
+      fetchPage,
+      now: clock.now,
+    });
+    assert.equal(finished.outcome, "completed");
+    assert.equal(finished.job.sourceCoverage[0]?.discoveryStatus, "completed");
+    assert.equal(finished.job.sourceCoverage[0]?.familiesAnalyzed, 2);
+    assert.equal(finished.job.sourceCoverage[0]?.errorCode, null);
+    const rows = await foundation.store.listObservations(ORG_A, finished.job.id);
+    assert.deepEqual(rows.map((row) => row.familyId).sort(), ["101", "102"]);
+    assert.equal(urls.some((url) => url.includes("sort_by=")), false);
+    clearShopifyProductEvidence();
   });
 });
 

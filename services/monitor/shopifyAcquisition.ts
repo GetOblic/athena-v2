@@ -14,6 +14,12 @@ import {
   parseShopifyCollectionProducts,
   type ShopifyNormalizedProduct,
 } from "@/services/monitor/shopifyProduct";
+import type {
+  CategoryCoverageDiagnostic,
+  CompletionClause,
+  ListingEvidenceName,
+  PopularityTerminalReason,
+} from "@/lib/monitor/coverageDiagnostic";
 import type { PopularityWalkCards } from "@/services/monitor/wsi/weeklyIndicator";
 
 export const SHOPIFY_JSON_PAGE_LIMITS = [50, 25, 10] as const;
@@ -97,11 +103,20 @@ export type ShopifyCollectionIdentity = {
   productsCount: number;
 };
 
+export type ShopifyJsonCompletion = "declared_count" | "endpoint_exhausted";
+
 export type ShopifyJsonWalk = {
   complete: boolean;
   identity: ShopifyCollectionIdentity | null;
   products: ShopifyNormalizedProduct[];
   pageLimit: number | null;
+  /** Last products.json page that contained products. */
+  terminalPage: number | null;
+  /** Products read on that page. */
+  terminalPageSize: number | null;
+  pagesRead: number;
+  /** Set only when the accessible JSON universe is complete. */
+  completion: ShopifyJsonCompletion | null;
   errorCode: string | null;
 };
 
@@ -111,6 +126,8 @@ export type ShopifyStorefrontWalk = {
   currency: string | null;
   sectionId: string | null;
   sortValidated: boolean;
+  pagesRead: number;
+  enumeratedCards: number;
   errorCode: string | null;
   popularity: PopularityWalkCards | null;
   /** Product ids present on the storefront and absent from the JSON universe. */
@@ -139,7 +156,17 @@ export type ShopifyCategoryAcquisition = {
 type FetchResult = Awaited<ReturnType<MonitorPageFetch>>;
 
 function emptyJson(errorCode: string | null = null): ShopifyJsonWalk {
-  return { complete: false, identity: null, products: [], pageLimit: null, errorCode };
+  return {
+    complete: false,
+    identity: null,
+    products: [],
+    pageLimit: null,
+    terminalPage: null,
+    terminalPageSize: null,
+    pagesRead: 0,
+    completion: null,
+    errorCode,
+  };
 }
 
 function emptyStorefront(errorCode: string | null = null): ShopifyStorefrontWalk {
@@ -149,6 +176,8 @@ function emptyStorefront(errorCode: string | null = null): ShopifyStorefrontWalk
     currency: null,
     sectionId: null,
     sortValidated: false,
+    pagesRead: 0,
+    enumeratedCards: 0,
     errorCode,
     popularity: null,
     onlyProductIds: [],
@@ -230,13 +259,30 @@ export type ShopifyGridCard = {
   ambiguous: boolean;
 };
 
+function numericProductId(value: string | undefined): string | null {
+  return value && /^[1-9]\d*$/.test(value) ? value : null;
+}
+
+/**
+ * A product card is a grid item. Other direct list items are theme chrome.
+ * Pamela Scott does not put data-product-id on the card. The product handle is authoritative.
+ * A numeric data-product attribute is accepted when the theme provides one.
+ */
 export function readShopifyProductCards(html: string): ShopifyGridCard[] {
   const $ = cheerio.load(html);
+  const direct = $("#product-grid").first().children("li");
+  const productItems = direct.filter((_, element) => $(element).hasClass("grid__item"));
+  const nodes = productItems.length > 0 ? productItems : direct;
   const cards: ShopifyGridCard[] = [];
-  $("#product-grid > li").each((_, element) => {
+  nodes.each((_, element) => {
     const node = $(element);
-    const rawId = node.attr("data-product-id") ?? node.find("[data-product-id]").first().attr("data-product-id") ?? "";
-    const productId = /^[1-9]\d*$/.test(rawId) ? rawId : null;
+    const rawId =
+      node.attr("data-product-id") ??
+      node.find("[data-product-id]").first().attr("data-product-id") ??
+      node.attr("data-product") ??
+      node.find("[data-product]").first().attr("data-product") ??
+      "";
+    const productId = numericProductId(rawId);
     const handles: string[] = [];
     node.find("a[href]").each((__, link) => {
       const href = $(link).attr("href") ?? "";
@@ -244,6 +290,7 @@ export function readShopifyProductCards(html: string): ShopifyGridCard[] {
       const handle = match?.[1]?.toLowerCase() ?? null;
       if (handle && !handles.includes(handle)) handles.push(handle);
     });
+    if (!productId && handles.length === 0) return;
     cards.push({
       productId,
       handle: handles.length === 1 ? handles[0] ?? null : null,
@@ -317,81 +364,107 @@ async function walkJsonAtLimit(input: {
   const seenIds = new Set<string>();
   const seenPages = new Set<string>();
   let pageNumber = 1;
+  let pagesRead = 0;
   let fullPageNeedsEmptyCheck = false;
+  let terminalPage: number | null = null;
+  let terminalPageSize: number | null = null;
+
+  const stopped = (
+    errorCode: string | null,
+    complete: boolean,
+    identity: ShopifyCollectionIdentity,
+    completion: ShopifyJsonCompletion | null,
+  ): ShopifyJsonWalk => ({
+    complete,
+    identity,
+    products,
+    pageLimit: input.limit,
+    terminalPage,
+    terminalPageSize,
+    pagesRead,
+    completion,
+    errorCode,
+  });
+
+  const confirmIdentity = async (
+    completion: ShopifyJsonCompletion,
+  ): Promise<ShopifyJsonWalk> => {
+    const confirmed = await readIdentity(input);
+    if (!confirmed.identity || !sameIdentity(confirmed.identity, input.identity)) {
+      return stopped(confirmed.errorCode ?? "COLLECTION_IDENTITY_CHANGED", false, input.identity, null);
+    }
+    if (seenIds.size > confirmed.identity.productsCount) {
+      return stopped("UNEXPLAINED_PRODUCTS", false, input.identity, null);
+    }
+    return stopped(null, true, confirmed.identity, completion);
+  };
+
   while (pageNumber <= MAX_COLLECTION_PAGES) {
-    if (input.signal?.aborted) return { ...emptyJson("ABORTED"), identity: input.identity, products, pageLimit: input.limit };
+    if (input.signal?.aborted) return stopped("ABORTED", false, input.identity, null);
     const page = await fetchText({
       ...input,
       url: productsPageUrl(input.config, input.handle, input.limit, pageNumber),
     });
-    if (!page.ok || !page.bodyText) {
-      return {
-        ...emptyJson(page.errorCode ?? "FETCH_FAILED"),
-        identity: input.identity,
-        products,
-        pageLimit: input.limit,
-      };
-    }
+    if (!page.ok || !page.bodyText) return stopped(page.errorCode ?? "FETCH_FAILED", false, input.identity, null);
     const parsed = parseShopifyCollectionProducts(page.bodyText, input.config);
-    if (!parsed) {
-      return { ...emptyJson("COLLECTION_PRODUCTS_UNREADABLE"), identity: input.identity, products, pageLimit: input.limit };
-    }
-    if (parsed.repeated) {
-      return { ...emptyJson("REPEATED_PAGE"), identity: input.identity, products, pageLimit: input.limit };
-    }
-    if (parsed.products.length > input.limit) {
-      return { ...emptyJson("PAGE_LIMIT_IGNORED"), identity: input.identity, products, pageLimit: input.limit };
-    }
+    if (!parsed) return stopped("COLLECTION_PRODUCTS_UNREADABLE", false, input.identity, null);
+    pagesRead += 1;
+    if (parsed.repeated) return stopped("REPEATED_PAGE", false, input.identity, null);
+    if (parsed.products.length > input.limit) return stopped("PAGE_LIMIT_IGNORED", false, input.identity, null);
     const fingerprint = parsed.products
       .map((product) => product.productId)
       .sort()
       .join("\u0000");
-    if (parsed.products.length > 0 && seenPages.has(fingerprint)) {
-      return { ...emptyJson("REPEATED_PAGE"), identity: input.identity, products, pageLimit: input.limit };
-    }
+    if (parsed.products.length > 0 && seenPages.has(fingerprint)) return stopped("REPEATED_PAGE", false, input.identity, null);
     if (parsed.products.some((product) => seenIds.has(product.productId))) {
-      return { ...emptyJson("REPEATED_PAGE"), identity: input.identity, products, pageLimit: input.limit };
+      return stopped("REPEATED_PAGE", false, input.identity, null);
     }
     if (fingerprint) seenPages.add(fingerprint);
     for (const product of parsed.products) {
       seenIds.add(product.productId);
       products.push(product);
     }
-    const short = parsed.products.length < input.limit;
-    if (seenIds.size > input.identity.productsCount) {
-      return { ...emptyJson("UNEXPLAINED_PRODUCTS"), identity: input.identity, products, pageLimit: input.limit };
+    if (parsed.products.length > 0) {
+      terminalPage = pageNumber;
+      terminalPageSize = parsed.products.length;
     }
+    const short = parsed.products.length < input.limit;
+    if (seenIds.size > input.identity.productsCount) return stopped("UNEXPLAINED_PRODUCTS", false, input.identity, null);
     if (short) {
-      if (seenIds.size === input.identity.productsCount && !fullPageNeedsEmptyCheck) {
-        const confirmed = await readIdentity(input);
-        if (!confirmed.identity || !sameIdentity(confirmed.identity, input.identity)) {
-          return {
-            ...emptyJson(confirmed.errorCode ?? "COLLECTION_IDENTITY_CHANGED"),
-            identity: input.identity,
-            products,
-            pageLimit: input.limit,
-          };
-        }
-        return { complete: true, identity: confirmed.identity, products, pageLimit: input.limit, errorCode: null };
+      if (seenIds.size === input.identity.productsCount && !(fullPageNeedsEmptyCheck && parsed.products.length > 0)) {
+        return confirmIdentity("declared_count");
       }
-      if (seenIds.size === input.identity.productsCount && fullPageNeedsEmptyCheck && parsed.products.length === 0) {
-        const confirmed = await readIdentity(input);
-        if (!confirmed.identity || !sameIdentity(confirmed.identity, input.identity)) {
-          return {
-            ...emptyJson(confirmed.errorCode ?? "COLLECTION_IDENTITY_CHANGED"),
-            identity: input.identity,
-            products,
-            pageLimit: input.limit,
-          };
-        }
-        return { complete: true, identity: confirmed.identity, products, pageLimit: input.limit, errorCode: null };
+      if (parsed.products.length === 0) return confirmIdentity("endpoint_exhausted");
+      const successorNumber = pageNumber + 1;
+      if (successorNumber > MAX_COLLECTION_PAGES) return stopped("LISTING_BOUND", false, input.identity, null);
+      if (input.signal?.aborted) return stopped("ABORTED", false, input.identity, null);
+      const successor = await fetchText({
+        ...input,
+        url: productsPageUrl(input.config, input.handle, input.limit, successorNumber),
+      });
+      if (!successor.ok || !successor.bodyText) return stopped(successor.errorCode ?? "FETCH_FAILED", false, input.identity, null);
+      const parsedSuccessor = parseShopifyCollectionProducts(successor.bodyText, input.config);
+      if (!parsedSuccessor) return stopped("COLLECTION_PRODUCTS_UNREADABLE", false, input.identity, null);
+      pagesRead += 1;
+      if (parsedSuccessor.repeated || parsedSuccessor.products.length > input.limit) {
+        return stopped(parsedSuccessor.repeated ? "REPEATED_PAGE" : "PAGE_LIMIT_IGNORED", false, input.identity, null);
       }
-      return { ...emptyJson("UNEXPLAINED_GAP"), identity: input.identity, products, pageLimit: input.limit };
+      if (parsedSuccessor.products.length === 0) return confirmIdentity("endpoint_exhausted");
+      if (parsedSuccessor.products.some((product) => seenIds.has(product.productId))) {
+        return stopped("REPEATED_PAGE", false, input.identity, null);
+      }
+      for (const product of parsedSuccessor.products) {
+        seenIds.add(product.productId);
+        products.push(product);
+      }
+      terminalPage = successorNumber;
+      terminalPageSize = parsedSuccessor.products.length;
+      return stopped("UNEXPLAINED_GAP", false, input.identity, null);
     }
     if (seenIds.size === input.identity.productsCount) fullPageNeedsEmptyCheck = true;
     pageNumber += 1;
   }
-  return { ...emptyJson("LISTING_BOUND"), identity: input.identity, products, pageLimit: input.limit };
+  return stopped("LISTING_BOUND", false, input.identity, null);
 }
 
 export async function walkShopifyCollectionJson(input: {
@@ -455,7 +528,7 @@ export async function walkShopifyBestSelling(input: {
       declaredCount,
     };
   }
-  const defaultOrder = readShopifyProductCards(document.bodyText).map(orderKey);
+  const defaultOrder = uniqueCardOrder(readShopifyProductCards(document.bodyText));
   const cards: Array<PopularityWalkCards["cards"][number]> = [];
   const pages: Array<PopularityWalkCards["pages"][number]> = [];
   const seenIds = new Set<string>();
@@ -465,15 +538,24 @@ export async function walkShopifyBestSelling(input: {
   const jsonIds = new Set(input.jsonProducts.map((product) => product.productId));
   let sortValidated = false;
   let pageNumber = 1;
+  let pagesRead = 0;
   let fullPageSize: number | null = null;
   let needsEmptyCheck = false;
+  const halt = (errorCode: string, validated = sortValidated): ShopifyStorefrontWalk => ({
+    ...emptyStorefront(errorCode),
+    currency,
+    sectionId,
+    declaredCount,
+    sortValidated: validated,
+    pagesRead,
+    enumeratedCards: seenIds.size + seenUnresolved.size,
+  });
   while (pageNumber <= MAX_COLLECTION_PAGES) {
-    if (input.signal?.aborted) return { ...emptyStorefront("ABORTED"), currency, sectionId, declaredCount };
+    if (input.signal?.aborted) return halt("ABORTED");
     const requested = sectionPageUrl(input.config, input.handle, sectionId, pageNumber);
     const page = await fetchText({ ...input, url: requested });
-    if (!page.ok || !page.bodyText) {
-      return { ...emptyStorefront(page.errorCode ?? "FETCH_FAILED"), currency, sectionId, declaredCount };
-    }
+    if (!page.ok || !page.bodyText) return halt(page.errorCode ?? "FETCH_FAILED");
+    pagesRead += 1;
     let landedPage = pageNumber;
     try {
       const landed = new URL(page.finalUrl).searchParams.get("page");
@@ -481,53 +563,44 @@ export async function walkShopifyBestSelling(input: {
     } catch {
       landedPage = -1;
     }
-    if (landedPage !== pageNumber) {
-      return { ...emptyStorefront("PAGINATION_LOOP"), currency, sectionId, declaredCount };
-    }
+    if (landedPage !== pageNumber) return halt("PAGINATION_LOOP");
     const sort = readShopifySortSelection(page.bodyText);
     const sortHolds = sort.supportsBestSelling && sort.selected === BEST_SELLING;
-    if (!sortHolds) return { ...emptyStorefront("SORT_NOT_APPLIED"), currency, sectionId, declaredCount, sortValidated: false };
+    if (!sortHolds) return halt("SORT_NOT_APPLIED", false);
     const count = readStorefrontProductCount(page.bodyText);
-    if (count != null && count !== declaredCount) {
-      return { ...emptyStorefront("COLLECTION_COUNT_CHANGED"), currency, sectionId, declaredCount };
-    }
+    if (count != null && count !== declaredCount) return halt("COLLECTION_COUNT_CHANGED");
     const grid = readShopifyProductCards(page.bodyText);
-    if (grid.some((card) => card.ambiguous)) {
-      return { ...emptyStorefront("AMBIGUOUS_CARD"), currency, sectionId, declaredCount };
-    }
+    if (grid.some((card) => card.ambiguous)) return halt("AMBIGUOUS_CARD");
     if (pageNumber === 1) {
-      const sortedOrder = grid.map(orderKey);
+      const sortedOrder = uniqueCardOrder(grid);
       const comparable = defaultOrder.length >= 2 && sortedOrder.length >= 2;
       sortValidated = comparable ? sortedOrder.join("\u0000") !== defaultOrder.join("\u0000") : true;
-      if (!sortValidated) return { ...emptyStorefront("SORT_NOT_APPLIED"), currency, sectionId, declaredCount };
+      if (!sortValidated) return halt("SORT_NOT_APPLIED", false);
     }
-    const pageKeys: string[] = [];
+    const pageIds = new Set<string>();
     let within = 0;
     for (const card of grid) {
       const resolved = cardKey(card, jsonByHandle);
-      within += 1;
       if (resolved.unresolved) {
-        if (seenUnresolved.has(resolved.unresolved)) {
-          return { ...emptyStorefront("REPEATED_PAGE"), currency, sectionId, declaredCount, sortValidated };
-        }
+        if (seenUnresolved.has(resolved.unresolved)) return halt("REPEATED_PAGE");
         seenUnresolved.add(resolved.unresolved);
         unresolvedCardKeys.push(resolved.unresolved);
-        pageKeys.push(resolved.unresolved);
+        within += 1;
         continue;
       }
       const id = resolved.id;
       if (!id) continue;
-      if (seenIds.has(id)) return { ...emptyStorefront("REPEATED_PAGE"), currency, sectionId, declaredCount, sortValidated };
+      if (pageIds.has(id)) continue;
+      if (seenIds.has(id)) return halt("REPEATED_PAGE");
+      pageIds.add(id);
       seenIds.add(id);
-      pageKeys.push(id);
+      within += 1;
       if (!jsonIds.has(id)) onlyProductIds.push(id);
       cards.push({ familyId: id, colorId: id, pageNumber, withinPagePosition: within });
     }
     pages.push({ pageNumber, cardCount: within });
     const uniqueCards = seenIds.size + seenUnresolved.size;
-    if (uniqueCards > declaredCount) {
-      return { ...emptyStorefront("UNEXPLAINED_PRODUCTS"), currency, sectionId, declaredCount, sortValidated };
-    }
+    if (uniqueCards > declaredCount) return halt("UNEXPLAINED_PRODUCTS");
     const shortTerminal = within === 0 || (fullPageSize != null && pageNumber > 1 && within < fullPageSize);
     if (pageNumber === 1 && within > 0) fullPageSize = within;
     if (shortTerminal) {
@@ -543,15 +616,29 @@ export async function walkShopifyBestSelling(input: {
           acquiredAt: input.acquiredAt,
           onlyProductIds,
           unresolvedCardKeys,
+          pagesRead,
         });
       }
-      return { ...emptyStorefront("UNEXPLAINED_GAP"), currency, sectionId, declaredCount, sortValidated };
+      return halt("UNEXPLAINED_GAP");
     }
     if (uniqueCards === declaredCount) needsEmptyCheck = true;
     else if (within > 0) fullPageSize = within;
     pageNumber += 1;
   }
-  return { ...emptyStorefront("LISTING_BOUND"), currency, sectionId, declaredCount, sortValidated };
+  return halt("LISTING_BOUND");
+}
+
+function uniqueCardOrder(cards: readonly ShopifyGridCard[]): string[] {
+  const keys: string[] = [];
+  const seen = new Set<string>();
+  for (const card of cards) {
+    if (card.ambiguous) continue;
+    const key = orderKey(card);
+    if (key === "unknown" || seen.has(key)) continue;
+    seen.add(key);
+    keys.push(key);
+  }
+  return keys;
 }
 
 function finishStorefront(input: {
@@ -565,6 +652,7 @@ function finishStorefront(input: {
   acquiredAt: string;
   onlyProductIds: string[];
   unresolvedCardKeys: string[];
+  pagesRead: number;
 }): ShopifyStorefrontWalk {
   const popularity: PopularityWalkCards = {
     scopeKey: input.scopeKey,
@@ -581,6 +669,8 @@ function finishStorefront(input: {
     currency: input.currency,
     sectionId: input.sectionId,
     sortValidated: input.sortValidated,
+    pagesRead: input.pagesRead,
+    enumeratedCards: input.cards.length + input.unresolvedCardKeys.length,
     errorCode: null,
     popularity,
     onlyProductIds: input.onlyProductIds,
@@ -604,6 +694,96 @@ export function reconcileShopifyUniverses(
     matchedProductCount: matched,
     jsonOnlyCount: jsonIds.size - matched,
     storefrontOnlyCount: storefrontOnly,
+  };
+}
+
+function popularityTerminal(storefront: ShopifyStorefrontWalk): PopularityTerminalReason {
+  if (storefront.complete && storefront.sortValidated) return "declared_count";
+  switch (storefront.errorCode) {
+    case "SORT_NOT_APPLIED":
+      return storefront.sectionId ? "sort_unconfirmed" : "sort_absent";
+    case "REPEATED_PAGE":
+    case "PAGINATION_LOOP":
+      return "repeated_page";
+    case "LISTING_BOUND":
+      return "page_bound";
+    case "COLLECTION_COUNT_CHANGED":
+    case "UNEXPLAINED_PRODUCTS":
+      return "declared_conflict";
+    case "UNEXPLAINED_GAP":
+      return "declared_mismatch";
+    case "FETCH_FAILED":
+    case "ABORTED":
+    case "HTTP_429":
+      return "request_failed";
+    case null:
+      return "not_provided";
+    default:
+      return "incomplete";
+  }
+}
+
+/** Compact Shopify acquisition facts. No HTML and no product payloads. */
+export function shopifyCoverageDiagnostic(input: {
+  categoryUrl: string;
+  acquisition: ShopifyCategoryAcquisition;
+}): CategoryCoverageDiagnostic {
+  const json = input.acquisition.json;
+  const storefront = input.acquisition.storefront;
+  const reconciliation = input.acquisition.reconciliation;
+  const declared = json.identity?.productsCount ?? null;
+  const enumerated = json.products.length;
+  const gap = json.errorCode === "UNEXPLAINED_GAP" || json.errorCode === "UNEXPLAINED_PRODUCTS";
+  const clause: CompletionClause =
+    json.completion === "endpoint_exhausted"
+      ? "endpoint_exhausted"
+      : json.completion === "declared_count"
+        ? "declared_count"
+        : json.errorCode === "UNEXPLAINED_PRODUCTS"
+          ? "declared_conflict"
+          : "unresolved";
+  const termination: ListingEvidenceName =
+    json.errorCode === "UNEXPLAINED_PRODUCTS"
+      ? "declared_conflict"
+      : gap
+        ? "declared_mismatch"
+        : clause === "unresolved"
+          ? "unresolved"
+          : "declared_count";
+  return {
+    categoryUrl: input.categoryUrl,
+    reason: json.complete ? "natural_end" : json.errorCode === "UNEXPLAINED_PRODUCTS" ? "declared_conflict" : gap ? "declared_mismatch" : "unconfirmed",
+    pagesRead: Math.min(Math.max(json.pagesRead, 0), 25),
+    declaredListingCount: declared,
+    enumeratedProductLinks: enumerated,
+    completion: {
+      clause,
+      expectedFinalCount: null,
+      actualFinalCount: json.terminalPageSize,
+      declaredTotal: declared,
+      uniqueIdentities: enumerated,
+      identity: "product_link",
+      termination,
+      renderedCount: storefront.declaredCount,
+      renderedCountDisagrees: declared != null && storefront.declaredCount != null && declared !== storefront.declaredCount,
+      terminalPage: json.terminalPage,
+      observedPageSize: json.terminalPageSize,
+    },
+    popularity: {
+      sortDiscovered: storefront.sectionId != null || storefront.sortValidated,
+      sortConfirmed: storefront.sortValidated,
+      attempted: storefront.pagesRead > 0 || storefront.errorCode != null,
+      pagesRead: storefront.pagesRead <= 25 ? storefront.pagesRead : null,
+      declaredDenominator: storefront.declaredCount,
+      enumeratedDenominator: storefront.enumeratedCards,
+      terminalReason: popularityTerminal(storefront),
+      ranking: storefront.complete && storefront.sortValidated ? "accepted" : "rejected",
+    },
+    reconciliation: {
+      matchedProductCount: reconciliation.matchedProductCount,
+      jsonOnlyCount: reconciliation.jsonOnlyCount,
+      storefrontOnlyCount: reconciliation.storefrontOnlyCount,
+    },
   };
 }
 
