@@ -3,6 +3,7 @@
  * Toscane and Armand Thiery are server-side Solusquare sources.
  * Pamela Scott, Carraig Donn, McElhinneys, and iClothing are server-side Shopify sources. Collection ids are resolved when acquired.
  * Dunnes Stores is a server-side VTEX source. Category identity is confirmed from facets when acquired.
+ * Marks & Spencer is a server-side SSR source. Listing and parent PDP pages stay on the storefront origin.
  * Armand Thiery and Pamela Scott weekly acquisition stay off until the worker allowlist names them.
  * Carraig Donn, McElhinneys, iClothing, and Dunnes Stores are registered locally. Weekly acquisition stays off.
  * SFRA brands stay registered so saved configuration can name them,
@@ -10,6 +11,7 @@
  * Category shapes follow the Gate 2 prototype classifiers.
  */
 
+import { mandsSsrCategoryPath, mandsSsrConfigFor } from "@/services/monitor/mandsSsrConfig";
 import { shopifyConfigFor } from "@/services/monitor/shopifyConfig";
 import { vtexCategoryPath, vtexConfigFor } from "@/services/monitor/vtexConfig";
 
@@ -17,7 +19,7 @@ export const MONITOR_PRODUCTION_ACCESS = ["feasible", "blocked"] as const;
 
 export type MonitorProductionAccess = (typeof MONITOR_PRODUCTION_ACCESS)[number];
 
-export type MonitorSourceAdapter = "solusquare" | "sfra" | "shopify" | "vtex";
+export type MonitorSourceAdapter = "solusquare" | "sfra" | "shopify" | "vtex" | "mands-ssr";
 
 export const MONITOR_ACQUISITION_MODES = ["SERVER", "BROWSER_COMPANION"] as const;
 
@@ -32,6 +34,11 @@ export type MonitorSourceDefinition = {
   blockedReason: "PRODUCTION_ACCESS_BLOCKED" | null;
   /** Server workers collect SERVER sources. The companion collects BROWSER_COMPANION sources. */
   acquisitionMode: MonitorAcquisitionMode;
+  /**
+   * Trusted decoded response allowance for this registered source.
+   * Absent means the global Monitor default. Customer configuration cannot set this.
+   */
+  maxResponseBytes?: number;
 };
 
 export const MONITOR_SOURCES: readonly MonitorSourceDefinition[] = [
@@ -97,6 +104,16 @@ export const MONITOR_SOURCES: readonly MonitorSourceDefinition[] = [
     productionAccess: "feasible",
     blockedReason: null,
     acquisitionMode: "SERVER",
+  },
+  {
+    id: "marks-and-spencer",
+    displayName: "Marks & Spencer",
+    registrableDomain: "marksandspencer.com",
+    adapter: "mands-ssr",
+    productionAccess: "feasible",
+    blockedReason: null,
+    acquisitionMode: "SERVER",
+    maxResponseBytes: 3_000_000,
   },
   {
     id: "breal",
@@ -197,6 +214,11 @@ export function isMonitorCategoryUrl(sourceId: string, rawUrl: string): boolean 
     const config = vtexConfigFor(source.id);
     if (!config || parsed.search || parsed.hash) return false;
     return vtexCategoryPath(rawUrl, config) != null;
+  }
+  if (source.adapter === "mands-ssr") {
+    const config = mandsSsrConfigFor(source.id);
+    if (!config || parsed.search || parsed.hash) return false;
+    return mandsSsrCategoryPath(rawUrl, config) != null;
   }
   return (
     SOLUSQUARE_CATEGORY.test(path) &&

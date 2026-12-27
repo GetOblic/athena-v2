@@ -93,6 +93,16 @@ export function assertMonitorCursor(
     if (source.familyCategories && (typeof source.familyCategories !== "object" || Array.isArray(source.familyCategories))) {
       throw new MonitorOperationError("INVALID_REQUEST");
     }
+    if (source.familyColourwayIds) {
+      if (typeof source.familyColourwayIds !== "object" || Array.isArray(source.familyColourwayIds)) {
+        throw new MonitorOperationError("INVALID_REQUEST");
+      }
+      for (const ids of Object.values(source.familyColourwayIds)) {
+        if (!Array.isArray(ids) || ids.some((id) => typeof id !== "string" || id.trim().length === 0)) {
+          throw new MonitorOperationError("INVALID_REQUEST");
+        }
+      }
+    }
   }
 }
 

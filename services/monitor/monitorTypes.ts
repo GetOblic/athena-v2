@@ -144,6 +144,8 @@ export type MonitorExecutionCursorSource = {
   familyUrls?: Record<string, string>;
   /** Category keys that contain each family. Whole-catalog sitemap runs may omit this. */
   familyCategories?: Record<string, string[]>;
+  /** Discovered listing colourway identities. Keys are family ids. Absent on older cursors. */
+  familyColourwayIds?: Record<string, string[]>;
 };
 
 export type MonitorExecutionCursor = {

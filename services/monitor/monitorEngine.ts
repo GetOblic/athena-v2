@@ -19,6 +19,7 @@ import type { MonitorPageFetch } from "@/services/monitor/monitorAdapter";
 import { productionAdapterFor } from "@/services/monitor/monitorRegistry";
 import { shopifyAssignedCategoryLabel } from "@/services/monitor/shopifyAdapter";
 import { vtexAssignedCategoryLabel } from "@/services/monitor/vtexAdapter";
+import { mandsSsrAssignedCategoryLabel } from "@/services/monitor/mandsSsrAdapter";
 import { latestCoverageForScope, planSharedObservationReuse, selectionScopeKeys } from "@/services/monitor/monitorReuse";
 import { ATHENA_MONITOR_FRESHNESS, ATHENA_MONITOR_WORKER_DEFAULTS } from "@/services/monitor/monitorRuntime";
 import type { MonitorService } from "@/services/monitor/monitorService";
@@ -44,6 +45,15 @@ import {
 
 function listingHydratedAdapter(id: string | undefined): boolean {
   return id === "shopify" || id === "vtex";
+}
+
+/**
+ * Fresh coverage stores family ids only. mands-ssr still needs listing colourway
+ * evidence and parent URLs, so the listing walk is rebuilt. This is not
+ * listing-hydrated extraction: parent PDP requests still run.
+ */
+function listingEvidenceRebuildAdapter(id: string | undefined): boolean {
+  return listingHydratedAdapter(id) || id === "mands-ssr";
 }
 
 export type MonitorExecutionOutcome =
@@ -191,10 +201,11 @@ function continuationFamilyIds(input: {
 
 function rememberFamilies(
   cursor: MonitorExecutionCursorSource,
-  families: Array<{ familyId: string; productUrl: string; categoryKey: string | null }>,
+  families: Array<{ familyId: string; productUrl: string; categoryKey: string | null; listingColourwayIds?: string[] }>,
 ): MonitorExecutionCursorSource {
   const familyUrls = { ...(cursor.familyUrls ?? {}) };
   const familyCategories = { ...(cursor.familyCategories ?? {}) };
+  const familyColourwayIds = { ...(cursor.familyColourwayIds ?? {}) };
   for (const family of families) {
     familyUrls[family.familyId] = family.productUrl;
     if (family.categoryKey) {
@@ -202,8 +213,22 @@ function rememberFamilies(
       existing.add(family.categoryKey);
       familyCategories[family.familyId] = [...existing].sort((left, right) => left.localeCompare(right));
     }
+    if (family.listingColourwayIds && family.listingColourwayIds.length > 0) {
+      const existing = new Set(familyColourwayIds[family.familyId] ?? []);
+      for (const colourwayId of family.listingColourwayIds) existing.add(colourwayId);
+      familyColourwayIds[family.familyId] = [...existing].sort((left, right) => left.localeCompare(right));
+    }
   }
-  return { ...cursor, familyUrls, familyCategories };
+  return {
+    ...cursor,
+    familyUrls,
+    familyCategories,
+    ...(Object.keys(familyColourwayIds).length > 0 ? { familyColourwayIds } : {}),
+  };
+}
+
+function persistedListingIds(cursor: MonitorExecutionCursorSource): Set<string> {
+  return new Set(Object.values(cursor.familyColourwayIds ?? {}).flat());
 }
 
 function sameFamilyIdentitySet(left: readonly string[], right: readonly string[]): boolean {
@@ -606,7 +631,7 @@ async function discoverSource(
   // URLs live in this process, so the category walk still has to rebuild them.
   if (
     coverageIsFresh(latest, input.now(), input.forceFresh, input.freshRequestedAt) &&
-    !listingHydratedAdapter(hydrationAdapter?.id)
+    !listingEvidenceRebuildAdapter(hydrationAdapter?.id)
   ) {
     const job = await writeSource(
       input,
@@ -642,6 +667,7 @@ async function discoverSource(
       resumeUrl: cursor.categoryUrl,
       familyLimit: Math.max(input.budget, 1),
       alreadySeen: new Set(priorIds),
+      alreadySeenListingIds: persistedListingIds(cursor),
     });
     if (!enumerated.ok) {
       const job = await writeSource(
@@ -1064,6 +1090,7 @@ async function extractSource(
         signal,
         observedAt,
         categoryUrls,
+        listingColourwayIds: cursor.familyColourwayIds?.[familyId],
       });
       if (!extractedProduct.ok) {
         if (extractedProduct.message.includes("aborted") || input.shouldStop()) {
@@ -1087,7 +1114,9 @@ async function extractSource(
           ? shopifyAssignedCategoryLabel(categories, categoryIds)
           : adapter.id === "vtex"
             ? vtexAssignedCategoryLabel(categories, categoryIds)
-            : extractedProduct.value.category;
+            : adapter.id === "mands-ssr"
+              ? mandsSsrAssignedCategoryLabel(categories, categoryIds)
+              : extractedProduct.value.category;
       await input.service.persistMonitorObservations({
         jobId: job.id,
         claimToken: job.claimToken ?? "",

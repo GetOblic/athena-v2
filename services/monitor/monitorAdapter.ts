@@ -44,6 +44,8 @@ export type MonitorAdapterFamilyRef = {
   familyId: string;
   productUrl: string;
   categoryKey: string | null;
+  /** Listing colourway identities discovered for this parent. Absent on adapters that do not persist them. */
+  listingColourwayIds?: string[];
 };
 
 export type MonitorExtractedProduct = {
@@ -91,7 +93,7 @@ export type MonitorScopeRequest =
     };
 
 export interface MonitorProductionAdapter {
-  id: "solusquare" | "sfra" | "shopify" | "vtex";
+  id: "solusquare" | "sfra" | "shopify" | "vtex" | "mands-ssr";
   version: string;
   recognizes(sourceId: string): boolean;
   discoverCategories(input: {
@@ -110,6 +112,8 @@ export interface MonitorProductionAdapter {
     resumeUrl: string | null;
     familyLimit: number;
     alreadySeen: ReadonlySet<string>;
+    /** Listing colourway identities already persisted for this walk. */
+    alreadySeenListingIds?: ReadonlySet<string>;
   }): Promise<MonitorAdapterResult<MonitorEnumerationValue>>;
   extractFamily(input: {
     familyId: string;
@@ -121,5 +125,7 @@ export interface MonitorProductionAdapter {
     observedAt: string;
     /** Collection URLs already stored for this family. Recovery does not invent a collection. */
     categoryUrls?: readonly string[];
+    /** Discovered listing colourway identities required for parent reconciliation. */
+    listingColourwayIds?: readonly string[];
   }): Promise<MonitorAdapterResult<MonitorExtractedProduct>>;
 }

@@ -4,6 +4,7 @@
  * A known collection handle is a stable identity. Its customer label is separate.
  */
 
+import { mandsSsrCategoryLabelForPath } from "@/services/monitor/mandsSsrConfig";
 import { PAMELA_SCOTT_COLLECTION_HANDLES, shopifyCollectionLabelForHandle } from "@/services/monitor/shopifyConfig";
 import { vtexCategoryLabelForPath } from "@/services/monitor/vtexConfig";
 
@@ -97,6 +98,8 @@ export function presentCategoryLabel(value: string): string {
   if (configured) return configured;
   const vtexConfigured = vtexCategoryLabelForPath(value);
   if (vtexConfigured) return vtexConfigured;
+  const mandsConfigured = mandsSsrCategoryLabelForPath(value);
+  if (mandsConfigured) return mandsConfigured;
   const handle = knownCollectionHandle(value);
   if (handle) return collectionHandleDisplayLabel(handle);
   const cleaned = categoryLeaf(value).replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();

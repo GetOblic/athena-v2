@@ -20,6 +20,7 @@ import {
 import type { MonitorSelection } from "@/services/monitor/monitorTypes";
 import { categoryKeyFromUrl } from "@/services/monitor/monitorWebsiteIdentity";
 import { selectCommercialCatalog, type StoredCommercialProduct } from "@/services/monitor/wsi/commercialCatalog";
+import { mandsSsrConfigFor, mandsSsrRankingAcquisition, mandsSsrRankingPresentation } from "@/services/monitor/mandsSsrConfig";
 import { shopifyConfigFor, shopifyRankingAcquisition, shopifyRankingPresentation } from "@/services/monitor/shopifyConfig";
 import { vtexConfigFor, vtexRankingAcquisition, vtexRankingPresentation } from "@/services/monitor/vtexConfig";
 import { browserPopularitySupport, browserSfraCapability } from "@/services/monitor/wsi/browserSfraCapabilities";
@@ -221,14 +222,18 @@ function popularityOf(
 ): CommercialPopularityPosition[] {
   const shopifyConfig = shopifyConfigFor(current.registeredSourceId);
   const vtexConfig = vtexConfigFor(current.registeredSourceId);
+  const mandsConfig = mandsSsrConfigFor(current.registeredSourceId);
   const rankingNotProvided =
     (shopifyConfig != null && shopifyRankingAcquisition(shopifyConfig) === "not_provided") ||
-    (vtexConfig != null && vtexRankingAcquisition(vtexConfig) === "not_provided");
+    (vtexConfig != null && vtexRankingAcquisition(vtexConfig) === "not_provided") ||
+    (mandsConfig != null && mandsSsrRankingAcquisition(mandsConfig) === "not_provided");
   const rankingPresentation = shopifyConfig
     ? (shopifyRankingPresentation(shopifyConfig) ?? "not_provided")
     : vtexConfig
       ? vtexRankingPresentation(vtexConfig)
-      : null;
+      : mandsConfig
+        ? mandsSsrRankingPresentation(mandsConfig)
+        : null;
   if (browserPopularitySupport(current.registeredSourceId) === "unsupported" || rankingNotProvided) {
     return [
       {

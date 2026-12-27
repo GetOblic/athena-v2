@@ -11,9 +11,29 @@ import {
   isSameRegistrableDomain,
 } from "@/services/websiteLearning/deepScrape/urlSafety";
 import type { MonitorPageFetch } from "@/services/monitor/monitorAdapter";
-import { isHardDeniedMonitorUrl } from "@/services/monitor/monitorSources";
+import { MONITOR_SOURCES, isHardDeniedMonitorUrl } from "@/services/monitor/monitorSources";
 
 const MAX_REDIRECTS = 4;
+
+export const MONITOR_GLOBAL_MAX_RESPONSE_BYTES = DEEP_SCRAPE_CRAWL_POLICY.maxResponseBytes;
+
+/**
+ * Response allowance comes only from a registered source whose domain matches
+ * the request. Customer configuration, URL parameters, and fetch options cannot raise it.
+ */
+export function monitorMaxResponseBytesForDomain(registrableDomain: string): number {
+  const host = registrableDomain.toLowerCase().replace(/\.$/, "").replace(/^www\./, "");
+  const source = MONITOR_SOURCES.find((item) => item.registrableDomain === host);
+  if (
+    source &&
+    typeof source.maxResponseBytes === "number" &&
+    Number.isInteger(source.maxResponseBytes) &&
+    source.maxResponseBytes > MONITOR_GLOBAL_MAX_RESPONSE_BYTES
+  ) {
+    return source.maxResponseBytes;
+  }
+  return MONITOR_GLOBAL_MAX_RESPONSE_BYTES;
+}
 
 function retryAfterSeconds(header: string | null): number | null {
   if (!header) return null;
@@ -166,7 +186,7 @@ export function createMonitorPageFetch(resources: MonitorResourceTracker): Monit
           });
         }
         network.successes += 1;
-        const bodyText = await readLimited(response, DEEP_SCRAPE_CRAWL_POLICY.maxResponseBytes);
+        const bodyText = await readLimited(response, monitorMaxResponseBytesForDomain(input.registrableDomain));
         if (bodyText == null) {
           return finish({ ok: false, finalUrl: currentUrl, status: response.status, bodyText: null, errorCode: "RESPONSE_TOO_LARGE" });
         }

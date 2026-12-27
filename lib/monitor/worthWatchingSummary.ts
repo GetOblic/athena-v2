@@ -3,6 +3,7 @@
  * Selection of candidates stays in alsoWorthWatching. This only labels the count.
  */
 
+import { mandsSsrConfigFor, mandsSsrRankingAcquisition, mandsSsrRankingPresentation } from "@/services/monitor/mandsSsrConfig";
 import { shopifyConfigFor, shopifyRankingAcquisition, shopifyRankingPresentation } from "@/services/monitor/shopifyConfig";
 import { vtexConfigFor, vtexRankingAcquisition, vtexRankingPresentation } from "@/services/monitor/vtexConfig";
 import { browserPopularitySupport } from "@/services/monitor/wsi/browserSfraCapabilities";
@@ -14,6 +15,8 @@ function popularitySupportKind(sourceId: string): ReturnType<typeof browserPopul
   if (shopify && shopifyRankingAcquisition(shopify) === "not_provided") return "unsupported";
   const vtex = vtexConfigFor(sourceId);
   if (vtex && vtexRankingAcquisition(vtex) === "not_provided") return "unsupported";
+  const mands = mandsSsrConfigFor(sourceId);
+  if (mands && mandsSsrRankingAcquisition(mands) === "not_provided") return "unsupported";
   return browser;
 }
 
@@ -59,7 +62,9 @@ export function popularityUnsupportedCopy(
       const shopify = shopifyConfigFor(sourceId);
       if (shopify != null && shopifyRankingPresentation(shopify) === "unsupported") return true;
       const vtex = vtexConfigFor(sourceId);
-      return vtex != null && vtexRankingPresentation(vtex) === "unsupported";
+      if (vtex != null && vtexRankingPresentation(vtex) === "unsupported") return true;
+      const mands = mandsSsrConfigFor(sourceId);
+      return mands != null && mandsSsrRankingPresentation(mands) === "unsupported";
     })
   ) {
     return copy.popularityUnsupported;

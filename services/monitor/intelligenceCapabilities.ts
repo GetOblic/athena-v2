@@ -37,6 +37,7 @@ const BESTSELLER_SOURCE_IDS = new Set([
   "mcelhinneys",
   "iclothing",
   "dunnes-stores",
+  "marks-and-spencer",
   "bonobo",
   "breal",
   "cache-cache",
