@@ -1,6 +1,6 @@
 "use client";
 
-import { BESTSELLER_SCORE_COLOR, IntelligenceProductCard, ScoreIndicator, type IntelligenceCardModel } from "@/components/monitor/IntelligenceProductCard";
+import { BESTSELLER_SCORE_COLOR, IntelligenceProductCard, ScoreIndicator, displayedPriceLabel, type IntelligenceCardModel } from "@/components/monitor/IntelligenceProductCard";
 import { alsoWorthWatching, commercialExplanation, validatedPopularity, type PickEntry } from "@/lib/monitor/athenaPicks";
 import { watchingRecommendation } from "@/lib/monitor/commercialLanguage";
 import { commercialReadingCategory } from "@/lib/monitor/commercialFixtures";
@@ -811,7 +811,7 @@ function PickRow({
   onThisPage: boolean;
 }) {
   const explanation = commercialExplanation(entry.reading, copy.commercial, locale);
-  const price = [entry.result.priceAmount, entry.result.currency].filter(Boolean).join(" ");
+  const price = displayedPriceLabel(entry.result.priceAmount, entry.result.currency);
   const detailHref = onThisPage ? `#intelligence-${entry.result.observationId}` : entry.result.productUrl;
   const score = entry.result.score.score;
   return (

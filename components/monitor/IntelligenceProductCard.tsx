@@ -62,6 +62,16 @@ export function ScoreIndicator({
   );
 }
 
+export function displayedPriceLabel(
+  amount: string | null | undefined,
+  currency: string | null | undefined,
+): string {
+  if (typeof amount !== "string" || amount.trim() === "" || !Number.isFinite(Number(amount))) {
+    return "";
+  }
+  return [amount, currency].filter(Boolean).join(" ");
+}
+
 function classificationText(
   key: ScoreClassificationKey,
   copy: TenantMessages["monitor"]["intelligence"]["resultsView"],
@@ -210,8 +220,8 @@ export function IntelligenceProductCard({
           .filter(Boolean)
           .join(" ")
       : "";
-  const summaryPrice = [card.priceAmount, card.currency].filter(Boolean).join(" ") || ranged;
-  const weeklyPrice = [commercial?.price.amount, commercial?.price.currency].filter(Boolean).join(" ");
+  const summaryPrice = displayedPriceLabel(card.priceAmount, card.currency) || ranged;
+  const weeklyPrice = displayedPriceLabel(commercial?.price.amount, commercial?.price.currency);
   const weeklyShowsPrice = Boolean(commercial?.price.amount);
   const hideSummaryPrice = weeklyShowsPrice && (summaryPrice.length === 0 || summaryPrice === weeklyPrice);
   const observedDate = card.observedAt ? new Date(card.observedAt) : null;
