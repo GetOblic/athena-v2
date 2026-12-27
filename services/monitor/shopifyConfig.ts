@@ -123,7 +123,49 @@ export const CARRAIG_DONN_SHOPIFY: ShopifySourceConfig = {
   },
 };
 
-const CONFIGS: readonly ShopifySourceConfig[] = [PAMELA_SCOTT_SHOPIFY, CARRAIG_DONN_SHOPIFY];
+export const MCELHINNEYS_COLLECTION_HANDLES = [
+  "womens-dresses",
+  "womens-jumpsuits",
+  "womens-tops",
+  "womens-knitwear",
+  "womens-jeans",
+  "womens-trousers",
+  "womens-skirts",
+  "womens-shorts",
+  "womens-coats-jackets",
+  "womens-blazers",
+  "womens-hoodies-sweaters",
+  "womens-suits",
+] as const;
+
+export const MCELHINNEYS_SHOPIFY: ShopifySourceConfig = {
+  sourceId: "mcelhinneys",
+  displayName: "McElhinneys",
+  registrableDomain: "mcelhinneys.com",
+  storefrontOrigin: "https://www.mcelhinneys.com",
+  colorOptionName: "Colour",
+  sizeOptionName: "Size",
+  familyIdentity: "shopify_product_id",
+  collectionHandles: MCELHINNEYS_COLLECTION_HANDLES,
+  collectionCountAuthority: "diagnostic_only",
+  rankingAcquisition: "not_provided",
+  collectionLabels: {
+    "womens-dresses": "Dresses",
+    "womens-jumpsuits": "Jumpsuits",
+    "womens-tops": "Tops",
+    "womens-knitwear": "Knitwear",
+    "womens-jeans": "Jeans",
+    "womens-trousers": "Trousers",
+    "womens-skirts": "Skirts",
+    "womens-shorts": "Shorts",
+    "womens-coats-jackets": "Coats & Jackets",
+    "womens-blazers": "Blazers",
+    "womens-hoodies-sweaters": "Hoodies & Sweatshirts",
+    "womens-suits": "Skirt & Trouser Suits",
+  },
+};
+
+const CONFIGS: readonly ShopifySourceConfig[] = [PAMELA_SCOTT_SHOPIFY, CARRAIG_DONN_SHOPIFY, MCELHINNEYS_SHOPIFY];
 
 export function shopifyConfigFor(sourceId: string): ShopifySourceConfig | null {
   return CONFIGS.find((config) => config.sourceId === sourceId) ?? null;

@@ -34,6 +34,7 @@ const BESTSELLER_SOURCE_IDS = new Set([
   "armand-thiery",
   "pamela-scott",
   "carraig-donn",
+  "mcelhinneys",
   "bonobo",
   "breal",
   "cache-cache",

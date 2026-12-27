@@ -1,9 +1,9 @@
 /**
  * Known Monitor sources.
  * Toscane and Armand Thiery are server-side Solusquare sources.
- * Pamela Scott and Carraig Donn are server-side Shopify sources. Collection ids are resolved when acquired.
+ * Pamela Scott, Carraig Donn, and McElhinneys are server-side Shopify sources. Collection ids are resolved when acquired.
  * Armand Thiery and Pamela Scott weekly acquisition stay off until the worker allowlist names them.
- * Carraig Donn is registered locally. Weekly acquisition stays off.
+ * Carraig Donn and McElhinneys are registered locally. Weekly acquisition stays off.
  * SFRA brands stay registered so saved configuration can name them,
  * and execution marks them blocked without a network request.
  * Category shapes follow the Gate 2 prototype classifiers.
@@ -64,6 +64,15 @@ export const MONITOR_SOURCES: readonly MonitorSourceDefinition[] = [
     id: "carraig-donn",
     displayName: "Carraig Donn",
     registrableDomain: "carraigdonn.com",
+    adapter: "shopify",
+    productionAccess: "feasible",
+    blockedReason: null,
+    acquisitionMode: "SERVER",
+  },
+  {
+    id: "mcelhinneys",
+    displayName: "McElhinneys",
+    registrableDomain: "mcelhinneys.com",
     adapter: "shopify",
     productionAccess: "feasible",
     blockedReason: null,
