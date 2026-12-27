@@ -107,7 +107,7 @@ describe("intelligence network", () => {
     );
     assert.deepEqual(
       sources.map((source) => source.displayName),
-      ["Toscane", "Armand Thiery", "Pamela Scott", "Carraig Donn", "McElhinneys", "iClothing", "Bréal", "Bonobo", "Cache Cache"],
+      ["Toscane", "Armand Thiery", "Pamela Scott", "Carraig Donn", "McElhinneys", "iClothing", "Dunnes Stores", "Bréal", "Bonobo", "Cache Cache"],
     );
     for (const registered of MONITOR_SOURCES) {
       const listed = getIntelligenceSource(registered.id);
@@ -130,7 +130,8 @@ describe("intelligence network", () => {
     assert.equal(sources[3]?.requiredCustomerAcquisitionInteraction.customerActionRequired, false);
     assert.equal(sources[4]?.requiredCustomerAcquisitionInteraction.customerActionRequired, false);
     assert.equal(sources[5]?.requiredCustomerAcquisitionInteraction.customerActionRequired, false);
-    assert.equal(sources[6]?.requiredCustomerAcquisitionInteraction.customerActionRequired, true);
+    assert.equal(sources[6]?.requiredCustomerAcquisitionInteraction.customerActionRequired, false);
+    assert.equal(sources[7]?.requiredCustomerAcquisitionInteraction.customerActionRequired, true);
   });
 
   it("rejects websites outside the authoritative registry", () => {
@@ -309,6 +310,7 @@ describe("existing configuration compatibility", () => {
         { id: "carraig-donn", acquisitionMode: "SERVER", productionAccess: "feasible", adapter: "shopify" },
         { id: "mcelhinneys", acquisitionMode: "SERVER", productionAccess: "feasible", adapter: "shopify" },
         { id: "iclothing", acquisitionMode: "SERVER", productionAccess: "feasible", adapter: "shopify" },
+        { id: "dunnes-stores", acquisitionMode: "SERVER", productionAccess: "feasible", adapter: "vtex" },
         { id: "breal", acquisitionMode: "BROWSER_COMPANION", productionAccess: "blocked", adapter: "sfra" },
         { id: "bonobo", acquisitionMode: "BROWSER_COMPANION", productionAccess: "blocked", adapter: "sfra" },
         { id: "cache-cache", acquisitionMode: "BROWSER_COMPANION", productionAccess: "blocked", adapter: "sfra" },

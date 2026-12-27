@@ -85,6 +85,7 @@ const SOURCE_INDUSTRY_IDS = new Map<string, string>([
   ["carraig-donn", FASHION_AND_APPAREL_INDUSTRY_ID],
   ["mcelhinneys", FASHION_AND_APPAREL_INDUSTRY_ID],
   ["iclothing", FASHION_AND_APPAREL_INDUSTRY_ID],
+  ["dunnes-stores", FASHION_AND_APPAREL_INDUSTRY_ID],
   ["breal", FASHION_AND_APPAREL_INDUSTRY_ID],
   ["bonobo", FASHION_AND_APPAREL_INDUSTRY_ID],
   ["cache-cache", FASHION_AND_APPAREL_INDUSTRY_ID],

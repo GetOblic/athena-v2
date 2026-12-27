@@ -5,6 +5,7 @@
  */
 
 import { PAMELA_SCOTT_COLLECTION_HANDLES, shopifyCollectionLabelForHandle } from "@/services/monitor/shopifyConfig";
+import { vtexCategoryLabelForPath } from "@/services/monitor/vtexConfig";
 
 const KNOWN_COLLECTION_HANDLES = new Set<string>(PAMELA_SCOTT_COLLECTION_HANDLES);
 
@@ -94,6 +95,8 @@ export function presentCategoryLabel(value: string): string {
   const leaf = categoryLeaf(value).toLowerCase();
   const configured = shopifyCollectionLabelForHandle(leaf);
   if (configured) return configured;
+  const vtexConfigured = vtexCategoryLabelForPath(value);
+  if (vtexConfigured) return vtexConfigured;
   const handle = knownCollectionHandle(value);
   if (handle) return collectionHandleDisplayLabel(handle);
   const cleaned = categoryLeaf(value).replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();

@@ -7,11 +7,13 @@ import type { MonitorProductionAdapter } from "@/services/monitor/monitorAdapter
 import { sfraProductionAdapter } from "@/services/monitor/sfraAdapter";
 import { shopifyProductionAdapter } from "@/services/monitor/shopifyAdapter";
 import { solusquareProductionAdapter } from "@/services/monitor/solusquareAdapter";
+import { vtexProductionAdapter } from "@/services/monitor/vtexAdapter";
 import { getMonitorSource } from "@/services/monitor/monitorSources";
 
 const ADAPTERS: readonly MonitorProductionAdapter[] = [
   solusquareProductionAdapter,
   shopifyProductionAdapter,
+  vtexProductionAdapter,
   sfraProductionAdapter,
 ];
 

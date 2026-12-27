@@ -439,6 +439,9 @@ export function classifyAcquisitionUrl(rawUrl: string): AcquisitionRequestPurpos
   const path = url.pathname;
   if (/\/collections\/[^/]+\/products\.json$/i.test(path)) return "listing";
   if (/\/collections\/[^/]+\.json$/i.test(path)) return "collection_metadata";
+  if (/\/api\/catalog_system\/pub\/products\/search(?:\/|$)/i.test(path)) return "listing";
+  if (/\/api\/catalog_system\/pub\/facets\/search(?:\/|$)/i.test(path)) return "collection_metadata";
+  if (/\/api\/segments$/i.test(path)) return "collection_metadata";
   if (url.searchParams.get("sort_by") === "best-selling" || url.searchParams.get("tri") === "ventes") {
     return "popularity";
   }

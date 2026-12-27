@@ -2,20 +2,22 @@
  * Known Monitor sources.
  * Toscane and Armand Thiery are server-side Solusquare sources.
  * Pamela Scott, Carraig Donn, McElhinneys, and iClothing are server-side Shopify sources. Collection ids are resolved when acquired.
+ * Dunnes Stores is a server-side VTEX source. Category identity is confirmed from facets when acquired.
  * Armand Thiery and Pamela Scott weekly acquisition stay off until the worker allowlist names them.
- * Carraig Donn, McElhinneys, and iClothing are registered locally. Weekly acquisition stays off.
+ * Carraig Donn, McElhinneys, iClothing, and Dunnes Stores are registered locally. Weekly acquisition stays off.
  * SFRA brands stay registered so saved configuration can name them,
  * and execution marks them blocked without a network request.
  * Category shapes follow the Gate 2 prototype classifiers.
  */
 
 import { shopifyConfigFor } from "@/services/monitor/shopifyConfig";
+import { vtexCategoryPath, vtexConfigFor } from "@/services/monitor/vtexConfig";
 
 export const MONITOR_PRODUCTION_ACCESS = ["feasible", "blocked"] as const;
 
 export type MonitorProductionAccess = (typeof MONITOR_PRODUCTION_ACCESS)[number];
 
-export type MonitorSourceAdapter = "solusquare" | "sfra" | "shopify";
+export type MonitorSourceAdapter = "solusquare" | "sfra" | "shopify" | "vtex";
 
 export const MONITOR_ACQUISITION_MODES = ["SERVER", "BROWSER_COMPANION"] as const;
 
@@ -83,6 +85,15 @@ export const MONITOR_SOURCES: readonly MonitorSourceDefinition[] = [
     displayName: "iClothing",
     registrableDomain: "iclothing.com",
     adapter: "shopify",
+    productionAccess: "feasible",
+    blockedReason: null,
+    acquisitionMode: "SERVER",
+  },
+  {
+    id: "dunnes-stores",
+    displayName: "Dunnes Stores",
+    registrableDomain: "dunnesstores.com",
+    adapter: "vtex",
     productionAccess: "feasible",
     blockedReason: null,
     acquisitionMode: "SERVER",
@@ -181,6 +192,11 @@ export function isMonitorCategoryUrl(sourceId: string, rawUrl: string): boolean 
     if (!config || parsed.search || parsed.hash) return false;
     const handle = path.replace(/\/+$/, "").match(/^\/collections\/([a-z0-9]+(?:-[a-z0-9]+)*)$/)?.[1] ?? null;
     return Boolean(handle && config.collectionHandles.includes(handle));
+  }
+  if (source.adapter === "vtex") {
+    const config = vtexConfigFor(source.id);
+    if (!config || parsed.search || parsed.hash) return false;
+    return vtexCategoryPath(rawUrl, config) != null;
   }
   return (
     SOLUSQUARE_CATEGORY.test(path) &&

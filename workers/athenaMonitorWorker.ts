@@ -22,6 +22,7 @@ import {
 } from "@/services/monitor/monitorHttp";
 import type { MonitorPageFetch } from "@/services/monitor/monitorAdapter";
 import { bindShopifyEvidenceExecution } from "@/services/monitor/shopifyAdapter";
+import { bindVtexEvidenceExecution } from "@/services/monitor/vtexAdapter";
 import {
   MONITOR_CLAIM_BACKOFF_CAP_MS,
   MONITOR_CLAIM_BACKOFF_MAX_STEP,
@@ -167,6 +168,7 @@ export async function runAthenaMonitorWorker(input: {
         continue;
       }
       bindShopifyEvidenceExecution(claimed.job.id);
+      bindVtexEvidenceExecution(claimed.job.id);
       const ledger = ledgerFor(claimed.job);
       bindAcquisitionEconomics(ledger);
       const jobFetch = fetchForJob(claimed.job.id, ledger);

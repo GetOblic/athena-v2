@@ -4,6 +4,7 @@
  */
 
 import { shopifyConfigFor, shopifyRankingAcquisition, shopifyRankingPresentation } from "@/services/monitor/shopifyConfig";
+import { vtexConfigFor, vtexRankingAcquisition, vtexRankingPresentation } from "@/services/monitor/vtexConfig";
 import { browserPopularitySupport } from "@/services/monitor/wsi/browserSfraCapabilities";
 
 function popularitySupportKind(sourceId: string): ReturnType<typeof browserPopularitySupport> {
@@ -11,6 +12,8 @@ function popularitySupportKind(sourceId: string): ReturnType<typeof browserPopul
   if (browser !== "server") return browser;
   const shopify = shopifyConfigFor(sourceId);
   if (shopify && shopifyRankingAcquisition(shopify) === "not_provided") return "unsupported";
+  const vtex = vtexConfigFor(sourceId);
+  if (vtex && vtexRankingAcquisition(vtex) === "not_provided") return "unsupported";
   return browser;
 }
 
@@ -53,8 +56,10 @@ export function popularityUnsupportedCopy(
   if (
     sourceIds.length > 0 &&
     sourceIds.every((sourceId) => {
-      const config = shopifyConfigFor(sourceId);
-      return config != null && shopifyRankingPresentation(config) === "unsupported";
+      const shopify = shopifyConfigFor(sourceId);
+      if (shopify != null && shopifyRankingPresentation(shopify) === "unsupported") return true;
+      const vtex = vtexConfigFor(sourceId);
+      return vtex != null && vtexRankingPresentation(vtex) === "unsupported";
     })
   ) {
     return copy.popularityUnsupported;

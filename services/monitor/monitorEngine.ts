@@ -18,6 +18,7 @@ import type { MonitorResourceTracker } from "@/services/monitor/monitorHttp";
 import type { MonitorPageFetch } from "@/services/monitor/monitorAdapter";
 import { productionAdapterFor } from "@/services/monitor/monitorRegistry";
 import { shopifyAssignedCategoryLabel } from "@/services/monitor/shopifyAdapter";
+import { vtexAssignedCategoryLabel } from "@/services/monitor/vtexAdapter";
 import { latestCoverageForScope, planSharedObservationReuse, selectionScopeKeys } from "@/services/monitor/monitorReuse";
 import { ATHENA_MONITOR_FRESHNESS, ATHENA_MONITOR_WORKER_DEFAULTS } from "@/services/monitor/monitorRuntime";
 import type { MonitorService } from "@/services/monitor/monitorService";
@@ -40,6 +41,10 @@ import {
   type SharedMonitorCategory,
   type SharedMonitorSource,
 } from "@/services/monitor/monitorTypes";
+
+function listingHydratedAdapter(id: string | undefined): boolean {
+  return id === "shopify" || id === "vtex";
+}
 
 export type MonitorExecutionOutcome =
   | "completed"
@@ -588,7 +593,7 @@ async function discoverSource(
   }
   if (cursor.nextIndex >= scopes.length) {
     const listingAdapter = productionAdapterFor(configured.sourceId);
-    if (listingAdapter?.id === "shopify") {
+    if (listingHydratedAdapter(listingAdapter?.id)) {
       return finishListingHydratedDiscovery(input, configured, listed.source, categories, scopes, cursor);
     }
     return finishDiscovery(input, configured, listed.source, categories, scopes, cursor);
@@ -597,11 +602,11 @@ async function discoverSource(
   if (!scope) return { job: input.job, consumed: 0, outcome: "continue" };
   const latest = await input.store.latestDiscoveryCoverageForScope(listed.source.id, scope.key);
   const hydrationAdapter = productionAdapterFor(configured.sourceId);
-  // A fresh Shopify coverage stores family ids only. Listing evidence and product
-  // URLs live in this process, so the collection walk still has to rebuild them.
+  // A fresh listing-hydrated coverage stores family ids only. Listing evidence and product
+  // URLs live in this process, so the category walk still has to rebuild them.
   if (
     coverageIsFresh(latest, input.now(), input.forceFresh, input.freshRequestedAt) &&
-    hydrationAdapter?.id !== "shopify"
+    !listingHydratedAdapter(hydrationAdapter?.id)
   ) {
     const job = await writeSource(
       input,
@@ -689,11 +694,11 @@ async function discoverSource(
       return { job, consumed: 0, outcome: "continue" };
     }
     const returnedIds = enumerated.value.families.map((family) => family.familyId);
-    const completedShopify = adapter.id === "shopify" && enumerated.value.done;
-    const reusingFreshShopify =
-      adapter.id === "shopify" &&
+    const completedListingHydrated = listingHydratedAdapter(adapter.id) && enumerated.value.done;
+    const reusingFreshListingHydrated =
+      listingHydratedAdapter(adapter.id) &&
       coverageIsFresh(latest, input.now(), input.forceFresh, input.freshRequestedAt);
-    if (reusingFreshShopify && !completedShopify) {
+    if (reusingFreshListingHydrated && !completedListingHydrated) {
       const job = await writeSource(
         input,
         input.job,
@@ -712,13 +717,13 @@ async function discoverSource(
       );
       return { job, consumed: 0, outcome: "continue" };
     }
-    // A completed Shopify walk replaces the universe. Prior identities that this
+    // A completed listing-hydrated walk replaces the universe. Prior identities that this
     // walk did not return are not carried into the completed collection.
-    const mergedIds = completedShopify
+    const mergedIds = completedListingHydrated
       ? [...new Set(returnedIds)]
       : [...new Set([...priorIds, ...returnedIds])];
     const failed = Boolean(enumerated.value.errorCode) && !enumerated.value.done;
-    const publishAcquired = adapter.id === "shopify" && failed && mergedIds.length > 0;
+    const publishAcquired = listingHydratedAdapter(adapter.id) && failed && mergedIds.length > 0;
     const nextCursor = rememberFamilies(
       {
         ...cursor,
@@ -729,9 +734,9 @@ async function discoverSource(
     );
     const coverageStatus = enumerated.value.done ? "completed" : failed ? (mergedIds.length > 0 ? "partial" : "failed") : "partial";
     const reuseCompleted =
-      completedShopify &&
+      completedListingHydrated &&
       latest != null &&
-      reusingFreshShopify &&
+      reusingFreshListingHydrated &&
       sameFamilyIdentitySet(latest.familyIds, mergedIds);
     const saved =
       reuseCompleted && latest
@@ -958,7 +963,7 @@ async function extractSource(
   const categories = snapshot.categories;
   const scopes = scopesFor(configured.selection, categories, snapshot.source.canonicalUrl);
   const sourceState = input.job.sourceCoverage.find((source) => source.sourceId === configured.sourceId);
-  const acceptPartialEvidence = adapter.id === "shopify" && sourceState?.discoveryStatus === "partial";
+  const acceptPartialEvidence = listingHydratedAdapter(adapter.id) && sourceState?.discoveryStatus === "partial";
   const heldDiscovery = {
     discoveryStatus: sourceState?.discoveryStatus ?? null,
     errorCode: sourceState?.discoveryStatus === "partial" ? (sourceState.errorCode ?? null) : null,
@@ -1080,7 +1085,9 @@ async function extractSource(
       const category =
         adapter.id === "shopify"
           ? shopifyAssignedCategoryLabel(categories, categoryIds)
-          : extractedProduct.value.category;
+          : adapter.id === "vtex"
+            ? vtexAssignedCategoryLabel(categories, categoryIds)
+            : extractedProduct.value.category;
       await input.service.persistMonitorObservations({
         jobId: job.id,
         claimToken: job.claimToken ?? "",

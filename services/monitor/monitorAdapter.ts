@@ -91,7 +91,7 @@ export type MonitorScopeRequest =
     };
 
 export interface MonitorProductionAdapter {
-  id: "solusquare" | "sfra" | "shopify";
+  id: "solusquare" | "sfra" | "shopify" | "vtex";
   version: string;
   recognizes(sourceId: string): boolean;
   discoverCategories(input: {

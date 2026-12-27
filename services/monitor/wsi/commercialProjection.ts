@@ -21,6 +21,7 @@ import type { MonitorSelection } from "@/services/monitor/monitorTypes";
 import { categoryKeyFromUrl } from "@/services/monitor/monitorWebsiteIdentity";
 import { selectCommercialCatalog, type StoredCommercialProduct } from "@/services/monitor/wsi/commercialCatalog";
 import { shopifyConfigFor, shopifyRankingAcquisition, shopifyRankingPresentation } from "@/services/monitor/shopifyConfig";
+import { vtexConfigFor, vtexRankingAcquisition, vtexRankingPresentation } from "@/services/monitor/vtexConfig";
 import { browserPopularitySupport, browserSfraCapability } from "@/services/monitor/wsi/browserSfraCapabilities";
 import { isoWeekCycleKey, type WeeklyIndicatorRecord, type WeeklyProductRecord, type WeeklyVariantState } from "@/services/monitor/wsi/weeklyIndicator";
 
@@ -219,7 +220,15 @@ function popularityOf(
   names: ReadonlyMap<string, string> | undefined,
 ): CommercialPopularityPosition[] {
   const shopifyConfig = shopifyConfigFor(current.registeredSourceId);
-  const rankingNotProvided = shopifyConfig != null && shopifyRankingAcquisition(shopifyConfig) === "not_provided";
+  const vtexConfig = vtexConfigFor(current.registeredSourceId);
+  const rankingNotProvided =
+    (shopifyConfig != null && shopifyRankingAcquisition(shopifyConfig) === "not_provided") ||
+    (vtexConfig != null && vtexRankingAcquisition(vtexConfig) === "not_provided");
+  const rankingPresentation = shopifyConfig
+    ? (shopifyRankingPresentation(shopifyConfig) ?? "not_provided")
+    : vtexConfig
+      ? vtexRankingPresentation(vtexConfig)
+      : null;
   if (browserPopularitySupport(current.registeredSourceId) === "unsupported" || rankingNotProvided) {
     return [
       {
@@ -232,9 +241,7 @@ function popularityOf(
         uniqueFamilyRank: false,
         granularity: rankingNotProvided ? "product_card" : "color_card",
         state: "unsupported",
-        ...(rankingNotProvided && shopifyConfig
-          ? { rankingPresentation: shopifyRankingPresentation(shopifyConfig) ?? "not_provided" }
-          : {}),
+        ...(rankingNotProvided && rankingPresentation ? { rankingPresentation } : {}),
       },
     ];
   }
