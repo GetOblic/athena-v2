@@ -10,7 +10,13 @@ import * as cheerio from "cheerio";
 import { classifyAcquisitionUrl, noteReusedAcquisitionEvidence } from "@/services/monitor/acquisitionEconomics";
 import type { MonitorPageFetch } from "@/services/monitor/monitorAdapter";
 import type { ShopifySourceConfig } from "@/services/monitor/shopifyConfig";
-import { shopifyCollectionHandle } from "@/services/monitor/shopifyConfig";
+import {
+  shopifyCollectionCountAuthority,
+  shopifyCollectionHandle,
+  shopifyConfigFor,
+  shopifyConfigForDomain,
+  shopifyRankingAcquisition,
+} from "@/services/monitor/shopifyConfig";
 import {
   parseShopifyCollectionProducts,
   type ShopifyNormalizedProduct,
@@ -94,11 +100,16 @@ export function noteShopifyCollectionWalk(input: {
 }): void {
   const key = walkKey(input.sourceId, input.handle);
   attemptedWalks.add(key);
+  const config = shopifyConfigFor(input.sourceId);
+  const countAuthority = config ? shopifyCollectionCountAuthority(config) : "declared_count";
+  const countMatches = input.identity != null && input.products.length === input.identity.productsCount;
+  const exhaustionEstablished = input.completion === "endpoint_exhausted";
   if (
     !input.complete ||
     !input.identity ||
     !input.completion ||
-    input.products.length !== input.identity.productsCount
+    (countAuthority === "declared_count" && !countMatches) ||
+    (countAuthority === "diagnostic_only" && !exhaustionEstablished)
   ) {
     reusableWalks.delete(key);
     return;
@@ -380,6 +391,10 @@ function collectionDocumentUrl(config: ShopifySourceConfig, handle: string): str
   return `${config.storefrontOrigin}/collections/${handle}.json`;
 }
 
+function collectionHtmlUrl(config: ShopifySourceConfig, handle: string): string {
+  return `${config.storefrontOrigin}/collections/${handle}`;
+}
+
 function productsPageUrl(config: ShopifySourceConfig, handle: string, limit: number, page: number): string {
   const url = new URL(`/collections/${handle}/products.json`, config.storefrontOrigin);
   url.searchParams.set("limit", String(limit));
@@ -424,8 +439,20 @@ async function readIdentity(input: {
   return { identity, errorCode: identity ? null : "COLLECTION_IDENTITY_UNCONFIRMED" };
 }
 
-function sameIdentity(left: ShopifyCollectionIdentity, right: ShopifyCollectionIdentity): boolean {
-  return left.id === right.id && left.handle === right.handle && left.productsCount === right.productsCount;
+function sameIdentity(
+  left: ShopifyCollectionIdentity,
+  right: ShopifyCollectionIdentity,
+  config: ShopifySourceConfig,
+): boolean {
+  if (left.id !== right.id || left.handle !== right.handle) return false;
+  if (shopifyCollectionCountAuthority(config) === "declared_count") {
+    return left.productsCount === right.productsCount;
+  }
+  return true;
+}
+
+function metadataIsCeiling(config: ShopifySourceConfig): boolean {
+  return shopifyCollectionCountAuthority(config) === "declared_count";
 }
 
 async function walkJsonAtLimit(input: {
@@ -467,13 +494,14 @@ async function walkJsonAtLimit(input: {
     completion: ShopifyJsonCompletion,
   ): Promise<ShopifyJsonWalk> => {
     const confirmed = await readIdentity(input);
-    if (!confirmed.identity || !sameIdentity(confirmed.identity, input.identity)) {
+    if (!confirmed.identity || !sameIdentity(confirmed.identity, input.identity, input.config)) {
       return stopped(confirmed.errorCode ?? "COLLECTION_IDENTITY_CHANGED", false, input.identity, null);
     }
-    if (seenIds.size > confirmed.identity.productsCount) {
+    if (metadataIsCeiling(input.config) && seenIds.size > confirmed.identity.productsCount) {
       return stopped("UNEXPLAINED_PRODUCTS", false, input.identity, null);
     }
-    return stopped(null, true, confirmed.identity, completion);
+    const identity = metadataIsCeiling(input.config) ? confirmed.identity : input.identity;
+    return stopped(null, true, identity, completion);
   };
 
   while (pageNumber <= MAX_COLLECTION_PAGES) {
@@ -506,9 +534,15 @@ async function walkJsonAtLimit(input: {
       terminalPageSize = parsed.products.length;
     }
     const short = parsed.products.length < input.limit;
-    if (seenIds.size > input.identity.productsCount) return stopped("UNEXPLAINED_PRODUCTS", false, input.identity, null);
+    if (metadataIsCeiling(input.config) && seenIds.size > input.identity.productsCount) {
+      return stopped("UNEXPLAINED_PRODUCTS", false, input.identity, null);
+    }
     if (short) {
-      if (seenIds.size === input.identity.productsCount && !(fullPageNeedsEmptyCheck && parsed.products.length > 0)) {
+      if (
+        metadataIsCeiling(input.config) &&
+        seenIds.size === input.identity.productsCount &&
+        !(fullPageNeedsEmptyCheck && parsed.products.length > 0)
+      ) {
         return confirmIdentity("declared_count");
       }
       if (parsed.products.length === 0) return confirmIdentity("endpoint_exhausted");
@@ -538,7 +572,9 @@ async function walkJsonAtLimit(input: {
       terminalPageSize = parsedSuccessor.products.length;
       return stopped("UNEXPLAINED_GAP", false, input.identity, null);
     }
-    if (seenIds.size === input.identity.productsCount) fullPageNeedsEmptyCheck = true;
+    if (metadataIsCeiling(input.config) && seenIds.size === input.identity.productsCount) {
+      fullPageNeedsEmptyCheck = true;
+    }
     pageNumber += 1;
   }
   return stopped("LISTING_BOUND", false, input.identity, null);
@@ -590,7 +626,7 @@ export async function walkShopifyBestSelling(input: {
   signal?: AbortSignal;
 }): Promise<ShopifyStorefrontWalk> {
   const jsonByHandle = new Map(input.jsonProducts.map((product) => [product.handle, product.productId]));
-  const documentUrl = `${input.config.storefrontOrigin}/collections/${input.handle}`;
+  const documentUrl = collectionHtmlUrl(input.config, input.handle);
   const document = await fetchText({ ...input, url: documentUrl });
   if (!document.ok || !document.bodyText) return emptyStorefront(document.errorCode ?? "FETCH_FAILED");
   const currency = readShopifyCurrency(document.bodyText);
@@ -755,6 +791,29 @@ function finishStorefront(input: {
   };
 }
 
+/**
+ * Collection HTML currency for sources that do not walk storefront ranking.
+ * A failed or unreadable document leaves currency unknown. EUR is not assumed.
+ */
+export async function readShopifyCollectionCurrency(input: {
+  fetchPage: MonitorPageFetch;
+  config: ShopifySourceConfig;
+  handle: string;
+  timeoutMs: number;
+  signal?: AbortSignal;
+}): Promise<string | null> {
+  const document = await fetchText({ ...input, url: collectionHtmlUrl(input.config, input.handle) });
+  if (!document.ok || !document.bodyText) return null;
+  return readShopifyCurrency(document.bodyText);
+}
+
+export function attachShopifyCurrency(
+  products: readonly ShopifyNormalizedProduct[],
+  currency: string | null,
+): ShopifyNormalizedProduct[] {
+  return products.map((product) => ({ ...product, currency }));
+}
+
 export function reconcileShopifyUniverses(
   jsonProducts: readonly ShopifyNormalizedProduct[],
   storefront: ShopifyStorefrontWalk,
@@ -810,6 +869,7 @@ export function shopifyCoverageDiagnostic(input: {
   const reconciliation = input.acquisition.reconciliation;
   const declared = json.identity?.productsCount ?? null;
   const enumerated = json.products.length;
+  const rankingProvided = storefront.pagesRead > 0 || storefront.errorCode != null || storefront.sectionId != null;
   const gap = json.errorCode === "UNEXPLAINED_GAP" || json.errorCode === "UNEXPLAINED_PRODUCTS";
   const clause: CompletionClause =
     json.completion === "endpoint_exhausted"
@@ -819,6 +879,17 @@ export function shopifyCoverageDiagnostic(input: {
         : json.errorCode === "UNEXPLAINED_PRODUCTS"
           ? "declared_conflict"
           : "unresolved";
+  const sourceConfig = (() => {
+    try {
+      return shopifyConfigForDomain(new URL(input.categoryUrl).hostname);
+    } catch {
+      return null;
+    }
+  })();
+  const diagnosticOnlyExhaustion =
+    clause === "endpoint_exhausted" &&
+    sourceConfig != null &&
+    shopifyCollectionCountAuthority(sourceConfig) === "diagnostic_only";
   const termination: ListingEvidenceName =
     json.errorCode === "UNEXPLAINED_PRODUCTS"
       ? "declared_conflict"
@@ -826,7 +897,9 @@ export function shopifyCoverageDiagnostic(input: {
         ? "declared_mismatch"
         : clause === "unresolved"
           ? "unresolved"
-          : "declared_count";
+          : diagnosticOnlyExhaustion
+            ? "endpoint_exhausted"
+            : "declared_count";
   return {
     categoryUrl: input.categoryUrl,
     reason: json.complete ? "natural_end" : json.errorCode === "UNEXPLAINED_PRODUCTS" ? "declared_conflict" : gap ? "declared_mismatch" : "unconfirmed",
@@ -841,20 +914,21 @@ export function shopifyCoverageDiagnostic(input: {
       uniqueIdentities: enumerated,
       identity: "product_link",
       termination,
-      renderedCount: storefront.declaredCount,
-      renderedCountDisagrees: declared != null && storefront.declaredCount != null && declared !== storefront.declaredCount,
+      renderedCount: rankingProvided ? storefront.declaredCount : null,
+      renderedCountDisagrees:
+        rankingProvided && declared != null && storefront.declaredCount != null && declared !== storefront.declaredCount,
       terminalPage: json.terminalPage,
       observedPageSize: json.terminalPageSize,
     },
     popularity: {
-      sortDiscovered: storefront.sectionId != null || storefront.sortValidated,
-      sortConfirmed: storefront.sortValidated,
-      attempted: storefront.pagesRead > 0 || storefront.errorCode != null,
-      pagesRead: storefront.pagesRead <= 25 ? storefront.pagesRead : null,
-      declaredDenominator: storefront.declaredCount,
-      enumeratedDenominator: storefront.enumeratedCards,
-      terminalReason: popularityTerminal(storefront),
-      ranking: storefront.complete && storefront.sortValidated ? "accepted" : "rejected",
+      sortDiscovered: rankingProvided && (storefront.sectionId != null || storefront.sortValidated),
+      sortConfirmed: rankingProvided && storefront.sortValidated,
+      attempted: rankingProvided,
+      pagesRead: rankingProvided ? (storefront.pagesRead <= 25 ? storefront.pagesRead : null) : 0,
+      declaredDenominator: rankingProvided ? storefront.declaredCount : null,
+      enumeratedDenominator: rankingProvided ? storefront.enumeratedCards : 0,
+      terminalReason: rankingProvided ? popularityTerminal(storefront) : "not_provided",
+      ranking: rankingProvided && storefront.complete && storefront.sortValidated ? "accepted" : "rejected",
     },
     reconciliation: {
       matchedProductCount: reconciliation.matchedProductCount,
@@ -924,13 +998,20 @@ export async function acquireShopifyCategory(input: {
       completion: json.completion,
     });
   }
-  const storefront = await walkShopifyBestSelling({
-    ...shared,
-    jsonProducts: json.products,
-    scopeKey: input.scopeKey,
-    acquiredAt: input.acquiredAt,
-  });
-  const products = json.products.map((product) => ({ ...product, currency: storefront.currency }));
+  const rankingMode = shopifyRankingAcquisition(input.config);
+  const storefront =
+    rankingMode === "best_selling"
+      ? await walkShopifyBestSelling({
+          ...shared,
+          jsonProducts: json.products,
+          scopeKey: input.scopeKey,
+          acquiredAt: input.acquiredAt,
+        })
+      : {
+          ...emptyStorefront(),
+          currency: json.identity ? await readShopifyCollectionCurrency(shared) : null,
+        };
+  const products = attachShopifyCurrency(json.products, storefront.currency);
   return {
     handle,
     json: { ...json, products },

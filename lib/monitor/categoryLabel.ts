@@ -4,7 +4,7 @@
  * A known collection handle is a stable identity. Its customer label is separate.
  */
 
-import { PAMELA_SCOTT_COLLECTION_HANDLES } from "@/services/monitor/shopifyConfig";
+import { PAMELA_SCOTT_COLLECTION_HANDLES, shopifyCollectionLabelForHandle } from "@/services/monitor/shopifyConfig";
 
 const KNOWN_COLLECTION_HANDLES = new Set<string>(PAMELA_SCOTT_COLLECTION_HANDLES);
 
@@ -91,10 +91,12 @@ export function knownCollectionHandle(value: string): string | null {
  * existing readable form. Labels are not translated.
  */
 export function presentCategoryLabel(value: string): string {
+  const leaf = categoryLeaf(value).toLowerCase();
+  const configured = shopifyCollectionLabelForHandle(leaf);
+  if (configured) return configured;
   const handle = knownCollectionHandle(value);
   if (handle) return collectionHandleDisplayLabel(handle);
-  const leaf = categoryLeaf(value);
-  const cleaned = leaf.replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
+  const cleaned = categoryLeaf(value).replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
   if (!cleaned) return value;
   return titleCaseWords(cleaned);
 }

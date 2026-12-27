@@ -830,6 +830,7 @@ describe("reusable Shopify adapter and Pamela Scott", () => {
     assert.equal(diagnostic.declaredListingCount, 182);
     assert.equal(diagnostic.enumeratedProductLinks, 2);
     assert.equal(diagnostic.completion?.clause, "endpoint_exhausted");
+    assert.equal(diagnostic.completion?.termination, "declared_count");
     assert.equal(diagnostic.completion?.terminalPage, 1);
     assert.equal(diagnostic.completion?.observedPageSize, 2);
     assert.equal(diagnostic.popularity?.ranking, "rejected");

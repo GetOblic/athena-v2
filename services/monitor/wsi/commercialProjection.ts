@@ -20,7 +20,7 @@ import {
 import type { MonitorSelection } from "@/services/monitor/monitorTypes";
 import { categoryKeyFromUrl } from "@/services/monitor/monitorWebsiteIdentity";
 import { selectCommercialCatalog, type StoredCommercialProduct } from "@/services/monitor/wsi/commercialCatalog";
-import { shopifyConfigFor } from "@/services/monitor/shopifyConfig";
+import { shopifyConfigFor, shopifyRankingAcquisition } from "@/services/monitor/shopifyConfig";
 import { browserPopularitySupport, browserSfraCapability } from "@/services/monitor/wsi/browserSfraCapabilities";
 import { isoWeekCycleKey, type WeeklyIndicatorRecord, type WeeklyProductRecord, type WeeklyVariantState } from "@/services/monitor/wsi/weeklyIndicator";
 
@@ -218,7 +218,9 @@ function popularityOf(
   allowed: ReadonlySet<string>,
   names: ReadonlyMap<string, string> | undefined,
 ): CommercialPopularityPosition[] {
-  if (browserPopularitySupport(current.registeredSourceId) === "unsupported") {
+  const shopifyConfig = shopifyConfigFor(current.registeredSourceId);
+  const rankingNotProvided = shopifyConfig != null && shopifyRankingAcquisition(shopifyConfig) === "not_provided";
+  if (browserPopularitySupport(current.registeredSourceId) === "unsupported" || rankingNotProvided) {
     return [
       {
         category: "",
@@ -228,7 +230,7 @@ function popularityOf(
         comparable: false,
         verifiedSales: false,
         uniqueFamilyRank: false,
-        granularity: "color_card",
+        granularity: rankingNotProvided ? "product_card" : "color_card",
         state: "unsupported",
       },
     ];
@@ -265,7 +267,7 @@ function popularityOf(
       const rankingRule =
         browserSfraCapability(current.registeredSourceId)?.popularityRuleId ??
         (current.registeredSourceId === "armand-thiery" ? "ventes" : null) ??
-        (shopifyConfigFor(current.registeredSourceId) ? "best-selling" : null);
+        (shopifyConfig && shopifyRankingAcquisition(shopifyConfig) === "best_selling" ? "best-selling" : null);
       return {
         category: categoryPresentation(fact.scopeKey, names),
         // The display label stays on `category`. Comparability uses the stored scope and the confirmed rule.

@@ -106,6 +106,8 @@ const LISTING_EVIDENCE_NAMES = [
   "next_page",
   "load_more",
   "declared_count",
+  /** Public collection JSON ended. Distinct from declared-count completion. */
+  "endpoint_exhausted",
   "earlier_page",
   "disabled_pager",
   "declared_mismatch",

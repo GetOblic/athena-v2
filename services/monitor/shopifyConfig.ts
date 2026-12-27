@@ -9,6 +9,14 @@ export const SHOPIFY_FAMILY_IDENTITIES = ["shopify_product_id"] as const;
 
 export type ShopifyFamilyIdentity = (typeof SHOPIFY_FAMILY_IDENTITIES)[number];
 
+export const SHOPIFY_COLLECTION_COUNT_AUTHORITIES = ["declared_count", "diagnostic_only"] as const;
+
+export type ShopifyCollectionCountAuthority = (typeof SHOPIFY_COLLECTION_COUNT_AUTHORITIES)[number];
+
+export const SHOPIFY_RANKING_ACQUISITIONS = ["best_selling", "not_provided"] as const;
+
+export type ShopifyRankingAcquisition = (typeof SHOPIFY_RANKING_ACQUISITIONS)[number];
+
 export type ShopifySourceConfig = {
   sourceId: string;
   displayName: string;
@@ -21,6 +29,20 @@ export type ShopifySourceConfig = {
   familyIdentity: ShopifyFamilyIdentity;
   /** Canonical collection handles. Menu nesting is not a taxonomy. */
   collectionHandles: readonly string[];
+  /**
+   * declared_count treats collection metadata as a completion target.
+   * diagnostic_only retains the metadata count and completes on endpoint exhaustion.
+   * Absent means declared_count.
+   */
+  collectionCountAuthority?: ShopifyCollectionCountAuthority;
+  /**
+   * best_selling walks the storefront ranking.
+   * not_provided skips ranking and does not invent positions.
+   * Absent means best_selling.
+   */
+  rankingAcquisition?: ShopifyRankingAcquisition;
+  /** Explicit customer labels. Absent handles keep the shared collection-label contract. */
+  collectionLabels?: Readonly<Record<string, string>>;
 };
 
 export const PAMELA_SCOTT_COLLECTION_HANDLES = [
@@ -55,9 +77,53 @@ export const PAMELA_SCOTT_SHOPIFY: ShopifySourceConfig = {
   sizeOptionName: "Size",
   familyIdentity: "shopify_product_id",
   collectionHandles: PAMELA_SCOTT_COLLECTION_HANDLES,
+  collectionCountAuthority: "declared_count",
+  rankingAcquisition: "best_selling",
 };
 
-const CONFIGS: readonly ShopifySourceConfig[] = [PAMELA_SCOTT_SHOPIFY];
+export const CARRAIG_DONN_COLLECTION_HANDLES = [
+  "dresses-jumpsuits",
+  "womens-blazers",
+  "womens-coats-jackets",
+  "co-ord-collection",
+  "the-denim-edit",
+  "womens-jeans-trousers",
+  "jumpers-cardigans",
+  "shirts",
+  "womens-skirts-shorts",
+  "womens-hoodies-sweatshirts",
+  "womens-tops-blouses",
+  "athleisure",
+] as const;
+
+export const CARRAIG_DONN_SHOPIFY: ShopifySourceConfig = {
+  sourceId: "carraig-donn",
+  displayName: "Carraig Donn",
+  registrableDomain: "carraigdonn.com",
+  storefrontOrigin: "https://www.carraigdonn.com",
+  colorOptionName: "Colour",
+  sizeOptionName: "Size",
+  familyIdentity: "shopify_product_id",
+  collectionHandles: CARRAIG_DONN_COLLECTION_HANDLES,
+  collectionCountAuthority: "diagnostic_only",
+  rankingAcquisition: "not_provided",
+  collectionLabels: {
+    "dresses-jumpsuits": "Dresses & Jumpsuits",
+    "womens-blazers": "Blazers",
+    "womens-coats-jackets": "Coats & Jackets",
+    "co-ord-collection": "Co-ords",
+    "the-denim-edit": "Denim",
+    "womens-jeans-trousers": "Jeans & Trousers",
+    "jumpers-cardigans": "Jumpers & Cardigans",
+    shirts: "Shirts",
+    "womens-skirts-shorts": "Skirts & Shorts",
+    "womens-hoodies-sweatshirts": "Sweatshirts & Fleeces",
+    "womens-tops-blouses": "Tops & Blouses",
+    athleisure: "Athleisure",
+  },
+};
+
+const CONFIGS: readonly ShopifySourceConfig[] = [PAMELA_SCOTT_SHOPIFY, CARRAIG_DONN_SHOPIFY];
 
 export function shopifyConfigFor(sourceId: string): ShopifySourceConfig | null {
   return CONFIGS.find((config) => config.sourceId === sourceId) ?? null;
@@ -66,6 +132,30 @@ export function shopifyConfigFor(sourceId: string): ShopifySourceConfig | null {
 export function shopifyConfigForDomain(registrableDomain: string): ShopifySourceConfig | null {
   const host = registrableDomain.toLowerCase().replace(/\.$/, "").replace(/^www\./, "");
   return CONFIGS.find((config) => config.registrableDomain === host) ?? null;
+}
+
+export function shopifyCollectionCountAuthority(config: ShopifySourceConfig): ShopifyCollectionCountAuthority {
+  return config.collectionCountAuthority ?? "declared_count";
+}
+
+export function shopifyRankingAcquisition(config: ShopifySourceConfig): ShopifyRankingAcquisition {
+  return config.rankingAcquisition ?? "best_selling";
+}
+
+export function shopifyCollectionDisplayName(config: ShopifySourceConfig, handle: string): string | null {
+  const label = config.collectionLabels?.[handle];
+  return typeof label === "string" && label.trim() ? label.trim() : null;
+}
+
+/** Source-configured customer label for a collection handle, when one retailer owns that handle. */
+export function shopifyCollectionLabelForHandle(handle: string): string | null {
+  const normalized = handle.trim().toLowerCase();
+  if (!normalized) return null;
+  for (const config of CONFIGS) {
+    const label = shopifyCollectionDisplayName(config, normalized);
+    if (label) return label;
+  }
+  return null;
 }
 
 const COLLECTION_HANDLE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;

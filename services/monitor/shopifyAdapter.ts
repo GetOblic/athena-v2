@@ -16,17 +16,21 @@ import type {
 import { MONITOR_ADAPTER_VERSION } from "@/services/monitor/monitorTypes";
 import {
   acquireShopifyCategory,
+  attachShopifyCurrency,
   noteShopifyCollectionWalk,
   paceShopifyFetch,
+  readShopifyCollectionCurrency,
   resetShopifyCollectionWalks,
   shopifyCollectionWalkAttempted,
   walkShopifyCollectionJson,
   type ShopifyCategoryAcquisition,
 } from "@/services/monitor/shopifyAcquisition";
 import {
+  shopifyCollectionDisplayName,
   shopifyCollectionHandle,
   shopifyConfigFor,
   shopifyConfigForDomain,
+  shopifyRankingAcquisition,
   type ShopifySourceConfig,
 } from "@/services/monitor/shopifyConfig";
 import type { ShopifyNormalizedProduct } from "@/services/monitor/shopifyProduct";
@@ -65,7 +69,7 @@ function blocked(message: string): MonitorAdapterResult<never> {
 
 function categoriesFor(config: ShopifySourceConfig): MonitorAdapterCategory[] {
   return config.collectionHandles.map((handle) => ({
-    displayName: presentCategoryLabel(handle),
+    displayName: shopifyCollectionDisplayName(config, handle) ?? presentCategoryLabel(handle),
     canonicalUrl: `${config.storefrontOrigin}/collections/${handle}`,
     parentCategoryKey: null,
   }));
@@ -180,20 +184,29 @@ export const shopifyProductionAdapter: MonitorProductionAdapter = {
     }
     const handle = shopifyCollectionHandle(input.scope.canonicalUrl, config);
     if (!handle) return blocked("The collection is outside the configured Shopify taxonomy.");
+    const fetchPage = paceShopifyFetch(input.fetchPage);
     const walked = await walkShopifyCollectionJson({
-      fetchPage: paceShopifyFetch(input.fetchPage),
+      fetchPage,
       config,
       handle,
       timeoutMs: input.timeoutMs,
       signal: input.signal,
     });
-    rememberShopifyProducts(config.sourceId, walked.products);
+    const products = await hydrateShopifyWalkCurrency({
+      config,
+      handle,
+      products: walked.products,
+      fetchPage,
+      timeoutMs: input.timeoutMs,
+      signal: input.signal,
+    });
+    rememberShopifyProducts(config.sourceId, products);
     noteShopifyCollectionWalk({
       sourceId: config.sourceId,
       handle,
       complete: walked.complete,
       identity: walked.identity,
-      products: walked.products,
+      products,
       pagesRead: walked.pagesRead,
       terminalPage: walked.terminalPage,
       terminalPageSize: walked.terminalPageSize,
@@ -202,7 +215,7 @@ export const shopifyProductionAdapter: MonitorProductionAdapter = {
     // The collection walk already finished. The worker batch limits extraction, not this universe.
     // Identities absent from this walk are not added here.
     const families = shopifyFamilies({
-      products: walked.products,
+      products,
       categoryKey: input.scope.kind === "category" ? input.scope.categoryKey : null,
       alreadySeen: input.alreadySeen,
       complete: walked.complete,
@@ -243,6 +256,31 @@ export const shopifyProductionAdapter: MonitorProductionAdapter = {
 };
 
 /**
+ * V1 enumeration hydrates currency only when ranking is not provided.
+ * Pamela Scott keeps its existing JSON-only enumeration and ranking-walk currency.
+ */
+async function hydrateShopifyWalkCurrency(input: {
+  config: ShopifySourceConfig;
+  handle: string;
+  products: readonly ShopifyNormalizedProduct[];
+  fetchPage: MonitorPageFetch;
+  timeoutMs: number;
+  signal?: AbortSignal;
+}): Promise<ShopifyNormalizedProduct[]> {
+  if (shopifyRankingAcquisition(input.config) !== "not_provided") {
+    return input.products.map((product) => ({ ...product }));
+  }
+  const currency = await readShopifyCollectionCurrency({
+    fetchPage: input.fetchPage,
+    config: input.config,
+    handle: input.handle,
+    timeoutMs: input.timeoutMs,
+    signal: input.signal,
+  });
+  return attachShopifyCurrency(input.products, currency);
+}
+
+/**
  * One bounded collection-JSON walk after the in-process map was lost.
  * A walk already attempted in this process is not repeated.
  * A product whose URL does not match the cursor is not used.
@@ -277,13 +315,21 @@ async function recoverShopifyFamilyEvidence(input: {
       timeoutMs: input.timeoutMs,
       signal: input.signal,
     });
-    rememberShopifyProducts(input.config.sourceId, walked.products);
+    const products = await hydrateShopifyWalkCurrency({
+      config: input.config,
+      handle,
+      products: walked.products,
+      fetchPage,
+      timeoutMs: input.timeoutMs,
+      signal: input.signal,
+    });
+    rememberShopifyProducts(input.config.sourceId, products);
     noteShopifyCollectionWalk({
       sourceId: input.config.sourceId,
       handle,
       complete: walked.complete,
       identity: walked.identity,
-      products: walked.products,
+      products,
       pagesRead: walked.pagesRead,
       terminalPage: walked.terminalPage,
       terminalPageSize: walked.terminalPageSize,

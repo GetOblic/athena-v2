@@ -3,7 +3,16 @@
  * Selection of candidates stays in alsoWorthWatching. This only labels the count.
  */
 
+import { shopifyConfigFor, shopifyRankingAcquisition } from "@/services/monitor/shopifyConfig";
 import { browserPopularitySupport } from "@/services/monitor/wsi/browserSfraCapabilities";
+
+function popularitySupportKind(sourceId: string): ReturnType<typeof browserPopularitySupport> {
+  const browser = browserPopularitySupport(sourceId);
+  if (browser !== "server") return browser;
+  const shopify = shopifyConfigFor(sourceId);
+  if (shopify && shopifyRankingAcquisition(shopify) === "not_provided") return "unsupported";
+  return browser;
+}
 
 export type WorthWatchingSummary =
   | { state: "loading" }
@@ -18,7 +27,7 @@ export function summarizeWorthWatching(input: {
   candidates: number;
   observedStates?: readonly string[];
 }): WorthWatchingSummary {
-  const kinds = input.sourceIds.map((sourceId) => browserPopularitySupport(sourceId));
+  const kinds = input.sourceIds.map((sourceId) => popularitySupportKind(sourceId));
   const allUnsupported = kinds.length > 0 && kinds.every((kind) => kind === "unsupported");
   const canEvaluate = kinds.some((kind) => kind === "supported" || kind === "server");
   const unknownOnly = kinds.length > 0 && kinds.every((kind) => kind === "unverified");
