@@ -20,7 +20,7 @@ import {
 import type { MonitorSelection } from "@/services/monitor/monitorTypes";
 import { categoryKeyFromUrl } from "@/services/monitor/monitorWebsiteIdentity";
 import { selectCommercialCatalog, type StoredCommercialProduct } from "@/services/monitor/wsi/commercialCatalog";
-import { shopifyConfigFor, shopifyRankingAcquisition } from "@/services/monitor/shopifyConfig";
+import { shopifyConfigFor, shopifyRankingAcquisition, shopifyRankingPresentation } from "@/services/monitor/shopifyConfig";
 import { browserPopularitySupport, browserSfraCapability } from "@/services/monitor/wsi/browserSfraCapabilities";
 import { isoWeekCycleKey, type WeeklyIndicatorRecord, type WeeklyProductRecord, type WeeklyVariantState } from "@/services/monitor/wsi/weeklyIndicator";
 
@@ -232,6 +232,9 @@ function popularityOf(
         uniqueFamilyRank: false,
         granularity: rankingNotProvided ? "product_card" : "color_card",
         state: "unsupported",
+        ...(rankingNotProvided && shopifyConfig
+          ? { rankingPresentation: shopifyRankingPresentation(shopifyConfig) ?? "not_provided" }
+          : {}),
       },
     ];
   }

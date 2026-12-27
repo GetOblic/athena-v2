@@ -6,7 +6,7 @@ import { watchingRecommendation } from "@/lib/monitor/commercialLanguage";
 import { commercialReadingCategory } from "@/lib/monitor/commercialFixtures";
 import { findCommercialReading, sameCommercialProduct } from "@/lib/monitor/commercialMatch";
 import { commercialJoinKey, type CommercialReading } from "@/lib/monitor/commercialIntelligence";
-import { summarizeWorthWatching } from "@/lib/monitor/worthWatchingSummary";
+import { popularityUnsupportedCopy, summarizeWorthWatching } from "@/lib/monitor/worthWatchingSummary";
 import { IntelligenceLoadingPanel } from "@/components/monitor/MonitorPendingNotice";
 import { humanCategoryLabel, type ResultsScopeDescription } from "@/lib/monitor/monitorDashboard";
 import { CUSTOMER_RESULT_HISTORY_FILTERS } from "@/lib/monitor/historicalIntelligence";
@@ -358,6 +358,10 @@ export function IntelligenceResults({
           picks={picks.length}
           watching={watchingSummaryState === "evaluated" ? watchingSummaryCount : watching.length}
           popularityUnsupported={popularityUnsupported}
+          popularityUnsupportedText={popularityUnsupportedCopy(
+            executionSourceIds ?? [...new Set(commercialReadings.map((reading) => reading.sourceId))],
+            copy.commercial,
+          )}
           watchingSummary={watchingSummaryState}
           destinations={{
             models: true,
@@ -650,6 +654,7 @@ function CommercialSummary({
   picks,
   watching,
   popularityUnsupported = false,
+  popularityUnsupportedText,
   watchingSummary = "evaluated",
   destinations,
 }: {
@@ -659,13 +664,14 @@ function CommercialSummary({
   picks: number;
   watching: number;
   popularityUnsupported?: boolean;
+  popularityUnsupportedText?: string;
   watchingSummary?: "loading" | "unsupported" | "unknown" | "incomplete" | "evaluated";
   destinations: { models: boolean; opportunities: boolean; picks: boolean; watching: boolean };
 }) {
   const watchingState = popularityUnsupported ? "unsupported" : watchingSummary;
   const watchingValue =
     watchingState === "unsupported"
-      ? copy.commercial.popularityNotProvided
+      ? (popularityUnsupportedText ?? copy.commercial.popularityNotProvided)
       : watchingState === "unknown"
         ? copy.commercial.summaryWatchingUnknown
         : watchingState === "incomplete"

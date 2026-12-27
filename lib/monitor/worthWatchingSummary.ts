@@ -3,7 +3,7 @@
  * Selection of candidates stays in alsoWorthWatching. This only labels the count.
  */
 
-import { shopifyConfigFor, shopifyRankingAcquisition } from "@/services/monitor/shopifyConfig";
+import { shopifyConfigFor, shopifyRankingAcquisition, shopifyRankingPresentation } from "@/services/monitor/shopifyConfig";
 import { browserPopularitySupport } from "@/services/monitor/wsi/browserSfraCapabilities";
 
 function popularitySupportKind(sourceId: string): ReturnType<typeof browserPopularitySupport> {
@@ -43,4 +43,34 @@ export function summarizeWorthWatching(input: {
   if (evidenceMissing && !reported) return { state: "incomplete" };
   if (!canEvaluate && states.size === 0) return { state: "unknown" };
   return { state: "evaluated", candidates: 0 };
+}
+
+/** Customer wording for an unsupported ranking summary. Existing retailers keep the retailer-absence sentence. */
+export function popularityUnsupportedCopy(
+  sourceIds: readonly string[],
+  copy: { popularityNotProvided: string; popularityUnsupported: string },
+): string {
+  if (
+    sourceIds.length > 0 &&
+    sourceIds.every((sourceId) => {
+      const config = shopifyConfigFor(sourceId);
+      return config != null && shopifyRankingPresentation(config) === "unsupported";
+    })
+  ) {
+    return copy.popularityUnsupported;
+  }
+  return copy.popularityNotProvided;
+}
+
+export function popularityUnsupportedCopyForReading(
+  reading: {
+    sourceId: string;
+    popularity: readonly { rankingPresentation?: "not_provided" | "unsupported" }[];
+  },
+  copy: { popularityNotProvided: string; popularityUnsupported: string },
+): string {
+  if (reading.popularity.some((item) => item.rankingPresentation === "unsupported")) {
+    return copy.popularityUnsupported;
+  }
+  return popularityUnsupportedCopy([reading.sourceId], copy);
 }

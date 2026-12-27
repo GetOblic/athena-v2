@@ -17,6 +17,10 @@ export const SHOPIFY_RANKING_ACQUISITIONS = ["best_selling", "not_provided"] as 
 
 export type ShopifyRankingAcquisition = (typeof SHOPIFY_RANKING_ACQUISITIONS)[number];
 
+export const SHOPIFY_RANKING_PRESENTATIONS = ["not_provided", "unsupported"] as const;
+
+export type ShopifyRankingPresentation = (typeof SHOPIFY_RANKING_PRESENTATIONS)[number];
+
 export type ShopifySourceConfig = {
   sourceId: string;
   displayName: string;
@@ -41,6 +45,13 @@ export type ShopifySourceConfig = {
    * Absent means best_selling.
    */
   rankingAcquisition?: ShopifyRankingAcquisition;
+  /**
+   * Customer wording when ranking is not acquired.
+   * not_provided: the retailer does not provide ranking.
+   * unsupported: the retailer provides ranking Athena does not yet acquire.
+   * Absent means not_provided. This does not enable ranking acquisition.
+   */
+  rankingPresentation?: ShopifyRankingPresentation;
   /** Explicit customer labels. Absent handles keep the shared collection-label contract. */
   collectionLabels?: Readonly<Record<string, string>>;
 };
@@ -165,7 +176,51 @@ export const MCELHINNEYS_SHOPIFY: ShopifySourceConfig = {
   },
 };
 
-const CONFIGS: readonly ShopifySourceConfig[] = [PAMELA_SCOTT_SHOPIFY, CARRAIG_DONN_SHOPIFY, MCELHINNEYS_SHOPIFY];
+export const ICLOTHING_COLLECTION_HANDLES = [
+  "dresses",
+  "jumpsuits",
+  "tops",
+  "jumpers-cardigans",
+  "jeans",
+  "trousers",
+  "skirts",
+  "shorts",
+  "coats-jackets",
+  "co-ords",
+] as const;
+
+export const ICLOTHING_SHOPIFY: ShopifySourceConfig = {
+  sourceId: "iclothing",
+  displayName: "iClothing",
+  registrableDomain: "iclothing.com",
+  storefrontOrigin: "https://www.iclothing.com",
+  colorOptionName: "Color",
+  sizeOptionName: "Size",
+  familyIdentity: "shopify_product_id",
+  collectionHandles: ICLOTHING_COLLECTION_HANDLES,
+  collectionCountAuthority: "diagnostic_only",
+  rankingAcquisition: "not_provided",
+  rankingPresentation: "unsupported",
+  collectionLabels: {
+    dresses: "Dresses",
+    jumpsuits: "Jumpsuits",
+    tops: "Tops",
+    "jumpers-cardigans": "Jumpers & Cardigans",
+    jeans: "Jeans",
+    trousers: "Trousers",
+    skirts: "Skirts",
+    shorts: "Shorts",
+    "coats-jackets": "Coats & Jackets",
+    "co-ords": "Co-ords",
+  },
+};
+
+const CONFIGS: readonly ShopifySourceConfig[] = [
+  PAMELA_SCOTT_SHOPIFY,
+  CARRAIG_DONN_SHOPIFY,
+  MCELHINNEYS_SHOPIFY,
+  ICLOTHING_SHOPIFY,
+];
 
 export function shopifyConfigFor(sourceId: string): ShopifySourceConfig | null {
   return CONFIGS.find((config) => config.sourceId === sourceId) ?? null;
@@ -182,6 +237,12 @@ export function shopifyCollectionCountAuthority(config: ShopifySourceConfig): Sh
 
 export function shopifyRankingAcquisition(config: ShopifySourceConfig): ShopifyRankingAcquisition {
   return config.rankingAcquisition ?? "best_selling";
+}
+
+/** Customer ranking wording when acquisition is disabled. Null when ranking is acquired. */
+export function shopifyRankingPresentation(config: ShopifySourceConfig): ShopifyRankingPresentation | null {
+  if (shopifyRankingAcquisition(config) !== "not_provided") return null;
+  return config.rankingPresentation ?? "not_provided";
 }
 
 export function shopifyCollectionDisplayName(config: ShopifySourceConfig, handle: string): string | null {

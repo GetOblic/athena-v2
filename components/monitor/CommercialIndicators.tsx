@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 
 import { availabilitySentences } from "@/lib/monitor/commercialLanguage";
 import type { CommercialReading } from "@/lib/monitor/commercialIntelligence";
+import { popularityUnsupportedCopyForReading } from "@/lib/monitor/worthWatchingSummary";
 import { interpolateTenantMessage } from "@/lib/tenantI18n/interpolate";
 import type { TenantMessages } from "@/lib/tenantI18n/types";
 
@@ -208,7 +209,7 @@ export function CommercialIndicators({
           <dt className={`text-[10px] font-medium uppercase leading-4 tracking-wide text-white/45 ${readable}`}>{copy.popularity}</dt>
           {reading.popularity.some((item) => item.state === "unsupported") ? (
             <dd className={`mt-1 text-[11px] leading-4 text-white/70 ${readable}`} data-popularity-support="unsupported">
-              {copy.popularityNotProvided}
+              {popularityUnsupportedCopyForReading(reading, copy)}
             </dd>
           ) : reading.popularity.length === 0 ? (
             <dd className={`mt-1 text-[11px] leading-4 text-white/70 ${readable}`}>{copy.evidenceMissing}</dd>

@@ -71,6 +71,12 @@ export type CommercialPopularityPosition = {
   uniqueFamilyRank: boolean;
   granularity: "color_card" | "product_card";
   state: "reported" | "incomplete" | "missing" | "unsupported";
+  /**
+   * Present when ranking is unsupported.
+   * not_provided: the retailer does not provide ranking.
+   * unsupported: ranking exists and Athena does not yet acquire it.
+   */
+  rankingPresentation?: "not_provided" | "unsupported";
 };
 
 export type CommercialPriceChange = {
