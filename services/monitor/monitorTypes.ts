@@ -146,6 +146,24 @@ export type MonitorExecutionCursorSource = {
   familyCategories?: Record<string, string[]>;
   /** Discovered listing colourway identities. Keys are family ids. Absent on older cursors. */
   familyColourwayIds?: Record<string, string[]>;
+  /**
+   * Bounded mands-ssr listing occupancy and overlap evidence.
+   * Absent on older cursors. Missing evidence must not be treated as exhaustive coverage.
+   */
+  mandsListingWalk?: {
+    rawListingPositions: number;
+    uniqueListingIds: number;
+    consistentDuplicatePositions: number;
+    conflictingDuplicateIdentities: number;
+    occupancyMin: number | null;
+    occupancyMax: number | null;
+    occupancyFinal: number | null;
+    pageOccupancy: Array<{ page: number; occupancy: number | null; hits: number }>;
+    countedPages: number[];
+    terminalPage: number | null;
+    traversalComplete: boolean;
+    coverageQualification: "complete" | "limited_overlap" | null;
+  };
 };
 
 export type MonitorExecutionCursor = {
@@ -218,6 +236,42 @@ export type MonitorProgress = {
    * A present value is exact and is not replaced by another manifest from the same cycle.
    */
   weeklyEvidence?: WeeklyEvidenceProvenance;
+  /**
+   * Compact listing-failure facts for a source that stopped before complete discovery.
+   * Absent on executions collected before the diagnostic was retained.
+   * The object does not contain request URLs or response bodies.
+   */
+  acquisitionFailureDiagnostic?: {
+    sourceId: string;
+    categoryId: string | null;
+    categoryPath: string;
+    expectedPage: number | null;
+    stage: string;
+    reason: string;
+    httpStatus: number | null;
+    decodedBytes: number | null;
+    finalUrlPage: number | null;
+  };
+  /**
+   * Compact mands-ssr listing traversal and coverage qualification.
+   * Consistent overlap is a coverage qualification, not a transport failure.
+   * The object does not contain request URLs or response bodies.
+   */
+  mandsListingCoverageDiagnostic?: {
+    sourceId: string;
+    categoryPath: string;
+    traversalComplete: boolean;
+    coverageQualification: "complete" | "limited_overlap" | null;
+    rawListingPositions: number;
+    uniqueListingIds: number;
+    consistentDuplicatePositions: number;
+    conflictingDuplicateIdentities: number;
+    occupancyMin: number | null;
+    occupancyMax: number | null;
+    occupancyFinal: number | null;
+    pageOccupancy: Array<{ page: number; occupancy: number | null; hits: number }>;
+    terminalPage: number | null;
+  };
 };
 
 export type WeeklyEvidenceRef = {

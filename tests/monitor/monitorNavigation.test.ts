@@ -19,6 +19,7 @@ import {
   floatingTaskVisible,
   jobsForMonitor,
   latestIntelligencePresentation,
+  selectLatestIntelligence,
   monitorHasActiveExecution,
   monitorSwitchClearsScopedState,
   networkLocation,
@@ -228,6 +229,20 @@ describe("contextual monitor navigation", () => {
         resultCount: 2,
       }),
       "partial",
+    );
+    assert.deepEqual(
+      selectLatestIntelligence({
+        lastSuccessfulJobId: null,
+        jobs: [
+          {
+            id: "zero-partial",
+            status: "partial",
+            createdAt: "2026-12-07T00:00:00.000Z",
+            familiesAnalyzed: 0,
+          },
+        ],
+      }),
+      { jobId: null, authority: "none", newerPartialJobId: null },
     );
     assert.equal(
       latestIntelligencePresentation({

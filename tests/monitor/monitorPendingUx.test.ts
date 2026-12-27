@@ -464,6 +464,7 @@ describe("intelligence loading feedback", () => {
     const empty = renderToStaticMarkup(createElement(IntelligenceResults, { ...resultsBase, loading: false, total: 0 }));
     assert.match(empty, /data-intelligence-empty/);
     assert.match(empty, /No qualifying opportunities/);
+    assert.doesNotMatch(empty, /Insufficient acquisition evidence/);
     assert.doesNotMatch(empty, /data-intelligence-loading/);
     const unanalyzed = renderToStaticMarkup(
       createElement(IntelligenceResults, { ...resultsBase, loading: false, selection: "unanalyzed" }),

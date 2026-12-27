@@ -26,6 +26,7 @@ import {
   mandsSsrConfigFor,
   mandsSsrConfigForDomain,
   mandsSsrListingPageNumber,
+  parseMandsSsrProductPath,
   type MandsSsrSourceConfig,
 } from "@/services/monitor/mandsSsrConfig";
 import { parseMandsSsrProductDetails, type MandsSsrNormalizedProduct } from "@/services/monitor/mandsSsrProduct";
@@ -92,7 +93,8 @@ function canonicalParentUrl(rawUrl: string, config: MandsSsrSourceConfig, family
   if (host !== config.registrableDomain) return null;
   const numeric = familyId.startsWith("P") ? familyId.slice(1) : "";
   const path = decodeURIComponent(parsed.pathname);
-  if (!numeric || !path.toLowerCase().endsWith(`/p/clp${numeric}`)) return null;
+  const identity = parseMandsSsrProductPath(path);
+  if (!numeric || !identity.ok || identity.identity.numericId !== numeric) return null;
   return `${config.storefrontOrigin}${path}`;
 }
 
@@ -172,6 +174,9 @@ export const mandsSsrProductionAdapter: MonitorProductionAdapter = {
       familyLimit: input.familyLimit,
       alreadySeen: input.alreadySeen,
       alreadySeenListingIds: input.alreadySeenListingIds,
+      alreadySeenFamilyUrls: input.alreadySeenFamilyUrls,
+      alreadySeenFamilyColourwayIds: input.alreadySeenFamilyColourwayIds,
+      persistedWalk: input.persistedListingWalk,
     });
     const families: MonitorAdapterFamilyRef[] = walked.families.map((family) => ({
       familyId: family.familyId,
@@ -185,7 +190,11 @@ export const mandsSsrProductionAdapter: MonitorProductionAdapter = {
         families,
         done: walked.done,
         resumeUrl: walked.done ? null : walked.resumeUrl,
+        traversalComplete: walked.traversalComplete,
+        coverageQualification: walked.coverageQualification,
+        listingWalk: walked.listingWalk,
         ...(walked.errorCode ? { errorCode: walked.errorCode } : {}),
+        ...(walked.diagnostic ? { failureDiagnostic: walked.diagnostic } : {}),
       },
     };
   },
@@ -194,7 +203,7 @@ export const mandsSsrProductionAdapter: MonitorProductionAdapter = {
     if (!config) return { ok: false, code: "unsupported", message: "This website has no Marks & Spencer SSR configuration." };
     if (input.signal?.aborted) return blocked("Product extraction was aborted.");
     const productUrl = canonicalParentUrl(input.productUrl, config, input.familyId);
-    if (!productUrl) return blocked("The parent product URL is not a canonical CLP identity.");
+    if (!productUrl) return blocked("The parent product URL is not a canonical CLP or HBP identity.");
     let listingColourwayIds = [...(input.listingColourwayIds ?? [])].filter((id) => id.trim().length > 0);
     if (listingColourwayIds.length === 0) {
       const rebuilt = await recoverListingEvidence({
@@ -207,7 +216,7 @@ export const mandsSsrProductionAdapter: MonitorProductionAdapter = {
       });
       if (rebuilt === "aborted") return blocked("Product extraction was aborted.");
       if (!rebuilt) return blocked("Discovered listing colourway evidence is missing.");
-      if (rebuilt.productUrl !== productUrl) return blocked("Rebuilt parent identity does not match the discovered CLP.");
+      if (rebuilt.productUrl !== productUrl) return blocked("Rebuilt parent identity does not match the discovered parent URL.");
       listingColourwayIds = rebuilt.listingColourwayIds;
     }
     return hydrateParent({

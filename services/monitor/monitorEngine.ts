@@ -118,8 +118,78 @@ function progressFrom(job: MonitorJob, now: string, patch: Partial<MonitorProgre
         ? { acquisitionEconomics: job.progress.acquisitionEconomics }
         : {}),
     ...(job.progress.browserAcquisition ? { browserAcquisition: job.progress.browserAcquisition } : {}),
+    ...(job.progress.acquisitionFailureDiagnostic
+      ? { acquisitionFailureDiagnostic: job.progress.acquisitionFailureDiagnostic }
+      : {}),
+    ...(job.progress.mandsListingCoverageDiagnostic
+      ? { mandsListingCoverageDiagnostic: job.progress.mandsListingCoverageDiagnostic }
+      : {}),
   };
   return retainWeeklyEvidence(rebuilt, job.progress);
+}
+
+function withAcquisitionFailureDiagnostic(
+  job: MonitorJob,
+  diagnostic: MonitorJob["progress"]["acquisitionFailureDiagnostic"],
+): MonitorJob {
+  if (!diagnostic) return job;
+  return {
+    ...job,
+    progress: {
+      ...job.progress,
+      acquisitionFailureDiagnostic: diagnostic,
+    },
+  };
+}
+
+function withMandsListingCoverageDiagnostic(
+  job: MonitorJob,
+  diagnostic: MonitorJob["progress"]["mandsListingCoverageDiagnostic"],
+): MonitorJob {
+  if (!diagnostic) return job;
+  return {
+    ...job,
+    progress: {
+      ...job.progress,
+      mandsListingCoverageDiagnostic: diagnostic,
+    },
+  };
+}
+
+function listingWalkDiagnostic(
+  sourceId: string,
+  categoryPath: string,
+  walk: NonNullable<MonitorExecutionCursorSource["mandsListingWalk"]>,
+): NonNullable<MonitorProgress["mandsListingCoverageDiagnostic"]> {
+  return {
+    sourceId,
+    categoryPath,
+    traversalComplete: walk.traversalComplete,
+    coverageQualification: walk.coverageQualification,
+    rawListingPositions: walk.rawListingPositions,
+    uniqueListingIds: walk.uniqueListingIds,
+    consistentDuplicatePositions: walk.consistentDuplicatePositions,
+    conflictingDuplicateIdentities: walk.conflictingDuplicateIdentities,
+    occupancyMin: walk.occupancyMin,
+    occupancyMax: walk.occupancyMax,
+    occupancyFinal: walk.occupancyFinal,
+    pageOccupancy: walk.pageOccupancy.map((row) => ({ ...row })),
+    terminalPage: walk.terminalPage,
+  };
+}
+
+function qualifiedMandsLimitedCoverage(
+  adapterId: string | undefined,
+  cursor: MonitorExecutionCursorSource,
+  coverage: SharedDiscoveryCoverage | null,
+): boolean {
+  return (
+    adapterId === "mands-ssr" &&
+    coverage?.status === "partial" &&
+    (coverage.familyIds.length ?? 0) > 0 &&
+    cursor.mandsListingWalk?.traversalComplete === true &&
+    cursor.mandsListingWalk.coverageQualification === "limited_overlap"
+  );
 }
 
 /** Heartbeat and yield rebuild progress. Explicit weekly evidence stays on this execution. */
@@ -668,6 +738,9 @@ async function discoverSource(
       familyLimit: Math.max(input.budget, 1),
       alreadySeen: new Set(priorIds),
       alreadySeenListingIds: persistedListingIds(cursor),
+      alreadySeenFamilyUrls: cursor.familyUrls,
+      alreadySeenFamilyColourwayIds: cursor.familyColourwayIds,
+      persistedListingWalk: cursor.mandsListingWalk ?? null,
     });
     if (!enumerated.ok) {
       const job = await writeSource(
@@ -749,16 +822,49 @@ async function discoverSource(
       ? [...new Set(returnedIds)]
       : [...new Set([...priorIds, ...returnedIds])];
     const failed = Boolean(enumerated.value.errorCode) && !enumerated.value.done;
+    if (failed && enumerated.value.failureDiagnostic) {
+      input.job = withAcquisitionFailureDiagnostic(input.job, enumerated.value.failureDiagnostic);
+    }
+    const listingWalk = enumerated.value.listingWalk;
+    if (listingWalk) {
+      const categoryUrl =
+        scope.kind === "category"
+          ? (categories.find((category) => category.categoryKey === scope.key)?.canonicalUrl ?? scope.canonicalUrl)
+          : scope.canonicalUrl;
+      let categoryPath = categoryUrl;
+      try {
+        categoryPath = new URL(categoryUrl).pathname;
+      } catch {
+        categoryPath = categoryUrl;
+      }
+      input.job = withMandsListingCoverageDiagnostic(
+        input.job,
+        listingWalkDiagnostic(configured.sourceId, categoryPath, listingWalk),
+      );
+    }
+    const limitedTraversal =
+      adapter.id === "mands-ssr" &&
+      enumerated.value.done === true &&
+      enumerated.value.coverageQualification === "limited_overlap";
     const publishAcquired = listingHydratedAdapter(adapter.id) && failed && mergedIds.length > 0;
     const nextCursor = rememberFamilies(
       {
         ...cursor,
         categoryUrl: enumerated.value.done || publishAcquired ? null : enumerated.value.resumeUrl,
         nextIndex: enumerated.value.done || publishAcquired ? cursor.nextIndex + 1 : cursor.nextIndex,
+        ...(listingWalk ? { mandsListingWalk: listingWalk } : {}),
       },
       enumerated.value.families,
     );
-    const coverageStatus = enumerated.value.done ? "completed" : failed ? (mergedIds.length > 0 ? "partial" : "failed") : "partial";
+    const coverageStatus = enumerated.value.done
+      ? limitedTraversal
+        ? "partial"
+        : "completed"
+      : failed
+        ? mergedIds.length > 0
+          ? "partial"
+          : "failed"
+        : "partial";
     const reuseCompleted =
       completedListingHydrated &&
       latest != null &&
@@ -896,7 +1002,39 @@ async function finishDiscovery(
   const latest = await Promise.all(
     scopes.map((scope) => input.store.latestDiscoveryCoverageForScope(source.id, scope.key)),
   );
+  const adapter = productionAdapterFor(configured.sourceId);
+  const qualifiedLimited =
+    adapter?.id === "mands-ssr" &&
+    latest.length > 0 &&
+    latest.every(
+      (coverage) =>
+        coverageIsFresh(coverage, input.now(), input.forceFresh, input.freshRequestedAt) ||
+        qualifiedMandsLimitedCoverage(adapter.id, cursor, coverage),
+    ) &&
+    latest.some((coverage) => qualifiedMandsLimitedCoverage(adapter.id, cursor, coverage));
   const ready = latest.every((coverage) => coverageIsFresh(coverage, input.now(), input.forceFresh, input.freshRequestedAt));
+  if (!ready && qualifiedLimited) {
+    const discovered = new Set(latest.flatMap((coverage) => coverage?.familyIds ?? []));
+    const job = await writeSource(
+      input,
+      input.job,
+      configured.sourceId,
+      {
+        status: "extracting",
+        discoveryStatus: "partial",
+        errorCode: "COVERAGE_INCOMPLETE",
+        discoveryScopeKey: scopeKeyFor(configured.selection),
+        discoveryCoverageId: latest[latest.length - 1]?.id ?? null,
+        discoveredAt: latest[latest.length - 1]?.discoveredAt ?? input.now().toISOString(),
+        familiesDiscovered: discovered.size,
+        familiesFailed: 0,
+        failedFamilyIds: [],
+      },
+      { ...cursor, phase: "extract", nextIndex: 0, categoryUrl: null },
+      "extract",
+    );
+    return { job, consumed: 0, outcome: "continue" };
+  }
   if (!ready) {
     const failed = latest.some((coverage) => coverage?.status === "failed" || coverage == null);
     const job = await writeSource(
@@ -989,7 +1127,12 @@ async function extractSource(
   const categories = snapshot.categories;
   const scopes = scopesFor(configured.selection, categories, snapshot.source.canonicalUrl);
   const sourceState = input.job.sourceCoverage.find((source) => source.sourceId === configured.sourceId);
-  const acceptPartialEvidence = listingHydratedAdapter(adapter.id) && sourceState?.discoveryStatus === "partial";
+  const acceptPartialEvidence =
+    (listingHydratedAdapter(adapter.id) && sourceState?.discoveryStatus === "partial") ||
+    (adapter.id === "mands-ssr" &&
+      sourceState?.discoveryStatus === "partial" &&
+      cursor.mandsListingWalk?.traversalComplete === true &&
+      cursor.mandsListingWalk.coverageQualification === "limited_overlap");
   const heldDiscovery = {
     discoveryStatus: sourceState?.discoveryStatus ?? null,
     errorCode: sourceState?.discoveryStatus === "partial" ? (sourceState.errorCode ?? null) : null,

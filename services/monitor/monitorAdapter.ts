@@ -73,11 +73,46 @@ export type MonitorAdapterSuccess<T> = { ok: true; value: T };
 
 export type MonitorAdapterResult<T> = MonitorAdapterSuccess<T> | MonitorAdapterBlocked;
 
+export type MonitorListingFailureDiagnostic = {
+  sourceId: string;
+  categoryId: string | null;
+  categoryPath: string;
+  expectedPage: number | null;
+  stage: string;
+  reason: string;
+  httpStatus: number | null;
+  decodedBytes: number | null;
+  finalUrlPage: number | null;
+};
+
+export type MonitorCoverageQualification = "complete" | "limited_overlap";
+
+export type MonitorListingWalkState = {
+  rawListingPositions: number;
+  uniqueListingIds: number;
+  consistentDuplicatePositions: number;
+  conflictingDuplicateIdentities: number;
+  occupancyMin: number | null;
+  occupancyMax: number | null;
+  occupancyFinal: number | null;
+  pageOccupancy: Array<{ page: number; occupancy: number | null; hits: number }>;
+  countedPages: number[];
+  terminalPage: number | null;
+  traversalComplete: boolean;
+  coverageQualification: MonitorCoverageQualification | null;
+};
+
 export type MonitorEnumerationValue = {
   families: MonitorAdapterFamilyRef[];
   done: boolean;
   resumeUrl: string | null;
   errorCode?: string;
+  /** Compact listing-failure facts. No HTML and no response body. */
+  failureDiagnostic?: MonitorListingFailureDiagnostic;
+  /** Present for mands-ssr. done=true means listing traversal completed, not exhaustive coverage. */
+  traversalComplete?: boolean;
+  coverageQualification?: MonitorCoverageQualification | null;
+  listingWalk?: MonitorListingWalkState;
 };
 
 export type MonitorScopeRequest =
@@ -114,6 +149,12 @@ export interface MonitorProductionAdapter {
     alreadySeen: ReadonlySet<string>;
     /** Listing colourway identities already persisted for this walk. */
     alreadySeenListingIds?: ReadonlySet<string>;
+    /** Persisted parent URLs. Used to reject a later CLP/HBP class conflict for the same family. */
+    alreadySeenFamilyUrls?: Readonly<Record<string, string>>;
+    /** Persisted listing colourway membership. Used to rebuild listing-id reverse identity. */
+    alreadySeenFamilyColourwayIds?: Readonly<Record<string, readonly string[]>>;
+    /** Bounded listing occupancy and overlap counters from a prior batch. */
+    persistedListingWalk?: MonitorListingWalkState | null;
   }): Promise<MonitorAdapterResult<MonitorEnumerationValue>>;
   extractFamily(input: {
     familyId: string;

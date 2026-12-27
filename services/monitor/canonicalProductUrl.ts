@@ -14,7 +14,7 @@ const SOLUSQUARE_PRODUCT = /-p-(\d+)-coul-(\d+)\.htm$/i;
 const SOLUSQUARE_LISTING = /-(?:c-\d+|cl-\d+|page-\d+|tp-\d+|s-\d+)\.htm$/i;
 const SHOPIFY_PRODUCT = /^\/products\/[a-z0-9]+(?:-[a-z0-9]+)*$/i;
 const VTEX_PRODUCT = /^\/[a-z0-9]+(?:-[a-z0-9]+)*\/p$/i;
-const MANDS_PRODUCT = /^\/[^/]+\/p\/clp[1-9]\d*$/i;
+const MANDS_PRODUCT = /^\/[^/]+\/p\/(?:clp|hbp)[1-9]\d*$/i;
 const MANDS_CATEGORY = /^\/l\//i;
 const TRACKING_KEY = /^(?:utm_|fbclid$|gclid$|mc_|session$|sid$|ref$)/i;
 
@@ -117,8 +117,8 @@ export function canonicalProductLink(
     if (!MANDS_PRODUCT.test(path.replace(/\/+$/, ""))) {
       return { state: "unrecognized", check: CANONICAL_PRODUCT_LINK_CHECK };
     }
-    const clp = path.match(/\/p\/clp([1-9]\d*)$/i)?.[1] ?? "";
-    if (familyId && familyId !== `P${clp}` && familyId !== clp) return rejected("identity_mismatch");
+    const parentNumeric = path.match(/\/p\/(?:clp|hbp)([1-9]\d*)$/i)?.[1] ?? "";
+    if (familyId && familyId !== `P${parentNumeric}` && familyId !== parentNumeric) return rejected("identity_mismatch");
     parsed.searchParams.delete("color");
     parsed.searchParams.delete("image");
     return product(withoutTracking(parsed));

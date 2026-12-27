@@ -666,6 +666,58 @@ describe("results selection state", () => {
     assert.match(emptyAnalysis, /data-results-selection="ready"/);
     assert.match(emptyAnalysis, /data-intelligence-empty/);
     assert.match(emptyAnalysis, /No qualifying opportunities/);
+    const insufficient = renderToStaticMarkup(
+      createElement(IntelligenceResults, {
+        ...base,
+        selection: "ready",
+        selectedMonitorId: "breal",
+        modelsAnalyzed: 0,
+        scope: {
+          ...base.scope,
+          monitorName: "Bréal denim",
+          execution: "latest",
+          retailers: ["Bréal"],
+          status: "partial",
+        },
+      }),
+    );
+    assert.match(insufficient, /Insufficient acquisition evidence/);
+    assert.match(insufficient, /No products could be analyzed during this execution/);
+    assert.doesNotMatch(insufficient, /No qualifying opportunities/);
+    const completeEmpty = renderToStaticMarkup(
+      createElement(IntelligenceResults, {
+        ...base,
+        selection: "ready",
+        selectedMonitorId: "breal",
+        modelsAnalyzed: 4,
+        scope: {
+          ...base.scope,
+          monitorName: "Bréal denim",
+          execution: "latest",
+          retailers: ["Bréal"],
+          status: "completed",
+        },
+      }),
+    );
+    assert.match(completeEmpty, /No qualifying opportunities/);
+    assert.doesNotMatch(completeEmpty, /Insufficient acquisition evidence/);
+    const partialWithProducts = renderToStaticMarkup(
+      createElement(IntelligenceResults, {
+        ...base,
+        selection: "ready",
+        selectedMonitorId: "breal",
+        modelsAnalyzed: 3,
+        scope: {
+          ...base.scope,
+          monitorName: "Bréal denim",
+          execution: "latest",
+          retailers: ["Bréal"],
+          status: "partial",
+        },
+      }),
+    );
+    assert.match(partialWithProducts, /No qualifying opportunities/);
+    assert.doesNotMatch(partialWithProducts, /Insufficient acquisition evidence/);
   });
 });
 

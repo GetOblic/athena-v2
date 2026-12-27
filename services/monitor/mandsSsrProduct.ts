@@ -4,7 +4,12 @@
  * SKU identity is skus[].id. Availability stays unknown.
  */
 
-import { parentNumericId } from "@/services/monitor/mandsSsrConfig";
+import {
+  mandsSsrTypeCodeForUrlClass,
+  mandsSsrUrlClassForTypeCode,
+  parseMandsSsrProductPath,
+  parentNumericId,
+} from "@/services/monitor/mandsSsrConfig";
 
 const COLOURWAY_ID = /^[1-9]\d*$/;
 const SKU_ID = /^[1-9]\d*$/;
@@ -142,6 +147,18 @@ export function parseMandsSsrProductDetails(input: {
   const numeric = parentNumericId(familyId);
   if (!numeric) return { ok: false, reason: "malformed" };
 
+  let canonicalPath = "";
+  try {
+    canonicalPath = decodeURIComponent(new URL(input.productUrl).pathname);
+  } catch {
+    return { ok: false, reason: "malformed" };
+  }
+  const urlIdentity = parseMandsSsrProductPath(canonicalPath);
+  if (!urlIdentity.ok) {
+    return { ok: false, reason: urlIdentity.kind === "unsupported" ? "unsupported_identity" : "identity_conflict" };
+  }
+  if (urlIdentity.identity.numericId !== numeric) return { ok: false, reason: "identity_conflict" };
+
   const pdpUrl = props?.pdpUrl;
   if (pdpUrl && typeof pdpUrl === "object" && !Array.isArray(pdpUrl)) {
     const productId = (pdpUrl as Record<string, unknown>).productId;
@@ -149,25 +166,31 @@ export function parseMandsSsrProductDetails(input: {
       return { ok: false, reason: "identity_conflict" };
     }
     const typeCode = (pdpUrl as Record<string, unknown>).productTypeCode;
-    if (typeof typeCode === "string" && typeCode.trim() && typeCode.trim().toLowerCase() !== "cl") {
-      return { ok: false, reason: "unsupported_identity" };
+    if (typeof typeCode === "string" && typeCode.trim()) {
+      const typeClass = mandsSsrUrlClassForTypeCode(typeCode);
+      if (!typeClass) return { ok: false, reason: "unsupported_identity" };
+      if (typeClass !== urlIdentity.identity.urlClass) return { ok: false, reason: "identity_conflict" };
+      if (typeCode.trim().toLowerCase() !== mandsSsrTypeCodeForUrlClass(urlIdentity.identity.urlClass)) {
+        return { ok: false, reason: "identity_conflict" };
+      }
     }
   }
-
-  let canonicalPath = "";
-  try {
-    canonicalPath = decodeURIComponent(new URL(input.productUrl).pathname);
-  } catch {
-    return { ok: false, reason: "malformed" };
-  }
-  if (!canonicalPath.toLowerCase().endsWith(`/p/clp${numeric}`)) return { ok: false, reason: "identity_conflict" };
 
   const navigation = record.navigation;
   if (navigation && typeof navigation === "object" && !Array.isArray(navigation)) {
     const seoUrl = (navigation as Record<string, unknown>).seoUrl;
     if (typeof seoUrl === "string" && seoUrl.trim()) {
       const seoPath = `/${seoUrl.replace(/^\/+/, "").split("?")[0]}`;
-      if (!seoPath.toLowerCase().endsWith(`/p/clp${numeric}`)) return { ok: false, reason: "identity_conflict" };
+      const seoIdentity = parseMandsSsrProductPath(seoPath);
+      if (!seoIdentity.ok) {
+        return { ok: false, reason: seoIdentity.kind === "unsupported" ? "unsupported_identity" : "identity_conflict" };
+      }
+      if (
+        seoIdentity.identity.numericId !== numeric ||
+        seoIdentity.identity.urlClass !== urlIdentity.identity.urlClass
+      ) {
+        return { ok: false, reason: "identity_conflict" };
+      }
     }
   }
 
@@ -236,7 +259,7 @@ export function parseMandsSsrProductDetails(input: {
     product: {
       productId: familyId,
       title: title.trim(),
-      productUrl: input.productUrl,
+      productUrl: `${new URL(input.productUrl).origin}${canonicalPath}`,
       imageUrl: mandsSsrImageFromHtml(input.html),
       colorIds,
       colorNames,

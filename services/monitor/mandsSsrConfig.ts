@@ -195,9 +195,74 @@ export function parentNumericId(productExternalId: string): string | null {
   return match?.[1] ?? null;
 }
 
-export function mandsSsrParentCanonicalUrl(origin: string, slug: string, parentId: string): string | null {
+export const MANDS_SSR_URL_CLASSES = ["clp", "hbp"] as const;
+
+export type MandsSsrUrlClass = (typeof MANDS_SSR_URL_CLASSES)[number];
+
+export function mandsSsrTypeCodeForUrlClass(urlClass: MandsSsrUrlClass): "cl" | "hb" {
+  return urlClass === "hbp" ? "hb" : "cl";
+}
+
+export function mandsSsrUrlClassForTypeCode(typeCode: string): MandsSsrUrlClass | null {
+  const normalized = typeCode.trim().toLowerCase();
+  if (normalized === "cl") return "clp";
+  if (normalized === "hb") return "hbp";
+  return null;
+}
+
+export type MandsSsrProductPathIdentity = {
+  slug: string;
+  numericId: string;
+  urlClass: MandsSsrUrlClass;
+};
+
+/**
+ * Class-preserving parent identity from a storefront product path.
+ * Numeric similarity alone is not identity: CLP and HBP stay distinct classes.
+ */
+export function parseMandsSsrProductPath(seoPath: string):
+  | { ok: true; identity: MandsSsrProductPathIdentity }
+  | { ok: false; kind: "unsupported" | "malformed" } {
+  const path = (seoPath.split("?")[0] ?? "").trim();
+  if (!path) return { ok: false, kind: "malformed" };
+  const supported = path.match(/^\/([^/]+)\/p\/(clp|hbp)([1-9]\d*)$/i);
+  if (supported?.[1] && supported[2] && supported[3]) {
+    return {
+      ok: true,
+      identity: {
+        slug: supported[1],
+        numericId: supported[3],
+        urlClass: supported[2].toLowerCase() as MandsSsrUrlClass,
+      },
+    };
+  }
+  if (/\/p\/ds[0-9a-f]+$/i.test(path) || /\/p\/[a-z]+[0-9a-z]+$/i.test(path)) {
+    return { ok: false, kind: "unsupported" };
+  }
+  return { ok: false, kind: "malformed" };
+}
+
+export function mandsSsrParentCanonicalUrl(
+  origin: string,
+  slug: string,
+  parentId: string,
+  urlClass: MandsSsrUrlClass = "clp",
+): string | null {
   const numeric = parentNumericId(parentId) ?? (/^[1-9]\d*$/.test(parentId) ? parentId : null);
   const cleanSlug = slug.replace(/^\/+|\/+$/g, "");
   if (!numeric || !cleanSlug || /[/?#]/.test(cleanSlug)) return null;
-  return `${origin}/${cleanSlug}/p/clp${numeric}`;
+  if (urlClass !== "clp" && urlClass !== "hbp") return null;
+  return `${origin}/${cleanSlug}/p/${urlClass}${numeric}`;
+}
+
+/** Unpaged category canonical, or that canonical plus the exact expected page query. */
+export function mandsSsrAcceptedListingCanonical(
+  canonical: string,
+  config: MandsSsrSourceConfig,
+  path: string,
+  expectedPage: number,
+): boolean {
+  const base = mandsSsrCategoryCanonicalUrl(config, path);
+  if (canonical === base) return true;
+  return Number.isInteger(expectedPage) && expectedPage >= 1 && canonical === `${base}?page=${expectedPage}`;
 }

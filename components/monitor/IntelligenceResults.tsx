@@ -284,6 +284,8 @@ export function IntelligenceResults({
   const watchingSummaryCount = executionSummary?.state === "evaluated" ? executionSummary.candidates : watching.length;
   const analyzedModels = wholeCount(modelsAnalyzed);
   const opportunityCount = wholeCount(detectedOpportunities) ?? total;
+  const insufficientAcquisition =
+    scope.status === "partial" && analyzedModels === 0 && results.length === 0;
   const listedCommercial = unmatchedCommercial.filter(
     (reading) => reading.qaFixture === true && !watching.some((item) => sameCommercialProduct(reading, item)),
   );
@@ -527,9 +529,17 @@ export function IntelligenceResults({
         </button>
       </div>
       {!loading && results.length === 0 && listedCommercial.length === 0 && picks.length === 0 && watching.length === 0 ? (
-        <div data-intelligence-empty className="rounded-[24px] border border-white/10 p-6">
-          <h3 className="text-lg font-semibold text-white">{view.emptyTitle}</h3>
-          <p className="mt-2 max-w-xl text-sm leading-6 text-white/60">{view.emptyBody}</p>
+        <div
+          data-intelligence-empty
+          data-intelligence-empty-kind={insufficientAcquisition ? "insufficient-acquisition" : "no-qualifying-opportunities"}
+          className="rounded-[24px] border border-white/10 p-6"
+        >
+          <h3 className="text-lg font-semibold text-white">
+            {insufficientAcquisition ? view.insufficientTitle : view.emptyTitle}
+          </h3>
+          <p className="mt-2 max-w-xl text-sm leading-6 text-white/60">
+            {insufficientAcquisition ? view.insufficientBody : view.emptyBody}
+          </p>
         </div>
       ) : null}
       {results.length > 0 || listedCommercial.length > 0 ? (
