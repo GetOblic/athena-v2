@@ -102,12 +102,13 @@ import {
   type WeeklyCycleGroup,
 } from "@/services/monitor/wsi/commercialProjection";
 import { weeklyReadOrganization } from "@/services/monitor/wsi/browserSfraCapabilities";
+import { resolveWholeCatalogCategoryScope } from "@/services/monitor/scoreV2/wholeCatalogScope";
 import {
   attachWeeklyEvidence,
   readWeeklyEvidence,
   weeklyRowsForExplicitEvidence,
 } from "@/services/monitor/wsi/weeklyEvidenceProvenance";
-import type { WeeklyIndicatorRecord } from "@/services/monitor/wsi/weeklyIndicator";
+import type { WeeklyIndicatorRecord, WeeklyManifestRecord } from "@/services/monitor/wsi/weeklyIndicator";
 import {
   pointInTimeBrowserProducts,
   selectedExecutionOwnsPointInTimeEvidence,
@@ -267,11 +268,12 @@ export function createMonitorService(deps: {
     await assertFullAthenaMonitorAccess(organizationId, resolvePlan);
   }
 
-  async function loadCommercialGroups(
+  async function loadWeeklyCycleGroups(
     organizationId: string,
     monitorId: string,
-    executionJobId?: string | null,
-  ): Promise<WeeklyCycleGroup[]> {
+    executionJobId: string | null | undefined,
+    mode: "commercial" | "scoreV2",
+  ): Promise<{ groups: WeeklyCycleGroup[]; commercialGroups: WeeklyCycleGroup[]; unestablishedSourceIds: string[] }> {
     const id = assertUuid(organizationId);
     await requireFull(id);
     const monitor = await store.getMonitor(id, assertUuid(monitorId));
@@ -297,10 +299,36 @@ export function createMonitorService(deps: {
       : await store.listJobs({ organizationId: id, monitorId: monitor.id, limit: 8 });
     const liveBrowserJob = liveJobs.find((job) => isBrowserCompanionJob(job)) ?? null;
     const liveBrowserObservations = liveBrowserJob ? await store.listObservations(id, liveBrowserJob.id) : [];
+    const scoreV2Facts =
+      mode === "scoreV2" && execution ? await store.listObservationFacts(id, execution.id) : [];
     const groups: WeeklyCycleGroup[] = [];
+    const commercialSourceIds = new Set(
+      monitor.configuration.sources
+        .filter((source) => categoryKeysForSelection(source.selection).length > 0)
+        .map((source) => source.sourceId),
+    );
+    const unestablishedSourceIds: string[] = [];
     for (const source of monitor.configuration.sources) {
-      const allowedCategoryKeys = categoryKeysForSelection(source.selection);
-      if (allowedCategoryKeys.length === 0) continue;
+      let allowedCategoryKeys = categoryKeysForSelection(source.selection);
+      if (allowedCategoryKeys.length === 0) {
+        if (mode !== "scoreV2" || source.selection.mode !== "whole_catalog" || !execution) continue;
+        const organizationScope = weeklyReadOrganization(source.sourceId, id);
+        const resolved = resolveWholeCatalogCategoryScope({
+          registeredSourceId: source.sourceId,
+          websiteUrl: source.websiteUrl,
+          organizationScope,
+          soleSource: monitor.configuration.sources.length === 1,
+          weeklyEvidence: readWeeklyEvidence(execution.progress),
+          facts: scoreV2Facts,
+          cursor: execution.executionCursor,
+          diagnostics: execution.progress.categoryCoverageDiagnostics,
+        });
+        if (!resolved.established) {
+          unestablishedSourceIds.push(source.sourceId);
+          continue;
+        }
+        allowedCategoryKeys = resolved.categoryKeys;
+      }
       const shared = await store.getSharedSourceByRegisteredId(source.sourceId);
       const retailer = getMonitorSource(source.sourceId)?.displayName ?? source.sourceId;
       if (ownedObservations && execution && selectedExecutionOwnsPointInTimeEvidence(execution)) {
@@ -352,8 +380,22 @@ export function createMonitorService(deps: {
       const evidenceCutoff = provenance.kind === "explicit" ? provenance.provenance.sealedAt : completedAt;
       const rowsForCycle = async (stored: WeeklyIndicatorRecord[], cycleKey: string) => {
         if (provenance.kind === "unusable") return [];
-        if (provenance.kind === "legacy") {
-          return completedAt ? stored.filter((row) => weeklyRecordEstablishedBy(row, completedAt)) : stored;
+        const sourceNamed =
+          provenance.kind === "explicit" &&
+          provenance.provenance.refs.some(
+            (item) =>
+              item.registeredSourceId === source.sourceId &&
+              item.organizationId === organizationScope,
+          );
+        // Whole-catalog executions currently seal empty weekly refs. Score V2 may
+        // still read attributable categories with the execution cutoff.
+        if (
+          provenance.kind === "legacy" ||
+          (mode === "scoreV2" && source.selection.mode === "whole_catalog" && !sourceNamed)
+        ) {
+          const cutoff = provenance.kind === "explicit" ? provenance.provenance.sealedAt : completedAt;
+          const established = cutoff ? stored.filter((row) => weeklyRecordEstablishedBy(row, cutoff)) : stored;
+          return established.filter((row) => row.categoryKeys.some((key) => allowedCategoryKeys.includes(key)));
         }
         const manifestIdByCategory = new Map<string, string | null>();
         for (const categoryKey of allowedCategoryKeys) {
@@ -418,7 +460,19 @@ export function createMonitorService(deps: {
         ),
       });
     }
-    return groups;
+    return {
+      groups,
+      commercialGroups: groups.filter((group) => commercialSourceIds.has(group.registeredSourceId)),
+      unestablishedSourceIds,
+    };
+  }
+
+  async function loadCommercialGroups(
+    organizationId: string,
+    monitorId: string,
+    executionJobId?: string | null,
+  ): Promise<WeeklyCycleGroup[]> {
+    return (await loadWeeklyCycleGroups(organizationId, monitorId, executionJobId, "commercial")).groups;
   }
 
   async function cancelOpenBrowserCompanionJob(
@@ -1455,6 +1509,50 @@ export function createMonitorService(deps: {
     /** Family ids stay on the server so picks can join V1 facts without a public identifier. */
     async readCommercialFamilyReadings(organizationId: string, monitorId: string, executionJobId?: string | null) {
       return familyReadingsFromWeeklyCycles(await loadCommercialGroups(organizationId, monitorId, executionJobId));
+    },
+
+    /**
+     * Score V2 customer-read evidence for one execution.
+     * Reuses the commercial weekly retrieval contract and loads manifests by category.
+     * It does not query per product.
+     */
+    async readScoreV2ExecutionEvidence(organizationId: string, monitorId: string, executionJobId: string) {
+      const id = assertUuid(organizationId);
+      await requireFull(id);
+      const job = await store.getJob(id, assertUuid(executionJobId));
+      if (!job || job.monitorId !== assertUuid(monitorId)) throw new MonitorOperationError("NOT_FOUND");
+      const scoreV2Load = await loadWeeklyCycleGroups(id, monitorId, job.id, "scoreV2");
+      const groups = scoreV2Load.groups;
+      const commercialGroups = scoreV2Load.commercialGroups;
+      const provenance = readWeeklyEvidence(job.progress);
+      const assessmentCutoff =
+        provenance.kind === "explicit"
+          ? provenance.provenance.sealedAt
+          : (job.completedAt ?? job.startedAt ?? job.createdAt);
+      const executionAnchor = job.completedAt ?? job.startedAt ?? job.createdAt;
+      const cycles = weeklyCycleKeys(executionAnchor);
+      const manifests: WeeklyManifestRecord[] = [];
+      for (const group of groups) {
+        const shared = await store.getSharedSourceByRegisteredId(group.registeredSourceId);
+        if (!shared) continue;
+        const organizationScope = weeklyReadOrganization(group.registeredSourceId, id);
+        for (const cycleKey of [cycles.earlier, cycles.previous, cycles.current]) {
+          for (const categoryKey of group.allowedCategoryKeys) {
+            const manifest = await store.getWeeklyManifest(shared.id, cycleKey, categoryKey, organizationScope);
+            if (manifest?.recordKind === "manifest") manifests.push(manifest);
+          }
+        }
+      }
+      return {
+        familyReadings: familyReadingsFromWeeklyCycles(commercialGroups),
+        groups,
+        manifests,
+        job,
+        assessmentCutoff,
+        evaluationTimestamp: now().toISOString(),
+        weeklyEvidence: provenance.kind === "explicit" ? provenance.provenance : null,
+        unestablishedSourceIds: scoreV2Load.unestablishedSourceIds,
+      };
     },
   };
 }

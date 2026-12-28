@@ -5,6 +5,7 @@
 
 import type { CommercialReading } from "@/lib/monitor/commercialIntelligence";
 import type { HistoricalIntelligenceEvent } from "@/lib/monitor/historicalIntelligence";
+import type { CustomerScoreV2Reading } from "@/lib/monitor/scoreV2Result";
 import { interpolateTenantMessage } from "@/lib/tenantI18n/interpolate";
 
 export const CUSTOMER_INTELLIGENCE_LEVELS = ["all", "strong_exceptional", "exceptional"] as const;
@@ -83,6 +84,8 @@ export type CustomerIntelligenceResult = {
   changes: HistoricalIntelligenceEvent[];
   /** Weekly evidence for this family. Null when this product has no compatible V2 reading. */
   commercial?: CommercialReading | null;
+  /** Optional Score V2 reading. Absent unless the customer Score V2 read gate is on. */
+  scoreV2?: CustomerScoreV2Reading;
 };
 
 export function formatOpportunityCount(count: number, singular: string, plural: string): string {

@@ -1,6 +1,8 @@
 "use client";
 
 import { BESTSELLER_SCORE_COLOR, IntelligenceProductCard, ScoreIndicator, displayedPriceLabel, type IntelligenceCardModel } from "@/components/monitor/IntelligenceProductCard";
+import { ScoreV2Indicators } from "@/components/monitor/ScoreV2Indicators";
+import type { CustomerScoreV2Reading } from "@/lib/monitor/scoreV2Result";
 import { alsoWorthWatching, commercialExplanation, validatedPopularity, type PickEntry } from "@/lib/monitor/athenaPicks";
 import { watchingRecommendation } from "@/lib/monitor/commercialLanguage";
 import { commercialReadingCategory } from "@/lib/monitor/commercialFixtures";
@@ -139,7 +141,9 @@ function readingFor(
   return findCommercialReading(readings, card);
 }
 
-function commercialOnlyCard(reading: CommercialReading, untitled: string): IntelligenceCardModel {
+type WatchingReading = CommercialReading & { scoreV2?: CustomerScoreV2Reading };
+
+function commercialOnlyCard(reading: WatchingReading, untitled: string): IntelligenceCardModel {
   const storedName = reading.catalog?.productName?.trim() || "";
   return {
     observationId: `commercial:${reading.productUrl}`,
@@ -154,6 +158,7 @@ function commercialOnlyCard(reading: CommercialReading, untitled: string): Intel
     imageUrl: reading.catalog?.imageUrl ?? null,
     score: null,
     changes: [],
+    ...(reading.scoreV2 ? { scoreV2: reading.scoreV2 } : {}),
   };
 }
 
@@ -234,7 +239,7 @@ export function IntelligenceResults({
   onMonitor?: (monitorId: string) => void;
   commercialReadings?: readonly CommercialReading[];
   analysisPicks?: readonly PickEntry[];
-  analysisWatching?: readonly CommercialReading[];
+  analysisWatching?: readonly WatchingReading[];
   /** Authoritative analyzed-model count for this execution. Never derived from the current page. */
   modelsAnalyzed?: number | null;
   /** Unfiltered qualifying opportunity count when the loaded execution already has one. */
@@ -556,6 +561,7 @@ export function IntelligenceResults({
               changeLabels={copy.changes}
               commercial={readingFor(card, commercialReadings, picks)}
               commercialCopy={copy.commercial}
+              scoreV2Copy={copy.intelligence.scoreV2}
               athenaPick={pickIds.has(card.observationId)}
               pickBadge={copy.commercial.pickBadge}
             />
@@ -572,6 +578,7 @@ export function IntelligenceResults({
               changeLabels={copy.changes}
               commercial={reading}
               commercialCopy={copy.commercial}
+              scoreV2Copy={copy.intelligence.scoreV2}
               unscoredLabel={copy.evolution.noScore}
             />
           ))}
@@ -610,6 +617,7 @@ export function IntelligenceResults({
                   changeLabels={copy.changes}
                   commercial={reading}
                   commercialCopy={copy.commercial}
+                  scoreV2Copy={copy.intelligence.scoreV2}
                   unscoredLabel={copy.commercial.popularitySignal}
                   recommendation={recommendation}
                   watchingOrder={index + 1}
@@ -846,6 +854,9 @@ function PickRow({
           <p className="text-xs leading-5 text-white/60 hyphens-none break-normal" data-pick-explanation>
             {explanation}
           </p>
+        ) : null}
+        {entry.result.scoreV2 ? (
+          <ScoreV2Indicators reading={entry.result.scoreV2} copy={copy.intelligence.scoreV2} locale={locale} compact />
         ) : null}
       </div>
       {detailHref ? (

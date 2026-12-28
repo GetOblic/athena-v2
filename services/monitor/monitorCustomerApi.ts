@@ -8,7 +8,7 @@ import { NextResponse } from "next/server";
 
 import { alsoWorthWatching, athenaPicksShortlist, validatedPopularity, type PickEntry } from "@/lib/monitor/athenaPicks";
 import { localCommercialQaReadings } from "@/lib/monitor/commercialFixtures";
-import { findCommercialReading } from "@/lib/monitor/commercialMatch";
+import { findCommercialReading, sameCommercialProduct } from "@/lib/monitor/commercialMatch";
 import { commercialJoinKey, type CommercialReading } from "@/lib/monitor/commercialIntelligence";
 import { humanCategoryLabel, resolveHistoricalCategoryLabel } from "@/lib/monitor/monitorDashboard";
 import {
@@ -82,6 +82,11 @@ import type {
   SavedMonitor,
   SharedMonitorCategory,
 } from "@/services/monitor/monitorTypes";
+import {
+  customerScoreV2FamilyKey,
+  evaluateCustomerScoreV2Batch,
+} from "@/services/monitor/scoreV2/customerRead";
+import { scoreV2CustomerReadEnabled } from "@/services/monitor/scoreV2/customerReadGate";
 
 const CATEGORY_DISCOVERY_TIMEOUT_MS = 8_000;
 const CATEGORY_DISCOVERY_LIMIT = 50;
@@ -810,11 +815,17 @@ export async function readResults(service: MonitorService, jobId: string, params
     familiesAnalyzed: job.sourceCoverage.find((coverage) => coverage.sourceId === source.sourceId)?.familiesAnalyzed ?? 0,
     selection: source.selection,
   }));
-  const familyReadings = await service.readCommercialFamilyReadings(
-    context.organizationId,
-    job.monitorId,
-    job.id,
-  );
+  const scoreV2Enabled = scoreV2CustomerReadEnabled();
+  const scoreV2Evidence = scoreV2Enabled
+    ? await service.readScoreV2ExecutionEvidence(context.organizationId, job.monitorId, job.id)
+    : null;
+  const familyReadings = scoreV2Evidence
+    ? scoreV2Evidence.familyReadings
+    : await service.readCommercialFamilyReadings(
+        context.organizationId,
+        job.monitorId,
+        job.id,
+      );
   const priceEvidenceByFamily = new Map<string, { minAmount: string; maxAmount: string; currency: string | null }>();
   for (const item of familyReadings) {
     const price = item.reading.price;
@@ -919,6 +930,28 @@ export async function readResults(service: MonitorService, jobId: string, params
   ]);
   const byId = new Map([...full, ...pickObservations].map((observation) => [observation.id, observation]));
   const scoreById = new Map(window.items.map((item) => [item.fact.id, item.score]));
+  const scoreV2ByFamily = scoreV2Evidence
+    ? evaluateCustomerScoreV2Batch({
+        assessmentCutoff: scoreV2Evidence.assessmentCutoff,
+        evaluationTimestamp: scoreV2Evidence.evaluationTimestamp,
+        organizationId: context.organizationId,
+        groups: scoreV2Evidence.groups,
+        manifests: scoreV2Evidence.manifests,
+        weeklyEvidence: scoreV2Evidence.weeklyEvidence,
+        observations: [...byId.values()],
+        families: [
+          ...[...byId.values()].map((observation) => ({
+            sourceId: observation.sourceId,
+            familyId: observation.familyId,
+          })),
+          ...watching.flatMap((reading) => {
+            const match = familyReadings.find((item) => sameCommercialProduct(item.reading, reading));
+            return match ? [{ sourceId: reading.sourceId, familyId: match.familyId }] : [];
+          }),
+        ],
+        unestablishedSourceIds: scoreV2Evidence.unestablishedSourceIds,
+      })
+    : null;
   const results = ids.flatMap((id) => {
     const observation = byId.get(id);
     const score = scoreById.get(id);
@@ -930,15 +963,26 @@ export async function readResults(service: MonitorService, jobId: string, params
       changesByObservationId.get(id) ?? [],
       familyReading,
     );
-    return [{ ...projected, commercial: readingForObservation(observation, readingByFamily, familyReadings) }];
+    const scoreV2 = scoreV2ByFamily?.get(customerScoreV2FamilyKey(observation.sourceId, observation.familyId));
+    return [
+      {
+        ...projected,
+        commercial: readingForObservation(observation, readingByFamily, familyReadings),
+        ...(scoreV2 ? { scoreV2 } : {}),
+      },
+    ];
   });
   const picks = pickSelection.flatMap((entry) => {
     const observation = byId.get(entry.result.observationId);
     if (!observation) return [];
     const familyReading = readingByFamily.get(familyKey(observation.sourceId, observation.familyId)) ?? null;
+    const scoreV2 = scoreV2ByFamily?.get(customerScoreV2FamilyKey(observation.sourceId, observation.familyId));
     return [
       {
-        result: projectDisplayedResult(observation, entry.result.score, entry.result.changes, familyReading),
+        result: {
+          ...projectDisplayedResult(observation, entry.result.score, entry.result.changes, familyReading),
+          ...(scoreV2 ? { scoreV2 } : {}),
+        },
         reading: entry.reading,
       },
     ];
@@ -960,7 +1004,14 @@ export async function readResults(service: MonitorService, jobId: string, params
     pageCount: window.pageCount,
     results,
     picks,
-    watching,
+    watching: watching.map((reading) => {
+      if (!scoreV2ByFamily) return reading;
+      const match = familyReadings.find((item) => sameCommercialProduct(item.reading, reading));
+      const scoreV2 = match
+        ? scoreV2ByFamily.get(customerScoreV2FamilyKey(reading.sourceId, match.familyId))
+        : undefined;
+      return scoreV2 ? { ...reading, scoreV2 } : reading;
+    }),
     popularityStates: popularityStatesFrom(familyReadings.map((item) => item.reading)),
     distribution,
     facets,

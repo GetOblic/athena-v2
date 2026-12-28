@@ -4,7 +4,9 @@ import { useState } from "react";
 import { Eye } from "lucide-react";
 
 import { CommercialIndicators } from "@/components/monitor/CommercialIndicators";
+import { ScoreV2Indicators } from "@/components/monitor/ScoreV2Indicators";
 import type { CommercialReading } from "@/lib/monitor/commercialIntelligence";
+import type { ScoreV2PresentationCopy } from "@/lib/monitor/scoreV2Presentation";
 import { humanCategoryLabel } from "@/lib/monitor/monitorDashboard";
 import type { CustomerIntelligenceResult, CustomerIntelligenceScore, ScoreClassificationKey } from "@/lib/monitor/intelligenceResult";
 import type { TenantMessages } from "@/lib/tenantI18n/types";
@@ -192,6 +194,7 @@ export function IntelligenceProductCard({
   pickBadge = "",
   recommendation = null,
   watchingOrder,
+  scoreV2Copy,
 }: {
   card: IntelligenceCardModel;
   copy: TenantMessages["monitor"]["intelligence"]["resultsView"];
@@ -207,6 +210,7 @@ export function IntelligenceProductCard({
   pickBadge?: string;
   recommendation?: WatchingCardRecommendation | null;
   watchingOrder?: number;
+  scoreV2Copy?: ScoreV2PresentationCopy;
 }) {
   const category = card.category ? humanCategoryLabel(card.category) : "—";
   const ranged =
@@ -285,6 +289,9 @@ export function IntelligenceProductCard({
           <div className="rounded-2xl border border-white/10 px-3 py-2">
             <CommercialIndicators reading={commercial} copy={commercialCopy} locale={locale} />
           </div>
+        ) : null}
+        {card.scoreV2 && scoreV2Copy ? (
+          <ScoreV2Indicators reading={card.scoreV2} copy={scoreV2Copy} locale={locale} />
         ) : null}
         {card.productUrl ? (
           <a
