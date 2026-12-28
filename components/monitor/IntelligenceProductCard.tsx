@@ -3,8 +3,14 @@
 import { useState } from "react";
 import { Eye } from "lucide-react";
 
+import { CommercialCardBadges, type CommercialCardFaceCopy } from "@/components/monitor/CommercialCardBadges";
 import { CommercialIndicators } from "@/components/monitor/CommercialIndicators";
+import { CataloguePositionIndicators, type CataloguePositionPresentationCopy } from "@/components/monitor/CataloguePositionIndicators";
+import { PricingIntelligenceIndicators, type PricingIntelligencePresentationCopy } from "@/components/monitor/PricingIntelligenceIndicators";
+import { ProductLifecycleIndicators, type ProductLifecyclePresentationCopy } from "@/components/monitor/ProductLifecycleIndicators";
 import { ScoreV2Indicators } from "@/components/monitor/ScoreV2Indicators";
+import { pricingIntelligenceHasDisclosure } from "@/lib/monitor/pricingIntelligence";
+import { cataloguePositionHasDisclosure } from "@/lib/monitor/cataloguePosition";
 import type { CommercialReading } from "@/lib/monitor/commercialIntelligence";
 import type { ScoreV2PresentationCopy } from "@/lib/monitor/scoreV2Presentation";
 import { humanCategoryLabel } from "@/lib/monitor/monitorDashboard";
@@ -195,6 +201,10 @@ export function IntelligenceProductCard({
   recommendation = null,
   watchingOrder,
   scoreV2Copy,
+  lifecycleCopy,
+  pricingCopy,
+  catalogueCopy,
+  cardFaceCopy,
 }: {
   card: IntelligenceCardModel;
   copy: TenantMessages["monitor"]["intelligence"]["resultsView"];
@@ -211,6 +221,10 @@ export function IntelligenceProductCard({
   recommendation?: WatchingCardRecommendation | null;
   watchingOrder?: number;
   scoreV2Copy?: ScoreV2PresentationCopy;
+  lifecycleCopy?: ProductLifecyclePresentationCopy;
+  pricingCopy?: PricingIntelligencePresentationCopy;
+  catalogueCopy?: CataloguePositionPresentationCopy;
+  cardFaceCopy?: CommercialCardFaceCopy;
 }) {
   const category = card.category ? humanCategoryLabel(card.category) : "—";
   const ranged =
@@ -227,10 +241,15 @@ export function IntelligenceProductCard({
   const summaryPrice = displayedPriceLabel(card.priceAmount, card.currency) || ranged;
   const weeklyPrice = displayedPriceLabel(commercial?.price.amount, commercial?.price.currency);
   const weeklyShowsPrice = Boolean(commercial?.price.amount);
-  const hideSummaryPrice = weeklyShowsPrice && (summaryPrice.length === 0 || summaryPrice === weeklyPrice);
+  const hideSummaryPrice =
+    !cardFaceCopy && weeklyShowsPrice && (summaryPrice.length === 0 || summaryPrice === weeklyPrice);
   const observedDate = card.observedAt ? new Date(card.observedAt) : null;
   const observedLabel = observedDate && !Number.isNaN(observedDate.getTime()) ? observedDate.toLocaleString(locale) : null;
   const integrated = recommendation != null;
+  const showLifecycle = Boolean(card.lifecycle && lifecycleCopy);
+  const showPricing = Boolean(card.pricing && pricingCopy && pricingIntelligenceHasDisclosure(card.pricing));
+  const showCatalogue = Boolean(card.catalogue && catalogueCopy && cataloguePositionHasDisclosure(card.catalogue));
+  const showSupporting = Boolean((commercial && commercialCopy) || showLifecycle || showPricing || showCatalogue);
   return (
     <article
       id={`intelligence-${card.observationId}`}
@@ -285,14 +304,55 @@ export function IntelligenceProductCard({
             ))}
           </ul>
         ) : null}
-        {commercial && commercialCopy ? (
-          <div className="rounded-2xl border border-white/10 px-3 py-2">
-            <CommercialIndicators reading={commercial} copy={commercialCopy} locale={locale} />
-          </div>
+        {cardFaceCopy ? (
+          <CommercialCardBadges
+            commercial={commercial}
+            scoreV2={card.scoreV2}
+            pricing={card.pricing}
+            copy={cardFaceCopy}
+          />
         ) : null}
         {card.scoreV2 && scoreV2Copy ? (
           <ScoreV2Indicators reading={card.scoreV2} copy={scoreV2Copy} locale={locale} />
         ) : null}
+        {showSupporting && cardFaceCopy ? (
+          <details className="rounded-2xl border border-white/10 px-3 py-2 text-xs text-white/60" data-supporting-details>
+            <summary className="cursor-pointer text-white/70">{cardFaceCopy.supportingDetails}</summary>
+            <div className="mt-2 space-y-2">
+              {commercial && commercialCopy ? (
+                <div className="rounded-2xl border border-white/10 px-3 py-2">
+                  <CommercialIndicators reading={commercial} copy={commercialCopy} locale={locale} />
+                </div>
+              ) : null}
+              {showLifecycle && card.lifecycle && lifecycleCopy ? (
+                <ProductLifecycleIndicators reading={card.lifecycle} copy={lifecycleCopy} locale={locale} />
+              ) : null}
+              {showPricing && card.pricing && pricingCopy ? (
+                <PricingIntelligenceIndicators reading={card.pricing} copy={pricingCopy} commercial={commercial} />
+              ) : null}
+              {showCatalogue && card.catalogue && catalogueCopy ? (
+                <CataloguePositionIndicators reading={card.catalogue} copy={catalogueCopy} />
+              ) : null}
+            </div>
+          </details>
+        ) : (
+          <>
+            {commercial && commercialCopy ? (
+              <div className="rounded-2xl border border-white/10 px-3 py-2">
+                <CommercialIndicators reading={commercial} copy={commercialCopy} locale={locale} />
+              </div>
+            ) : null}
+            {card.lifecycle && lifecycleCopy ? (
+              <ProductLifecycleIndicators reading={card.lifecycle} copy={lifecycleCopy} locale={locale} />
+            ) : null}
+            {card.pricing && pricingCopy ? (
+              <PricingIntelligenceIndicators reading={card.pricing} copy={pricingCopy} commercial={commercial} />
+            ) : null}
+            {card.catalogue && catalogueCopy ? (
+              <CataloguePositionIndicators reading={card.catalogue} copy={catalogueCopy} />
+            ) : null}
+          </>
+        )}
         {card.productUrl ? (
           <a
             className={`mt-auto inline-flex min-h-11 items-center text-sm font-semibold text-[#ff6600] underline decoration-[#ff6600]/50 underline-offset-4 hover:decoration-[#ff6600] ${monitorMotion} ${monitorFocus}`}

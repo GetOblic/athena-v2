@@ -93,6 +93,9 @@ export type WeeklyAssortmentFact = {
   unchanged: true | null;
 };
 
+export const WEEKLY_REFERENCE_MEANINGS = ["compare_at", "previous_price", "list_price"] as const;
+export type WeeklyReferenceMeaning = (typeof WEEKLY_REFERENCE_MEANINGS)[number];
+
 export type WeeklyPriceFact = {
   amount: string | null;
   currency: string | null;
@@ -111,6 +114,37 @@ export type WeeklyPriceFact = {
   /** Prior range ends. Absent when the prior week was a single price or had no range. */
   priorMinAmount?: string;
   priorMaxAmount?: string;
+  /**
+   * Explicit reference price observed with the selling price.
+   * Historical rows leave these absent. Missing is not a full price.
+   */
+  referenceAmount?: string;
+  referenceOrigin?: "observed" | "cached";
+  referenceMeaning?: WeeklyReferenceMeaning;
+};
+
+/**
+ * Default catalogue position from the existing default listing walk.
+ * First-seen unique product-family order. Not a popularity rank.
+ * Historical rows leave this absent.
+ */
+export type WeeklyDefaultPositionFact = {
+  scopeKey: string;
+  position: number;
+  /** Present only when the default walk completed and the unique family count is established. */
+  denominator: number | null;
+  complete: boolean;
+  acquiredAt: string;
+  defaultSortValidated: true;
+  representsVerifiedSales: false;
+};
+
+export type DefaultListingWalk = {
+  scopeKey: string;
+  acquiredAt: string;
+  complete: boolean;
+  defaultSortValidated: boolean;
+  familyIds: readonly string[];
 };
 
 export type WeeklyPriceSpan = {
@@ -133,6 +167,8 @@ export type WeeklyProductPayload = {
   variants: WeeklyVariantFact[] | null;
   popularity: WeeklyPopularityFact[] | null;
   price: WeeklyPriceFact | null;
+  /** Absent on historical rows and on retailers whose default walk is not verified. */
+  defaultPosition?: WeeklyDefaultPositionFact | null;
 };
 
 export type WeeklyManifestHold = {
@@ -589,6 +625,51 @@ export function popularityFactForFamily(
   };
 }
 
+/**
+ * First-seen unique family order from a verified default listing walk.
+ * Popularity rank and Shopify JSON order are not accepted here.
+ */
+export function defaultPositionFactForFamily(
+  walk: DefaultListingWalk,
+  familyId: string,
+): WeeklyDefaultPositionFact | null {
+  if (!walk.defaultSortValidated) return null;
+  const index = walk.familyIds.indexOf(familyId);
+  if (index < 0) return null;
+  const denominator = walk.complete ? walk.familyIds.length : null;
+  if (walk.complete && (denominator == null || denominator < 1 || index + 1 > denominator)) return null;
+  return {
+    scopeKey: walk.scopeKey,
+    position: index + 1,
+    denominator,
+    complete: walk.complete && denominator != null,
+    acquiredAt: walk.acquiredAt,
+    defaultSortValidated: true,
+    representsVerifiedSales: false,
+  };
+}
+
+export function attachWeeklyReferencePrice(
+  fact: WeeklyPriceFact,
+  input: {
+    referenceAmount: string | number | null | undefined;
+    referenceMeaning: WeeklyReferenceMeaning | null | undefined;
+    origin: "observed" | "cached" | null;
+  },
+): WeeklyPriceFact {
+  if (fact.amount == null || fact.minAmount != null || fact.maxAmount != null) return fact;
+  if (!fact.currency || !CURRENCY_CODE.test(fact.currency) || input.origin == null) return fact;
+  if (!input.referenceMeaning || !WEEKLY_REFERENCE_MEANINGS.includes(input.referenceMeaning)) return fact;
+  const referenceAmount = moneyAmount(input.referenceAmount);
+  if (!referenceAmount || Number(referenceAmount) <= 0) return fact;
+  return {
+    ...fact,
+    referenceAmount,
+    referenceOrigin: input.origin,
+    referenceMeaning: input.referenceMeaning,
+  };
+}
+
 export function comparePopularityScopes(
   prior: readonly WeeklyPopularityFact[] | null,
   current: readonly WeeklyPopularityFact[] | null,
@@ -708,6 +789,10 @@ export function weeklyProductFromObserved(input: {
   popularity: readonly WeeklyPopularityFact[] | null;
   /** Confirmed differing variant prices. Ignored when a single amount is already set. */
   priceSpan?: WeeklyPriceSpan | null;
+  /** Explicit reference price already parsed during this acquisition. */
+  referenceAmount?: string | number | null;
+  referenceMeaning?: WeeklyReferenceMeaning | null;
+  defaultPosition?: WeeklyDefaultPositionFact | null;
   prior: WeeklyProductRecord | null;
   scheduledWindowStart?: string | null;
   scheduledWindowEnd?: string | null;
@@ -735,24 +820,32 @@ export function weeklyProductFromObserved(input: {
     }),
     variants,
     popularity: input.popularity == null || input.popularity.length === 0 ? null : [...input.popularity],
-    price: applyWeeklyPriceSpan(
-      comparePrice({
-        amount: moneyAmount(input.priceAmount),
-        currency: input.currency,
-        acquiredAt: input.acquiredAt,
-        origin: "observed",
-        currentCategoryKeys: input.categoryKeys,
-        currentComplete: complete,
-        prior: input.prior,
-      }),
-      input.priceSpan ?? null,
+    price: attachWeeklyReferencePrice(
+      applyWeeklyPriceSpan(
+        comparePrice({
+          amount: moneyAmount(input.priceAmount),
+          currency: input.currency,
+          acquiredAt: input.acquiredAt,
+          origin: "observed",
+          currentCategoryKeys: input.categoryKeys,
+          currentComplete: complete,
+          prior: input.prior,
+        }),
+        input.priceSpan ?? null,
+        {
+          currency: input.currency,
+          currentCategoryKeys: input.categoryKeys,
+          currentComplete: complete,
+          prior: input.prior,
+        },
+      ),
       {
-        currency: input.currency,
-        currentCategoryKeys: input.categoryKeys,
-        currentComplete: complete,
-        prior: input.prior,
+        referenceAmount: input.referenceAmount,
+        referenceMeaning: input.referenceMeaning,
+        origin: "observed",
       },
     ),
+    ...(input.defaultPosition ? { defaultPosition: input.defaultPosition } : {}),
   };
   return stampProduct({
     ...input,
@@ -1245,6 +1338,7 @@ export function assertWeeklyRecord(record: WeeklyIndicatorRecord): void {
     }
   }
   if (price) assertWeeklyPrice(price);
+  if (record.payload.defaultPosition) assertWeeklyDefaultPosition(record.payload.defaultPosition, record);
   if (popularity) {
     for (const fact of popularity) {
       if (
@@ -1302,6 +1396,50 @@ function assertWeeklyPrice(price: WeeklyPriceFact): void {
     }
   }
   if (price.comparable && ranged && !priorRange) {
+    throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+  }
+  const referenced = price.referenceAmount != null || price.referenceOrigin != null || price.referenceMeaning != null;
+  if (referenced) {
+    if (
+      !price.referenceAmount ||
+      !moneyAmount(price.referenceAmount) ||
+      Number(price.referenceAmount) <= 0 ||
+      (price.referenceOrigin !== "observed" && price.referenceOrigin !== "cached") ||
+      !price.referenceMeaning ||
+      !WEEKLY_REFERENCE_MEANINGS.includes(price.referenceMeaning) ||
+      price.amount == null ||
+      price.minAmount != null ||
+      price.maxAmount != null ||
+      !price.currency ||
+      !CURRENCY_CODE.test(price.currency)
+    ) {
+      throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+    }
+  }
+}
+
+function assertWeeklyDefaultPosition(
+  fact: WeeklyDefaultPositionFact,
+  record: WeeklyProductRecord,
+): void {
+  if (
+    fact.defaultSortValidated !== true ||
+    fact.representsVerifiedSales !== false ||
+    !Number.isInteger(fact.position) ||
+    fact.position < 1 ||
+    typeof fact.scopeKey !== "string" ||
+    fact.scopeKey.trim() === "" ||
+    fact.scopeKey !== record.categoryKeys[0] ||
+    typeof fact.acquiredAt !== "string" ||
+    !Number.isFinite(Date.parse(fact.acquiredAt))
+  ) {
+    throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+  }
+  if (fact.complete) {
+    if (fact.denominator == null || !Number.isInteger(fact.denominator) || fact.denominator < fact.position) {
+      throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+    }
+  } else if (fact.denominator != null) {
     throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
   }
 }

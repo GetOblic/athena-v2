@@ -420,6 +420,7 @@ describe("reusable Shopify adapter and Pamela Scott", () => {
     const representative = acquired.representative;
     assert.equal(representative?.organizationId ?? null, null);
     assert.ok((acquired.payloadBytes ?? 0) <= WEEKLY_PAYLOAD_MAX_BYTES);
+    assert.equal(acquired.representative?.payload.defaultPosition ?? null, null);
     assert.equal(JSON.stringify(representative?.payload).includes("<"), false);
     const store = await lastStore();
     const publicRows = (await store.listWeeklyProductIndicators(sharedSourceId(), acquired.cycleKey, null)).filter(
@@ -446,6 +447,11 @@ describe("reusable Shopify adapter and Pamela Scott", () => {
     const gold = publicRows.find((row) => row.familyId === "103");
     assert.equal(annette?.payload.variants?.length, 3);
     assert.equal(annette?.payload.price?.amount, "69.99");
+    assert.equal(silver?.payload.price?.amount, "59.99");
+    assert.equal(silver?.payload.price?.referenceAmount, "79.99");
+    assert.equal(silver?.payload.price?.referenceMeaning, "compare_at");
+    assert.equal(silver?.payload.defaultPosition ?? null, null);
+    assert.equal(gold?.payload.price?.referenceAmount, undefined);
     assert.equal(annette?.payload.price?.currency, "EUR");
     assert.equal(annette?.payload.price?.priorAmount, null);
     assert.equal(annette?.payload.colors?.count, 2);

@@ -2,6 +2,9 @@
 
 import { BESTSELLER_SCORE_COLOR, IntelligenceProductCard, ScoreIndicator, displayedPriceLabel, type IntelligenceCardModel } from "@/components/monitor/IntelligenceProductCard";
 import { ScoreV2Indicators } from "@/components/monitor/ScoreV2Indicators";
+import type { CustomerCataloguePositionReading } from "@/lib/monitor/cataloguePosition";
+import type { CustomerProductLifecycleReading } from "@/lib/monitor/productLifecycle";
+import type { CustomerPricingIntelligenceReading } from "@/lib/monitor/pricingIntelligence";
 import type { CustomerScoreV2Reading } from "@/lib/monitor/scoreV2Result";
 import { alsoWorthWatching, commercialExplanation, validatedPopularity, type PickEntry } from "@/lib/monitor/athenaPicks";
 import { watchingRecommendation } from "@/lib/monitor/commercialLanguage";
@@ -141,7 +144,12 @@ function readingFor(
   return findCommercialReading(readings, card);
 }
 
-type WatchingReading = CommercialReading & { scoreV2?: CustomerScoreV2Reading };
+type WatchingReading = CommercialReading & {
+  scoreV2?: CustomerScoreV2Reading;
+  lifecycle?: CustomerProductLifecycleReading;
+  pricing?: CustomerPricingIntelligenceReading;
+  catalogue?: CustomerCataloguePositionReading;
+};
 
 function commercialOnlyCard(reading: WatchingReading, untitled: string): IntelligenceCardModel {
   const storedName = reading.catalog?.productName?.trim() || "";
@@ -159,6 +167,9 @@ function commercialOnlyCard(reading: WatchingReading, untitled: string): Intelli
     score: null,
     changes: [],
     ...(reading.scoreV2 ? { scoreV2: reading.scoreV2 } : {}),
+    ...(reading.lifecycle ? { lifecycle: reading.lifecycle } : {}),
+    ...(reading.pricing ? { pricing: reading.pricing } : {}),
+    ...(reading.catalogue ? { catalogue: reading.catalogue } : {}),
   };
 }
 
@@ -562,6 +573,10 @@ export function IntelligenceResults({
               commercial={readingFor(card, commercialReadings, picks)}
               commercialCopy={copy.commercial}
               scoreV2Copy={copy.intelligence.scoreV2}
+              lifecycleCopy={copy.intelligence.lifecycle}
+              pricingCopy={copy.intelligence.pricing}
+              catalogueCopy={copy.intelligence.catalogue}
+              cardFaceCopy={copy.intelligence.cardFace}
               athenaPick={pickIds.has(card.observationId)}
               pickBadge={copy.commercial.pickBadge}
             />
@@ -579,6 +594,10 @@ export function IntelligenceResults({
               commercial={reading}
               commercialCopy={copy.commercial}
               scoreV2Copy={copy.intelligence.scoreV2}
+              lifecycleCopy={copy.intelligence.lifecycle}
+              pricingCopy={copy.intelligence.pricing}
+              catalogueCopy={copy.intelligence.catalogue}
+              cardFaceCopy={copy.intelligence.cardFace}
               unscoredLabel={copy.evolution.noScore}
             />
           ))}
@@ -618,6 +637,10 @@ export function IntelligenceResults({
                   commercial={reading}
                   commercialCopy={copy.commercial}
                   scoreV2Copy={copy.intelligence.scoreV2}
+                  lifecycleCopy={copy.intelligence.lifecycle}
+                  pricingCopy={copy.intelligence.pricing}
+                  catalogueCopy={copy.intelligence.catalogue}
+                  cardFaceCopy={copy.intelligence.cardFace}
                   unscoredLabel={copy.commercial.popularitySignal}
                   recommendation={recommendation}
                   watchingOrder={index + 1}

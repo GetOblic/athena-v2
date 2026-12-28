@@ -23,7 +23,12 @@ import { readShopifyCategory } from "@/services/monitor/shopifyAdapter";
 import { shopifyCoverageDiagnostic } from "@/services/monitor/shopifyAcquisition";
 import { shopifyConfigFor } from "@/services/monitor/shopifyConfig";
 import type { ShopifyNormalizedProduct } from "@/services/monitor/shopifyProduct";
-import { readArmandThieryListing, readSolusquarePopularityListing } from "@/services/monitor/solusquareAdapter";
+import {
+  readArmandThieryListing,
+  readSolusquarePopularityListing,
+  readSolusquareSortSelection,
+  SOLUSQUARE_POPULARITY_SORT,
+} from "@/services/monitor/solusquareAdapter";
 import { parseSolusquareProduct, type SolusquareVariantReading } from "@/services/monitor/solusquareProduct";
 import type { MonitorSelection } from "@/services/monitor/monitorTypes";
 import { categoryKeyFromUrl } from "@/services/monitor/monitorWebsiteIdentity";
@@ -35,18 +40,22 @@ import {
   buildWeeklyManifest,
   isoWeekCycleKey,
   missingFamilyIds,
+  defaultPositionFactForFamily,
   popularityFactForFamily,
   sourceEligibleForWeeklyAcquisition,
   weeklyPersistencePlan,
   weeklyProductFromFailed,
   weeklyProductFromObserved,
   weeklyScopeFromDemandMonitors,
+  type DefaultListingWalk,
   type WeeklyCoverageStatus,
+  type WeeklyDefaultPositionFact,
   type WeeklyIndicatorRecord,
   type WeeklyManifestRecord,
   type PopularityWalkCards,
   type WeeklyPopularityFact,
   type WeeklyProductRecord,
+  type WeeklyReferenceMeaning,
   type WeeklyVariantFact,
 } from "@/services/monitor/wsi/weeklyIndicator";
 
@@ -124,6 +133,42 @@ export function shareFetchedProductPages(
     if (key && result.ok && result.bodyText) bodies.set(key, result);
     return result;
   };
+}
+
+function isDefaultSolusquareListingUrl(rawUrl: string): boolean {
+  try {
+    const url = new URL(rawUrl);
+    if (url.searchParams.get("tri")) return false;
+    return SOLUSQUARE_LISTING_PAGE.test(url.pathname);
+  } catch {
+    return false;
+  }
+}
+
+function listingUrlUsesPopularitySort(rawUrl: string): boolean {
+  try {
+    return new URL(rawUrl).searchParams.get("tri") === SOLUSQUARE_POPULARITY_SORT;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Default-sort confirmation uses listing responses already fetched for the walk.
+ * A popularity sort on those pages withholds C01. Missing sort markup is not a popularity sort.
+ */
+function defaultSortValidatedFromListingPages(
+  pages: readonly { url: string; finalUrl: string; bodyText: string }[],
+): boolean {
+  if (pages.length === 0) return false;
+  for (const page of pages) {
+    if (listingUrlUsesPopularitySort(page.url) || listingUrlUsesPopularitySort(page.finalUrl)) return false;
+    const selection = readSolusquareSortSelection(page.bodyText);
+    if (selection.selectedValue === SOLUSQUARE_POPULARITY_SORT || selection.hiddenValue === SOLUSQUARE_POPULARITY_SORT) {
+      return false;
+    }
+  }
+  return true;
 }
 
 function reusableResponseKey(rawUrl: string): string | null {
@@ -527,6 +572,7 @@ export async function acquireWeeklySource(input: {
       const families = new Map<string, ListedFamily>();
       let listingComplete = categoryUrl != null;
       const walks: PopularityWalkCards[] = [];
+      let defaultWalk: DefaultListingWalk | null = null;
       let shopifyDiagnostic: ReturnType<typeof shopifyCoverageDiagnostic> | null = null;
       const shopifyConfig = adapter.id === "shopify" ? shopifyConfigFor(input.registeredSourceId) : null;
       if (categoryUrl && adapter.id === "shopify") {
@@ -577,18 +623,42 @@ export async function acquireWeeklySource(input: {
         }
         if (walked.popularity) walks.push(walked.popularity);
       } else if (categoryUrl) {
+        const defaultListingPages: Array<{ url: string; finalUrl: string; bodyText: string }> = [];
+        const listingFetch: MonitorPageFetch =
+          input.registeredSourceId === "toscane"
+            ? async (page) => {
+                const result = await fetchPage(page);
+                if (result.ok && result.bodyText && isDefaultSolusquareListingUrl(page.url)) {
+                  defaultListingPages.push({
+                    url: page.url,
+                    finalUrl: result.finalUrl,
+                    bodyText: result.bodyText,
+                  });
+                }
+                return result;
+              }
+            : fetchPage;
         const listed = await enumerateCategory({
           adapter,
           categoryUrl,
           categoryKey: key,
           registrableDomain: defined.registrableDomain,
-          fetchPage,
+          fetchPage: listingFetch,
           timeoutMs,
           signal: input.signal,
         });
         if (!listed.complete) listingComplete = false;
         for (const family of listed.families) {
           if (!families.has(family.familyId)) families.set(family.familyId, family);
+        }
+        if (input.registeredSourceId === "toscane") {
+          defaultWalk = {
+            scopeKey: key,
+            acquiredAt: input.now,
+            complete: listed.complete,
+            defaultSortValidated: defaultSortValidatedFromListingPages(defaultListingPages),
+            familyIds: listed.families.map((family) => family.familyId),
+          };
         }
         walks.push(
           await readSolusquarePopularityListing({
@@ -620,6 +690,8 @@ export async function acquireWeeklySource(input: {
         let priceAmount: string | number | null = null;
         let currency: string | null = null;
         let priceSpan: { minAmount: string; maxAmount: string } | null = null;
+        let referenceAmount: string | number | null = null;
+        let referenceMeaning: WeeklyReferenceMeaning | null = null;
         let variantRows: SolusquareVariantReading[] | null = null;
         const hydrated = family.hydrated;
         if (hydrated) {
@@ -629,12 +701,20 @@ export async function acquireWeeklySource(input: {
           currency = hydrated.currency;
           priceSpan = hydrated.priceEvidence.kind === "range" ? hydrated.priceEvidence : null;
           variantRows = hydrated.variantRows;
+          if (hydrated.sharedCompareAtAmount && hydrated.sharedPriceAmount && hydrated.currency) {
+            referenceAmount = hydrated.sharedCompareAtAmount;
+            referenceMeaning = "compare_at";
+          }
         } else if (sharedPage) {
           canonicalUrl = sharedPage.canonicalUrl.startsWith("https://") ? sharedPage.canonicalUrl : family.productUrl;
           colorIds = sharedPage.payload.colors?.ids ?? null;
           priceAmount = sharedPage.payload.price?.amount ?? null;
           currency = sharedPage.payload.price?.currency ?? null;
           variantRows = variantRowsFromStored(sharedPage.payload.variants);
+          if (sharedPage.payload.price?.referenceAmount && sharedPage.payload.price.referenceMeaning) {
+            referenceAmount = sharedPage.payload.price.referenceAmount;
+            referenceMeaning = sharedPage.payload.price.referenceMeaning;
+          }
         } else {
           const page = await fetchPage({
             url: family.productUrl,
@@ -653,12 +733,19 @@ export async function acquireWeeklySource(input: {
           priceAmount = parsed.family.price;
           currency = parsed.family.currency;
           variantRows = parsed.variants;
+          if (parsed.originalPrice != null && parsed.family.currency) {
+            referenceAmount = parsed.originalPrice;
+            referenceMeaning = "previous_price";
+          }
         }
         const popularity: WeeklyPopularityFact[] = [];
         for (const walk of walks) {
           const fact = popularityFactForFamily(walk, family.familyId, adapter.id === "shopify" ? "product_card" : "color_card");
           if (fact) popularity.push(fact);
         }
+        const defaultPosition: WeeklyDefaultPositionFact | null = defaultWalk
+          ? defaultPositionFactForFamily(defaultWalk, family.familyId)
+          : null;
         observed.push({
           recordInput: {
             id: randomUUID(),
@@ -674,8 +761,11 @@ export async function acquireWeeklySource(input: {
             priceAmount,
             currency,
             priceSpan,
+            referenceAmount,
+            referenceMeaning,
             variantRows,
             popularity,
+            defaultPosition,
             prior: priorByFamily.get(family.familyId) ?? null,
             finalizedAt: input.now,
             createdAt: input.now,

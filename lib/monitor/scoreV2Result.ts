@@ -78,4 +78,12 @@ export type CustomerScoreV2Reading = {
   fingerprint: string;
   v1Fallback: boolean;
   globalNumericalRanking: null;
+  /**
+   * Read-time B02/B03 counts from existing availability-transition detection.
+   * Null when availability evolution is not qualified. Not a scoring input.
+   */
+  qualifiedAvailabilityMovement?: {
+    lossCount: number;
+    recoveryCount: number;
+  } | null;
 };

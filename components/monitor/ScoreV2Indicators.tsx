@@ -93,7 +93,7 @@ export function ScoreV2Indicators({
 
   return (
     <div
-      className="rounded-2xl border px-3 py-2"
+      className="rounded-2xl border px-3 py-1.5"
       style={
         published
           ? { borderColor: `${color}66`, background: `${color}14` }
@@ -110,7 +110,7 @@ export function ScoreV2Indicators({
         </p>
       ) : null}
       {published ? (
-        <p className="mt-0.5 text-2xl font-semibold leading-7 tracking-tight text-white" data-score-v2-value={published.displayedScore}>
+        <p className="mt-0.5 text-xl font-semibold leading-6 tracking-tight text-white" data-score-v2-value={published.displayedScore}>
           {published.displayedScore}
           <span className="ml-1 text-sm font-medium text-white/55">/ {published.scale}</span>
         </p>
@@ -120,26 +120,27 @@ export function ScoreV2Indicators({
         </p>
       )}
       <p className="mt-0.5 text-sm leading-5 text-white/80">{interpretation}</p>
-      {published ? (
-        <p className="mt-1.5 text-xs leading-4 text-white/65">
-          <span className="text-white/45">{copy.evidenceQuality}: </span>
-          {scoreV2QualityLabel(reading, copy)}
-          <span className="text-white/35"> · </span>
-          <span className="text-white/45">{copy.historicalDepth}: </span>
-          {scoreV2DepthLabel(reading, copy)}
-        </p>
-      ) : null}
       {published && freshness ? (
-        <p className="mt-0.5 text-xs leading-4 text-white/65">
+        <p className="mt-1 text-xs leading-4 text-white/65">
           <span className="text-white/45">{copy.freshness}: </span>
           {stale ? `${copy.stale} · ` : ""}
           {freshness}
         </p>
       ) : null}
-      <p className="mt-1.5 text-[11px] leading-4 text-white/45">{copy.notVerifiedSales}</p>
-      <details className="mt-1.5 text-xs text-white/60" data-score-v2-details>
+      <p className="mt-1 text-[11px] leading-4 text-white/45">{copy.notVerifiedSales}</p>
+      <details className="mt-1 text-xs text-white/60" data-score-v2-details>
         <summary className="cursor-pointer text-white/70">{copy.details}</summary>
         <ul className="mt-2 space-y-1">
+          {published ? (
+            <li>
+              {copy.evidenceQuality}: {scoreV2QualityLabel(reading, copy)}
+            </li>
+          ) : null}
+          {published ? (
+            <li>
+              {copy.historicalDepth}: {scoreV2DepthLabel(reading, copy)}
+            </li>
+          ) : null}
           {contributing.length > 0 ? (
             <li>
               {copy.contributing}: {contributing.join(" · ")}

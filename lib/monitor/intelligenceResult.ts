@@ -5,6 +5,9 @@
 
 import type { CommercialReading } from "@/lib/monitor/commercialIntelligence";
 import type { HistoricalIntelligenceEvent } from "@/lib/monitor/historicalIntelligence";
+import type { CustomerCataloguePositionReading } from "@/lib/monitor/cataloguePosition";
+import type { CustomerProductLifecycleReading } from "@/lib/monitor/productLifecycle";
+import type { CustomerPricingIntelligenceReading } from "@/lib/monitor/pricingIntelligence";
 import type { CustomerScoreV2Reading } from "@/lib/monitor/scoreV2Result";
 import { interpolateTenantMessage } from "@/lib/tenantI18n/interpolate";
 
@@ -86,6 +89,12 @@ export type CustomerIntelligenceResult = {
   commercial?: CommercialReading | null;
   /** Optional Score V2 reading. Absent unless the customer Score V2 read gate is on. */
   scoreV2?: CustomerScoreV2Reading;
+  /** E01/E02 retained observation span. Unknown fields stay null. */
+  lifecycle?: CustomerProductLifecycleReading;
+  /** D01/D02/D05/D07 retained pricing intelligence. Selling price stays on the card. */
+  pricing?: CustomerPricingIntelligenceReading;
+  /** C01 default catalogue position. Absent when the default walk is not retained. */
+  catalogue?: CustomerCataloguePositionReading;
 };
 
 export function formatOpportunityCount(count: number, singular: string, plural: string): string {

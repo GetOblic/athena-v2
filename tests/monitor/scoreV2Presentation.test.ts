@@ -145,7 +145,7 @@ describe("Score V2 presentation", () => {
     assert.match(html, /Offer and Purchasability Score/);
     assert.match(html, /data-score-v2-type="OFFER_AND_PURCHASABILITY_SCORE"/);
     assert.match(html, /data-score-v2-value="72"/);
-    assert.match(html, /text-2xl/);
+    assert.match(html, /text-xl/);
     assert.match(html, /Broad offer and purchasability/);
     assert.match(html, /Evidence quality/);
     assert.match(html, /Historical depth/);

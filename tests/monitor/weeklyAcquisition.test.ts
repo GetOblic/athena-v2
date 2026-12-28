@@ -269,10 +269,15 @@ describe("weekly acquisition path", () => {
     assert.equal(family100?.payload.assortment.comparable, false);
     assert.equal(family100?.payload.popularity?.[0]?.position, 1);
     assert.equal(family100?.payload.popularity?.[0]?.denominator, 2);
+    assert.equal(family100?.payload.defaultPosition?.position, 1);
+    assert.equal(family100?.payload.defaultPosition?.denominator, 2);
+    assert.equal(family100?.payload.defaultPosition?.complete, true);
+    assert.equal(family100?.payload.price?.referenceAmount, undefined);
     const family200 = (await store.listWeeklyProductIndicators(source.id, "2026-W50")).find(
       (record) => record.recordKind === "product" && record.familyId === "200",
     );
     assert.equal(family200?.recordKind === "product" ? family200.payload.popularity?.[0]?.position : null, 2);
+    assert.equal(family200?.recordKind === "product" ? family200.payload.defaultPosition?.position : null, 2);
     assert.ok(first.payloadBytes != null && first.payloadBytes < 12288);
     assert.equal(JSON.stringify(first.representative?.payload).includes("stock"), false);
 

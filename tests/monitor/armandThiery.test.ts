@@ -433,6 +433,7 @@ describe("Armand Thiery server integration", () => {
     assert.equal(requested.length, 2);
     assert.equal(acquired.representative?.organizationId ?? null, null);
     assert.ok((acquired.payloadBytes ?? 0) <= WEEKLY_PAYLOAD_MAX_BYTES);
+    assert.equal(acquired.representative?.payload.defaultPosition, undefined);
     assert.equal(JSON.stringify(acquired.representative?.payload).includes("<"), false);
     const publicRows = await store.listWeeklyProductIndicators(source.id, acquired.cycleKey, null);
     const privateRows = await store.listWeeklyProductIndicators(source.id, acquired.cycleKey, ORG_B);

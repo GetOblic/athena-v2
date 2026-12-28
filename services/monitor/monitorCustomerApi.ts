@@ -87,6 +87,21 @@ import {
   evaluateCustomerScoreV2Batch,
 } from "@/services/monitor/scoreV2/customerRead";
 import { scoreV2CustomerReadEnabled } from "@/services/monitor/scoreV2/customerReadGate";
+import {
+  evaluateCustomerProductLifecycleBatch,
+  productLifecycleFamilyKey,
+} from "@/services/monitor/productLifecycle";
+import type { CustomerProductLifecycleReading } from "@/lib/monitor/productLifecycle";
+import {
+  evaluateCustomerPricingIntelligenceBatch,
+  pricingIntelligenceFamilyKey,
+} from "@/services/monitor/pricingIntelligence";
+import type { CustomerPricingIntelligenceReading } from "@/lib/monitor/pricingIntelligence";
+import {
+  cataloguePositionFamilyKey,
+  evaluateCustomerCataloguePositionBatch,
+} from "@/services/monitor/cataloguePosition";
+import type { CustomerCataloguePositionReading } from "@/lib/monitor/cataloguePosition";
 
 const CATEGORY_DISCOVERY_TIMEOUT_MS = 8_000;
 const CATEGORY_DISCOVERY_LIMIT = 50;
@@ -826,6 +841,12 @@ export async function readResults(service: MonitorService, jobId: string, params
         job.monitorId,
         job.id,
       );
+  const lifecycleEvidence = scoreV2Evidence
+    ? {
+        groups: scoreV2Evidence.groups,
+        assessmentCutoff: scoreV2Evidence.assessmentCutoff,
+      }
+    : await service.readProductLifecycleEvidence(context.organizationId, job.monitorId, job.id);
   const priceEvidenceByFamily = new Map<string, { minAmount: string; maxAmount: string; currency: string | null }>();
   for (const item of familyReadings) {
     const price = item.reading.price;
@@ -952,6 +973,52 @@ export async function readResults(service: MonitorService, jobId: string, params
         unestablishedSourceIds: scoreV2Evidence.unestablishedSourceIds,
       })
     : null;
+  const lifecycleByFamily = evaluateCustomerProductLifecycleBatch({
+    assessmentCutoff: lifecycleEvidence.assessmentCutoff,
+    organizationId: context.organizationId,
+    groups: lifecycleEvidence.groups,
+    facts,
+    families: [
+      ...facts.map((fact) => ({ sourceId: fact.sourceId, familyId: fact.familyId })),
+      ...watching.flatMap((reading) => {
+        const match = familyReadings.find((item) => sameCommercialProduct(item.reading, reading));
+        return match ? [{ sourceId: reading.sourceId, familyId: match.familyId }] : [];
+      }),
+    ],
+  });
+  const lifecycleFor = (sourceId: string, familyId: string): CustomerProductLifecycleReading | undefined =>
+    lifecycleByFamily.get(productLifecycleFamilyKey(sourceId, familyId));
+  const pricingByFamily = evaluateCustomerPricingIntelligenceBatch({
+    assessmentCutoff: lifecycleEvidence.assessmentCutoff,
+    organizationId: context.organizationId,
+    groups: lifecycleEvidence.groups,
+    facts,
+    families: [
+      ...facts.map((fact) => ({ sourceId: fact.sourceId, familyId: fact.familyId })),
+      ...watching.flatMap((reading) => {
+        const match = familyReadings.find((item) => sameCommercialProduct(item.reading, reading));
+        return match ? [{ sourceId: reading.sourceId, familyId: match.familyId }] : [];
+      }),
+    ],
+  });
+  const pricingFor = (sourceId: string, familyId: string): CustomerPricingIntelligenceReading | undefined =>
+    pricingByFamily.get(pricingIntelligenceFamilyKey(sourceId, familyId));
+  const catalogueByFamily = evaluateCustomerCataloguePositionBatch({
+    assessmentCutoff: lifecycleEvidence.assessmentCutoff,
+    organizationId: context.organizationId,
+    groups: lifecycleEvidence.groups,
+    families: [
+      ...facts.map((fact) => ({ sourceId: fact.sourceId, familyId: fact.familyId })),
+      ...watching.flatMap((reading) => {
+        const match = familyReadings.find((item) => sameCommercialProduct(item.reading, reading));
+        return match ? [{ sourceId: reading.sourceId, familyId: match.familyId }] : [];
+      }),
+    ],
+  });
+  const catalogueFor = (sourceId: string, familyId: string): CustomerCataloguePositionReading | undefined => {
+    const reading = catalogueByFamily.get(cataloguePositionFamilyKey(sourceId, familyId));
+    return reading && reading.positions.length > 0 ? reading : undefined;
+  };
   const results = ids.flatMap((id) => {
     const observation = byId.get(id);
     const score = scoreById.get(id);
@@ -964,11 +1031,17 @@ export async function readResults(service: MonitorService, jobId: string, params
       familyReading,
     );
     const scoreV2 = scoreV2ByFamily?.get(customerScoreV2FamilyKey(observation.sourceId, observation.familyId));
+    const lifecycle = lifecycleFor(observation.sourceId, observation.familyId);
+    const pricing = pricingFor(observation.sourceId, observation.familyId);
+    const catalogue = catalogueFor(observation.sourceId, observation.familyId);
     return [
       {
         ...projected,
         commercial: readingForObservation(observation, readingByFamily, familyReadings),
         ...(scoreV2 ? { scoreV2 } : {}),
+        ...(lifecycle ? { lifecycle } : {}),
+        ...(pricing ? { pricing } : {}),
+        ...(catalogue ? { catalogue } : {}),
       },
     ];
   });
@@ -977,11 +1050,17 @@ export async function readResults(service: MonitorService, jobId: string, params
     if (!observation) return [];
     const familyReading = readingByFamily.get(familyKey(observation.sourceId, observation.familyId)) ?? null;
     const scoreV2 = scoreV2ByFamily?.get(customerScoreV2FamilyKey(observation.sourceId, observation.familyId));
+    const lifecycle = lifecycleFor(observation.sourceId, observation.familyId);
+    const pricing = pricingFor(observation.sourceId, observation.familyId);
+    const catalogue = catalogueFor(observation.sourceId, observation.familyId);
     return [
       {
         result: {
           ...projectDisplayedResult(observation, entry.result.score, entry.result.changes, familyReading),
           ...(scoreV2 ? { scoreV2 } : {}),
+          ...(lifecycle ? { lifecycle } : {}),
+          ...(pricing ? { pricing } : {}),
+          ...(catalogue ? { catalogue } : {}),
         },
         reading: entry.reading,
       },
@@ -1005,12 +1084,22 @@ export async function readResults(service: MonitorService, jobId: string, params
     results,
     picks,
     watching: watching.map((reading) => {
-      if (!scoreV2ByFamily) return reading;
       const match = familyReadings.find((item) => sameCommercialProduct(item.reading, reading));
-      const scoreV2 = match
-        ? scoreV2ByFamily.get(customerScoreV2FamilyKey(reading.sourceId, match.familyId))
-        : undefined;
-      return scoreV2 ? { ...reading, scoreV2 } : reading;
+      const scoreV2 =
+        scoreV2ByFamily && match
+          ? scoreV2ByFamily.get(customerScoreV2FamilyKey(reading.sourceId, match.familyId))
+          : undefined;
+      const lifecycle = match ? lifecycleFor(reading.sourceId, match.familyId) : undefined;
+      const pricing = match ? pricingFor(reading.sourceId, match.familyId) : undefined;
+      const catalogue = match ? catalogueFor(reading.sourceId, match.familyId) : undefined;
+      if (!scoreV2 && !lifecycle && !pricing && !catalogue) return reading;
+      return {
+        ...reading,
+        ...(scoreV2 ? { scoreV2 } : {}),
+        ...(lifecycle ? { lifecycle } : {}),
+        ...(pricing ? { pricing } : {}),
+        ...(catalogue ? { catalogue } : {}),
+      };
     }),
     popularityStates: popularityStatesFrom(familyReadings.map((item) => item.reading)),
     distribution,

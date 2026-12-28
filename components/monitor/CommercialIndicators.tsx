@@ -251,9 +251,23 @@ export function CommercialIndicators({
                       })}
                     </span>
                   ) : null}
-                  {direction === "up" ? <span className="mt-1 block font-medium text-[#ff6600]">↑ {item.priorPosition}</span> : null}
-                  {direction === "down" ? <span className="mt-1 block font-medium text-white/70">↓ {item.priorPosition}</span> : null}
-                  {direction === "flat" ? <span className="mt-1 block font-medium text-white/55">{item.priorPosition}</span> : null}
+                  {moved && item.priorPosition != null && item.position != null ? (
+                    <span
+                      className={`mt-1 block font-medium ${direction === "up" ? "text-[#ff6600]" : "text-white/70"}`}
+                      data-popularity-move={`${item.priorPosition}->${item.position}`}
+                    >
+                      {item.denominator != null
+                        ? interpolateTenantMessage(
+                            item.granularity === "product_card" ? copy.popularityMoveProduct : copy.popularityMove,
+                            {
+                              prior: String(item.priorPosition),
+                              position: String(item.position),
+                              denominator: String(item.denominator),
+                            },
+                          )
+                        : `${item.priorPosition} → ${item.position}`}
+                    </span>
+                  ) : null}
                 </dd>
               );
             })

@@ -156,6 +156,18 @@ function withheldCustomerReading(input: {
     fingerprint: "none",
     v1Fallback: false,
     globalNumericalRanking: null,
+    qualifiedAvailabilityMovement: null,
+  };
+}
+
+function availabilityMovementCounts(
+  eligible: boolean,
+  transitions: readonly { kind: string }[],
+): CustomerScoreV2Reading["qualifiedAvailabilityMovement"] {
+  if (!eligible) return null;
+  return {
+    lossCount: transitions.filter((item) => item.kind === "loss").length,
+    recoveryCount: transitions.filter((item) => item.kind === "recovery").length,
   };
 }
 
@@ -245,6 +257,10 @@ export function customerScoreV2Reading(input: {
     fingerprint: evaluated.evaluation.fingerprint.canonical,
     v1Fallback: evaluated.adapter.v1Fallback,
     globalNumericalRanking: null,
+    qualifiedAvailabilityMovement: availabilityMovementCounts(
+      evaluated.evaluation.familyEligibility.B02B03.eligible,
+      evaluated.evaluation.descriptiveAvailabilityTransitions,
+    ),
   };
 }
 

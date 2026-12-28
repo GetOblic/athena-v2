@@ -1512,6 +1512,28 @@ export function createMonitorService(deps: {
     },
 
     /**
+     * Retained lifecycle evidence for one execution.
+     * Reuses the existing weekly retrieval contract. It does not query per product.
+     */
+    async readProductLifecycleEvidence(organizationId: string, monitorId: string, executionJobId: string) {
+      const id = assertUuid(organizationId);
+      await requireFull(id);
+      const job = await store.getJob(id, assertUuid(executionJobId));
+      if (!job || job.monitorId !== assertUuid(monitorId)) throw new MonitorOperationError("NOT_FOUND");
+      const load = await loadWeeklyCycleGroups(id, monitorId, job.id, "scoreV2");
+      const provenance = readWeeklyEvidence(job.progress);
+      const assessmentCutoff =
+        provenance.kind === "explicit"
+          ? provenance.provenance.sealedAt
+          : (job.completedAt ?? job.startedAt ?? job.createdAt);
+      return {
+        groups: load.groups,
+        job,
+        assessmentCutoff,
+      };
+    },
+
+    /**
      * Score V2 customer-read evidence for one execution.
      * Reuses the commercial weekly retrieval contract and loads manifests by category.
      * It does not query per product.
