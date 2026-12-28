@@ -32,7 +32,12 @@ import {
   type WeeklyVariantFact,
 } from "@/services/monitor/wsi/weeklyIndicator";
 import { evaluateScoreV2 } from "@/services/monitor/scoreV2/evaluate";
-import { parseExplicitTimestamp } from "@/services/monitor/scoreV2/time";
+import {
+  explicitInstantKey,
+  parseExplicitInstant,
+  parseExplicitTimestamp,
+  sameExplicitInstant,
+} from "@/services/monitor/scoreV2/time";
 import type {
   AvailabilityEvidence,
   ColourIdentityAuthority,
@@ -156,9 +161,57 @@ export function rankingSupportForSource(registeredSourceId: string): RankingSupp
   return "unverified";
 }
 
+function alignedAcquisitionTimestamp(column: string | null, payload: string | null): string | null {
+  if (column === payload) return payload;
+  if (column != null && payload != null && sameExplicitInstant(column, payload)) return column;
+  return payload;
+}
+
+/**
+ * Score V2 reads persisted weekly rows after timestamptz mapping.
+ * Equivalent ISO representations of the same instant are aligned on a
+ * validation copy so assertWeeklyRecord can keep its remaining checks.
+ * The original record, including acquisition time, is left unchanged.
+ */
+function recordForWeeklyValidation(record: WeeklyIndicatorRecord): WeeklyIndicatorRecord {
+  if (record.recordKind !== "product") return record;
+  const acquiredAt = alignedAcquisitionTimestamp(record.acquiredAt, record.payload.acquiredAt);
+  const colors = record.payload.colors
+    ? {
+        ...record.payload.colors,
+        acquiredAt: alignedAcquisitionTimestamp(record.acquiredAt, record.payload.colors.acquiredAt) ?? record.payload.colors.acquiredAt,
+      }
+    : record.payload.colors;
+  if (acquiredAt === record.payload.acquiredAt && colors === record.payload.colors) return record;
+  return {
+    ...record,
+    payload: {
+      ...record.payload,
+      acquiredAt,
+      colors,
+    },
+  };
+}
+
+function weeklyProductTimestampsAcceptable(record: WeeklyProductRecord): boolean {
+  const column = record.acquiredAt;
+  const payload = record.payload.acquiredAt;
+  if (column == null && payload == null) return true;
+  if (column == null || payload == null) return false;
+  if (parseExplicitInstant(column) == null || parseExplicitInstant(payload) == null) return false;
+  if (!sameExplicitInstant(column, payload)) return false;
+  const colors = record.payload.colors;
+  if (record.observationOutcome === "cached" && colors) {
+    if (parseExplicitInstant(colors.acquiredAt) == null) return false;
+    if (!sameExplicitInstant(colors.acquiredAt, column)) return false;
+  }
+  return true;
+}
+
 function validRecord(record: WeeklyIndicatorRecord): boolean {
   try {
-    assertWeeklyRecord(record);
+    if (record.recordKind === "product" && !weeklyProductTimestampsAcceptable(record)) return false;
+    assertWeeklyRecord(recordForWeeklyValidation(record));
     return true;
   } catch {
     return false;
@@ -215,7 +268,16 @@ function availabilitySignature(evidence: AvailabilityEvidence): string {
 }
 
 function distinctValues(values: readonly (string | null | undefined)[]): string[] {
-  return [...new Set(values.filter((value): value is string => typeof value === "string" && value.length > 0))];
+  const seen = new Set<string>();
+  const distinct: string[] = [];
+  for (const value of values) {
+    if (typeof value !== "string" || value.length === 0) continue;
+    const key = explicitInstantKey(value) ?? `raw:${value}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    distinct.push(value);
+  }
+  return distinct;
 }
 
 function rankingFromFact(
