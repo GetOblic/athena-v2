@@ -40,9 +40,11 @@ import { acquireWeeklySource, shareFetchedProductPages } from "@/services/monito
 import {
   weeklyAcquisitionGate,
   weeklyAcquisitionSourceIds,
+  weeklyScheduleEnabled,
+  weeklyScheduledAcquisitionDue,
   type WeeklyAcquisitionGate,
 } from "@/services/monitor/wsi/weeklyAcquisitionGate";
-import { isoWeekCycleKey } from "@/services/monitor/wsi/weeklyIndicator";
+import { isoWeekCycleKey, WEEKLY_OWNERSHIP_LEASE_MS, weeklyRefusalLogFields } from "@/services/monitor/wsi/weeklyIndicator";
 
 export function bindMonitorWorkerSignals(onStop: () => void): () => void {
   const stop = () => onStop();
@@ -68,10 +70,17 @@ export async function runAthenaMonitorWorker(input: {
   /**
    * Absent or disabled keeps the worker on V1 claims only.
    * When enabled, a claimed intelligence job acquires that monitor's categories.
-   * Idle polling does not acquire.
-   * Production main() passes weeklyAcquisitionGate(). Tests do not.
+   * Idle scheduled acquisition also requires weeklySchedule.
+   * Production main() passes weeklyAcquisitionGate() and weeklyScheduleEnabled().
+   * Tests do not.
    */
   weeklyAcquisition?: WeeklyAcquisitionGate;
+  /**
+   * Absent or false keeps idle polling silent.
+   * When true with an enabled allowlist, the idle loop may run the current
+   * Paris weekly window. Manual acquisition is unchanged.
+   */
+  weeklySchedule?: boolean;
 }): Promise<void> {
   const resources = input.resources ?? createMonitorResources();
   const fetchPage = input.fetchPage ?? createMonitorPageFetch(resources);
@@ -81,6 +90,10 @@ export async function runAthenaMonitorWorker(input: {
   let sharedFetch: MonitorPageFetch = fetchPage;
   const ledgers = new Map<string, AcquisitionEconomicsLedger>();
   const settledWeekly = new Set<string>();
+  const scheduledWeekly = {
+    settled: new Set<string>(),
+    retryAt: new Map<string, number>(),
+  };
   const ledgerFor = (job: MonitorJob): AcquisitionEconomicsLedger | null => {
     const existing = ledgers.get(job.id);
     if (existing) return existing;
@@ -161,7 +174,16 @@ export async function runAthenaMonitorWorker(input: {
         break;
       }
       if (!claimed) {
-        await sleep(pollIntervalMs);
+        const scheduled = await deferredAutonomousWeeklyAcquisition({
+          weekly: input.weeklyAcquisition,
+          schedule: input.weeklySchedule === true,
+          store: input.store,
+          fetchPage,
+          now: input.now,
+          shouldStop: input.shouldStop,
+          attempted: scheduledWeekly,
+        });
+        if (!scheduled) await sleep(pollIntervalMs);
         continue;
       }
       if (claimed.disposition !== "claimed" || isTerminalMonitorStatus(claimed.job.status)) {
@@ -222,8 +244,6 @@ export async function runAthenaMonitorWorker(input: {
     if (input.closeOnStop || !input.resources) resources.close();
   }
 }
-
-const WEEKLY_OFF: WeeklyAcquisitionGate = { enabled: false, registeredSourceId: null };
 
 async function runManualWeeklyAcquisition(input: {
   weekly: WeeklyAcquisitionGate | undefined;
@@ -291,63 +311,94 @@ async function runManualWeeklyAcquisition(input: {
     } catch (error) {
       console.error("[ATHENA_MONITOR_WORKER] weekly_acquisition_failed", {
         registeredSourceId,
+        cycleKey,
         monitorId: input.job.monitorId,
+        jobId: input.job.id,
         message: error instanceof Error ? error.message : "unknown",
+        ...weeklyRefusalLogFields(error),
       });
     }
   }
 }
 
+type ScheduledWeeklyAttempt = {
+  settled: Set<string>;
+  retryAt: Map<string, number>;
+};
+
+function scheduledPassKey(registeredSourceId: string, cycleKey: string): string {
+  return `${registeredSourceId}\u0000${cycleKey}`;
+}
+
 async function runControlledWeeklyAcquisition(input: {
   weekly: WeeklyAcquisitionGate | undefined;
+  schedule?: boolean;
   store: MonitorStore;
   fetchPage: MonitorPageFetch;
   now?: () => Date;
   shouldStop: () => boolean;
-  attempted: { cycleKey: string | null };
-}): Promise<void> {
-  const weekly = input.weekly?.enabled === true && input.weekly.registeredSourceId === "toscane" ? input.weekly : WEEKLY_OFF;
-  if (!weekly.enabled || input.shouldStop()) return;
+  attempted: ScheduledWeeklyAttempt;
+}): Promise<boolean> {
+  if (input.schedule !== true || input.shouldStop()) return false;
+  const sourceIds = weeklyAcquisitionSourceIds(input.weekly);
+  if (sourceIds.length === 0) return false;
+  const instant = input.now?.() ?? new Date();
+  if (!weeklyScheduledAcquisitionDue(instant)) return false;
   let nowIso: string;
   let cycleKey: string;
   try {
-    nowIso = (input.now?.() ?? new Date()).toISOString();
+    nowIso = instant.toISOString();
     cycleKey = isoWeekCycleKey(nowIso);
   } catch {
-    input.attempted.cycleKey = "invalid";
-    return;
+    return false;
   }
-  if (input.attempted.cycleKey === cycleKey) return;
-  try {
-    const report = await acquireWeeklySource({
-      store: input.store,
-      fetchPage: input.fetchPage,
-      now: nowIso,
-      registeredSourceId: "toscane",
-      clock: () => (input.now?.() ?? new Date()).toISOString(),
-    });
-    if (!report.retryable) input.attempted.cycleKey = cycleKey;
-    console.log("[ATHENA_MONITOR_WORKER] weekly_acquisition", {
-      action: report.action,
-      reason: report.reason,
-      registeredSourceId: report.registeredSourceId,
-      cycleKey: report.cycleKey,
-      categories: report.categoryKeys.length,
-      familiesAcquired: report.familiesAcquired,
-      coverageStatus: report.coverageStatus,
-    });
-  } catch (error) {
-    console.error("[ATHENA_MONITOR_WORKER] weekly_acquisition_failed", {
-      registeredSourceId: "toscane",
-      cycleKey,
-      message: error instanceof Error ? error.message : "unknown",
-    });
+  const nowMs = instant.getTime();
+  for (const registeredSourceId of sourceIds) {
+    const passKey = scheduledPassKey(registeredSourceId, cycleKey);
+    if (input.attempted.settled.has(passKey)) continue;
+    const retryAt = input.attempted.retryAt.get(passKey);
+    if (retryAt != null && nowMs < retryAt) continue;
+    try {
+      const report = await acquireWeeklySource({
+        store: input.store,
+        fetchPage: input.fetchPage,
+        now: nowIso,
+        registeredSourceId,
+        clock: () => (input.now?.() ?? new Date()).toISOString(),
+      });
+      if (!report.retryable) {
+        input.attempted.settled.add(passKey);
+        input.attempted.retryAt.delete(passKey);
+      } else {
+        input.attempted.retryAt.set(passKey, nowMs + WEEKLY_OWNERSHIP_LEASE_MS);
+      }
+      console.log("[ATHENA_MONITOR_WORKER] weekly_acquisition", {
+        action: report.action,
+        reason: report.reason,
+        registeredSourceId: report.registeredSourceId,
+        cycleKey: report.cycleKey,
+        categories: report.categoryKeys.length,
+        familiesAcquired: report.familiesAcquired,
+        coverageStatus: report.coverageStatus,
+      });
+    } catch (error) {
+      input.attempted.retryAt.set(passKey, nowMs + WEEKLY_OWNERSHIP_LEASE_MS);
+      console.error("[ATHENA_MONITOR_WORKER] weekly_acquisition_failed", {
+        registeredSourceId,
+        cycleKey,
+        message: error instanceof Error ? error.message : "unknown",
+        ...weeklyRefusalLogFields(error),
+      });
+    }
+    return true;
   }
+  return false;
 }
 
 /**
- * Autonomous idle acquisition, preserved for V3/V4.
- * The worker loop does not call it.
+ * Autonomous idle acquisition for the current Paris weekly window.
+ * The worker loop calls it only when no customer job was claimed.
+ * One allowlisted retailer is attempted per idle iteration so the job loop can continue.
  */
 export const deferredAutonomousWeeklyAcquisition = runControlledWeeklyAcquisition;
 
@@ -447,6 +498,7 @@ async function createSupabaseMonitorWorkerRuntime(): Promise<MonitorWorkerRuntim
     resolvePlan: defaultResolveMonitorPlan,
   });
   const weeklyAcquisition = weeklyAcquisitionGate();
+  const weeklySchedule = weeklyScheduleEnabled();
   return {
     async run(shouldStop) {
       await runAthenaMonitorWorker({
@@ -455,6 +507,7 @@ async function createSupabaseMonitorWorkerRuntime(): Promise<MonitorWorkerRuntim
         shouldStop,
         closeOnStop: true,
         weeklyAcquisition,
+        weeklySchedule,
       });
     },
   };

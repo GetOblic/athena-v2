@@ -14,6 +14,7 @@ import { MonitorOperationError } from "@/services/monitor/monitorErrors";
 import { getMonitorSource } from "@/services/monitor/monitorSources";
 import type { MonitorSelection } from "@/services/monitor/monitorTypes";
 import { categoryKeyFromUrl } from "@/services/monitor/monitorWebsiteIdentity";
+import { explicitInstantKey } from "@/services/monitor/scoreV2/time";
 import type { SolusquareVariantReading } from "@/services/monitor/solusquareProduct";
 
 export const WEEKLY_INDICATOR_VERSION = 1 as const;
@@ -1203,64 +1204,143 @@ export function weeklyPersistencePlan(records: readonly WeeklyIndicatorRecord[])
   return { weeklyRecords: records, publicObservationInserts: [] };
 }
 
-function rejectPayloadKeys(value: unknown): void {
+const WEEKLY_PAYLOAD_REJECTED = "Weekly payload is not accepted.";
+const WEEKLY_FINALIZED_EXISTS = "A finalized weekly record already exists.";
+
+type WeeklyRefusalContext = {
+  registeredSourceId?: string;
+  categoryKeys?: readonly string[];
+  cycleKey?: string;
+  recordKind?: string;
+};
+
+function weeklyRefusalMetadata(
+  reason: string,
+  context?: WeeklyRefusalContext | null,
+  extra?: Record<string, unknown>,
+): Record<string, unknown> {
+  const metadata: Record<string, unknown> = { reason };
+  if (context?.registeredSourceId) metadata.registeredSourceId = context.registeredSourceId;
+  const category = context?.categoryKeys?.length === 1 ? context.categoryKeys[0] : undefined;
+  if (category) metadata.category = category;
+  if (context?.cycleKey) metadata.cycleKey = context.cycleKey;
+  if (context?.recordKind) metadata.recordKind = context.recordKind;
+  if (extra) {
+    for (const [key, value] of Object.entries(extra)) {
+      if (value !== undefined) metadata[key] = value;
+    }
+  }
+  return metadata;
+}
+
+function rejectWeeklyPayload(
+  reason: string,
+  context?: WeeklyRefusalContext | null,
+  extra?: Record<string, unknown>,
+): never {
+  throw new MonitorOperationError(
+    "CONSTRAINT_VIOLATION",
+    WEEKLY_PAYLOAD_REJECTED,
+    weeklyRefusalMetadata(reason, context, extra),
+  );
+}
+
+export function rejectOversizedWeeklyPayload(record: WeeklyIndicatorRecord): void {
+  const payloadBytes = Buffer.byteLength(JSON.stringify(record.payload));
+  if (payloadBytes > WEEKLY_PAYLOAD_MAX_BYTES) {
+    rejectWeeklyPayload("payload_too_large", record, {
+      payloadBytes,
+      payloadLimit: WEEKLY_PAYLOAD_MAX_BYTES,
+    });
+  }
+}
+
+const WEEKLY_REFUSAL_LOG_KEYS = [
+  "reason",
+  "registeredSourceId",
+  "category",
+  "cycleKey",
+  "recordKind",
+  "payloadBytes",
+  "payloadLimit",
+  "payloadKey",
+] as const;
+
+/** Safe internal fields for existing worker error logs. Omits payload content. */
+export function weeklyRefusalLogFields(error: unknown): Record<string, unknown> {
+  if (!(error instanceof MonitorOperationError) || error.metadata == null) return {};
+  const fields: Record<string, unknown> = { errorCode: error.code };
+  for (const key of WEEKLY_REFUSAL_LOG_KEYS) {
+    const value = error.metadata[key];
+    if (typeof value === "string" || typeof value === "number") fields[key] = value;
+  }
+  return fields;
+}
+
+function rejectPayloadKeys(value: unknown, context?: WeeklyRefusalContext | null): void {
   if (Array.isArray(value)) {
-    for (const item of value) rejectPayloadKeys(item);
+    for (const item of value) rejectPayloadKeys(item, context);
     return;
   }
   if (value == null || typeof value !== "object") {
     if (typeof value === "string" && value.includes("<")) {
-      throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+      rejectWeeklyPayload("payload_markup", context);
     }
     return;
   }
   for (const [key, nested] of Object.entries(value)) {
     if (FORBIDDEN_PAYLOAD_KEYS.has(key.toLowerCase())) {
-      throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+      rejectWeeklyPayload("payload_forbidden_key", context, { payloadKey: key.toLowerCase() });
     }
-    rejectPayloadKeys(nested);
+    rejectPayloadKeys(nested, context);
   }
 }
 
 export function weeklyCategoryKey(categoryKeys: readonly string[]): string {
   const key = categoryKeys.length === 1 ? categoryKeys[0] : undefined;
   if (!key) {
-    throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+    rejectWeeklyPayload("category_key_count", { categoryKeys });
   }
   return key;
 }
 
 export function assertWeeklyRecord(record: WeeklyIndicatorRecord): void {
+  const reject = (reason: string, extra?: Record<string, unknown>): never =>
+    rejectWeeklyPayload(reason, record, extra);
   if (!CYCLE_KEY.test(record.cycleKey)) {
-    throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+    reject("cycle_key");
   }
   if (record.categoryKeys.length !== 1) {
-    throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+    reject("category_key_count");
   }
   const encoded = JSON.stringify(record.payload);
-  if (Buffer.byteLength(encoded) > WEEKLY_PAYLOAD_MAX_BYTES || encoded.includes("<")) {
-    throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+  const payloadBytes = Buffer.byteLength(encoded);
+  if (payloadBytes > WEEKLY_PAYLOAD_MAX_BYTES) {
+    reject("payload_too_large", { payloadBytes, payloadLimit: WEEKLY_PAYLOAD_MAX_BYTES });
   }
-  rejectPayloadKeys(record.payload);
+  if (encoded.includes("<")) {
+    reject("payload_markup");
+  }
+  rejectPayloadKeys(record.payload, record);
   if (record.recordKind === "manifest") {
     if (record.familyId !== null || record.observationOutcome !== null) {
-      throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+      reject("manifest_identity");
     }
     if (record.payload.kind !== "manifest" || record.payload.status !== record.coverageStatus) {
-      throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+      reject("manifest_status");
     }
     if (record.coverageStatus === "open" && record.finalizedAt != null) {
-      throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+      reject("manifest_open_finalized");
     }
     if (record.coverageStatus !== "open" && record.finalizedAt == null) {
-      throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+      reject("manifest_closed_unfinalized");
     }
     if (record.payload.scopeComplete !== (record.coverageStatus === "complete")) {
-      throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+      reject("manifest_scope_complete");
     }
     if (record.payload.hold != null) {
       if (record.coverageStatus !== "open" || weeklyManifestHold(record) == null) {
-        throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+        reject("manifest_hold");
       }
     }
     const diagnostic = record.payload.coverageDiagnostic;
@@ -1276,16 +1356,16 @@ export function assertWeeklyRecord(record: WeeklyIndicatorRecord): void {
         diagnostic.pagesRead > 25 ||
         typeof diagnostic.enumeratedProductLinks !== "number"
       ) {
-        throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+        reject("manifest_coverage_diagnostic");
       }
     }
     return;
   }
   if (record.payload.kind !== "product" || record.payload.observation !== record.observationOutcome) {
-    throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+    reject("product_observation");
   }
   if (record.payload.acquiredAt !== record.acquiredAt) {
-    throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+    reject("product_acquired_at");
   }
   const { assortment, variants, popularity, price, colors } = record.payload;
   if (record.coverageStatus !== "complete") {
@@ -1313,31 +1393,31 @@ export function assertWeeklyRecord(record: WeeklyIndicatorRecord): void {
       throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Cached V1 data cannot invent an unchanged assortment.");
     }
     if (colors && colors.origin !== "cached") {
-      throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+      reject("cached_color_origin");
     }
     if (colors && colors.acquiredAt !== record.acquiredAt) {
-      throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+      reject("cached_color_acquired_at");
     }
   }
   if (variants) {
     for (const variant of variants) {
       if (!WEEKLY_VARIANT_STATES.includes(variant.state)) {
-        throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+        reject("variant_state");
       }
       if (variant.state === "CONFLICTING" && (!variant.values || variant.values.length < 2)) {
-        throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+        reject("variant_conflict_values");
       }
       if (variant.lengthId != null && !/^[A-Za-z0-9_-]{1,40}$/.test(variant.lengthId)) {
-        throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+        reject("variant_length_id");
       }
     }
   }
   if (record.observationOutcome === "conflict") {
     if (!variants?.some((variant) => variant.state === "CONFLICTING")) {
-      throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+      reject("observation_conflict");
     }
   }
-  if (price) assertWeeklyPrice(price);
+  if (price) assertWeeklyPrice(price, record);
   if (record.payload.defaultPosition) assertWeeklyDefaultPosition(record.payload.defaultPosition, record);
   if (popularity) {
     for (const fact of popularity) {
@@ -1345,28 +1425,29 @@ export function assertWeeklyRecord(record: WeeklyIndicatorRecord): void {
         (fact.granularity !== "color_card" && fact.granularity !== "product_card") ||
         fact.representsVerifiedSales !== false
       ) {
-        throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+        reject("popularity_granularity");
       }
       if (fact.granularity === "color_card" && fact.representsUniqueFamilyRank !== false) {
-        throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+        reject("popularity_color_card_rank");
       }
       if (fact.granularity === "product_card" && fact.complete && fact.representsUniqueFamilyRank !== true) {
-        throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+        reject("popularity_product_card_rank");
       }
       if (fact.granularity === "product_card" && !fact.complete && fact.representsUniqueFamilyRank !== false) {
-        throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+        reject("popularity_product_card_incomplete");
       }
       if (fact.complete && (fact.position == null || fact.denominator == null || !fact.sortValidated)) {
-        throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+        reject("popularity_complete_rank");
       }
       if (!fact.complete && fact.position != null) {
-        throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+        reject("popularity_incomplete_position");
       }
     }
   }
 }
 
-function assertWeeklyPrice(price: WeeklyPriceFact): void {
+function assertWeeklyPrice(price: WeeklyPriceFact, record: WeeklyProductRecord): void {
+  const reject = (reason: string): never => rejectWeeklyPayload(reason, record);
   const ranged = price.minAmount != null || price.maxAmount != null;
   if (ranged) {
     if (
@@ -1380,7 +1461,7 @@ function assertWeeklyPrice(price: WeeklyPriceFact): void {
       !CURRENCY_CODE.test(price.currency) ||
       price.origin !== "observed"
     ) {
-      throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+      reject("price_range");
     }
   }
   const priorRange = price.priorMinAmount != null || price.priorMaxAmount != null;
@@ -1392,11 +1473,11 @@ function assertWeeklyPrice(price: WeeklyPriceFact): void {
       !price.priorMaxAmount ||
       Number(price.priorMinAmount) >= Number(price.priorMaxAmount)
     ) {
-      throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+      reject("price_prior_range");
     }
   }
   if (price.comparable && ranged && !priorRange) {
-    throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+    reject("price_range_comparable");
   }
   const referenced = price.referenceAmount != null || price.referenceOrigin != null || price.referenceMeaning != null;
   if (referenced) {
@@ -1413,7 +1494,7 @@ function assertWeeklyPrice(price: WeeklyPriceFact): void {
       !price.currency ||
       !CURRENCY_CODE.test(price.currency)
     ) {
-      throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+      reject("price_reference");
     }
   }
 }
@@ -1422,6 +1503,7 @@ function assertWeeklyDefaultPosition(
   fact: WeeklyDefaultPositionFact,
   record: WeeklyProductRecord,
 ): void {
+  const reject = (reason: string): never => rejectWeeklyPayload(reason, record);
   if (
     fact.defaultSortValidated !== true ||
     fact.representsVerifiedSales !== false ||
@@ -1433,14 +1515,14 @@ function assertWeeklyDefaultPosition(
     typeof fact.acquiredAt !== "string" ||
     !Number.isFinite(Date.parse(fact.acquiredAt))
   ) {
-    throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+    reject("default_position");
   }
   if (fact.complete) {
     if (fact.denominator == null || !Number.isInteger(fact.denominator) || fact.denominator < fact.position) {
-      throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+      reject("default_position_denominator");
     }
   } else if (fact.denominator != null) {
-    throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
+    reject("default_position_incomplete");
   }
 }
 
@@ -1455,25 +1537,55 @@ function stableStringify(value: unknown): string {
   return JSON.stringify(value);
 }
 
+const WEEKLY_IDENTITY_TIMESTAMP_KEYS = new Set([
+  "scheduledWindowStart",
+  "scheduledWindowEnd",
+  "acquiredAt",
+  "reusedAt",
+  "priorAcquiredAt",
+  "leaseExpiresAt",
+]);
+
+function canonicalIdentityTimestamp(value: unknown): unknown {
+  if (typeof value !== "string") return value;
+  return explicitInstantKey(value) ?? value;
+}
+
+function canonicalizeIdentityTimestamps(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map((item) => canonicalizeIdentityTimestamps(item));
+  if (value != null && typeof value === "object") {
+    const canonical: Record<string, unknown> = {};
+    for (const [key, nested] of Object.entries(value as Record<string, unknown>)) {
+      canonical[key] = WEEKLY_IDENTITY_TIMESTAMP_KEYS.has(key)
+        ? canonicalIdentityTimestamp(nested)
+        : canonicalizeIdentityTimestamps(nested);
+    }
+    return canonical;
+  }
+  return value;
+}
+
 function contentIdentity(record: WeeklyIndicatorRecord): string {
-  return stableStringify({
-    organizationId: record.organizationId ?? null,
-    sourceId: record.sourceId,
-    registeredSourceId: record.registeredSourceId,
-    recordKind: record.recordKind,
-    familyId: record.familyId,
-    canonicalUrl: record.canonicalUrl,
-    cycleKey: record.cycleKey,
-    scheduledWindowStart: record.scheduledWindowStart,
-    scheduledWindowEnd: record.scheduledWindowEnd,
-    acquiredAt: record.acquiredAt,
-    reusedAt: record.reusedAt,
-    observationOutcome: record.observationOutcome,
-    coverageStatus: record.coverageStatus,
-    categoryKeys: sortedCopy(record.categoryKeys),
-    payload: record.payload,
-    finalized: record.finalizedAt != null,
-  });
+  return stableStringify(
+    canonicalizeIdentityTimestamps({
+      organizationId: record.organizationId ?? null,
+      sourceId: record.sourceId,
+      registeredSourceId: record.registeredSourceId,
+      recordKind: record.recordKind,
+      familyId: record.familyId,
+      canonicalUrl: record.canonicalUrl,
+      cycleKey: record.cycleKey,
+      scheduledWindowStart: record.scheduledWindowStart,
+      scheduledWindowEnd: record.scheduledWindowEnd,
+      acquiredAt: record.acquiredAt,
+      reusedAt: record.reusedAt,
+      observationOutcome: record.observationOutcome,
+      coverageStatus: record.coverageStatus,
+      categoryKeys: sortedCopy(record.categoryKeys),
+      payload: record.payload,
+      finalized: record.finalizedAt != null,
+    }),
+  );
 }
 
 export function decideWeeklyWrite(
@@ -1498,4 +1610,36 @@ export function decideWeeklyWrite(
       : { action: "reject" };
   }
   return { action: "update", id: existing.id };
+}
+
+export function weeklyWriteRejectReason(
+  existing: WeeklyIndicatorRecord | null,
+  incoming: WeeklyIndicatorRecord,
+): "finalized_identity_mismatch" | "finalized_content_conflict" | "weekly_write_conflict" {
+  if (
+    existing &&
+    (weeklyRecordOrganization(existing) !== weeklyRecordOrganization(incoming) ||
+      existing.sourceId !== incoming.sourceId ||
+      existing.cycleKey !== incoming.cycleKey ||
+      existing.recordKind !== incoming.recordKind ||
+      existing.familyId !== incoming.familyId ||
+      existing.categoryKeys.join("\u0000") !== incoming.categoryKeys.join("\u0000"))
+  ) {
+    return "finalized_identity_mismatch";
+  }
+  if (existing?.finalizedAt != null && contentIdentity(existing) !== contentIdentity(incoming)) {
+    return "finalized_content_conflict";
+  }
+  return "weekly_write_conflict";
+}
+
+export function rejectWeeklyWrite(
+  existing: WeeklyIndicatorRecord | null,
+  incoming: WeeklyIndicatorRecord,
+): never {
+  throw new MonitorOperationError(
+    "CONSTRAINT_VIOLATION",
+    WEEKLY_FINALIZED_EXISTS,
+    weeklyRefusalMetadata(weeklyWriteRejectReason(existing, incoming), incoming),
+  );
 }

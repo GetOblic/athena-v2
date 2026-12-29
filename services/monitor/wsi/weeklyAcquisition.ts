@@ -34,8 +34,8 @@ import type { MonitorSelection } from "@/services/monitor/monitorTypes";
 import { categoryKeyFromUrl } from "@/services/monitor/monitorWebsiteIdentity";
 import {
   WEEKLY_OWNERSHIP_LEASE_MS,
-  WEEKLY_PAYLOAD_MAX_BYTES,
   assertWeeklyRecord,
+  rejectOversizedWeeklyPayload,
   buildMissingProductRecord,
   buildWeeklyManifest,
   isoWeekCycleKey,
@@ -832,9 +832,7 @@ export async function acquireWeeklySource(input: {
 
       const fresh = products.filter((record) => !keptByFamily.has(record.familyId));
       for (const record of fresh) {
-        if (payloadBytes(record) > WEEKLY_PAYLOAD_MAX_BYTES) {
-          throw new MonitorOperationError("CONSTRAINT_VIOLATION", "Weekly payload is not accepted.");
-        }
+        rejectOversizedWeeklyPayload(record);
         assertWeeklyRecord(record);
       }
       for (const record of fresh) {

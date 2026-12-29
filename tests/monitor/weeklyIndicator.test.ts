@@ -121,7 +121,9 @@ describe("weekly indicator foundation", () => {
     }
     assert.match(backlog, /No implementation and no recurring collection/);
     const worker = readFileSync("workers/athenaMonitorWorker.ts", "utf8");
-    assert.match(worker, /registeredSourceId: "toscane"/);
+    assert.match(worker, /weeklyAcquisitionGate\(\)/);
+    assert.match(worker, /weeklyAcquisitionSourceIds/);
+    assert.doesNotMatch(worker, /registeredSourceId: "toscane"/);
     assert.doesNotMatch(
       worker,
       /COLOR_EXPANSION|AVAILABILITY_LOSS|NOVELTY_POSITION|COMPOSITION_EVOLUTION|DESCRIPTION_EVOLUTION/,

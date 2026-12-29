@@ -39,6 +39,7 @@ import {
   assertWeeklyRecord,
   decideWeeklyCycleClaim,
   decideWeeklyWrite,
+  rejectWeeklyWrite,
   releaseWeeklyManifestHold,
   weeklyCategoryKey,
   WEEKLY_OWNERSHIP_MAX_ATTEMPTS,
@@ -1049,7 +1050,7 @@ export async function createSupabaseMonitorStore(client?: SupabaseLike): Promise
       const existing = await readWeeklyIndicator(supabase, record);
       const decision = decideWeeklyWrite(existing, record);
       if (decision.action === "reject") {
-        throw new MonitorOperationError("CONSTRAINT_VIOLATION", "A finalized weekly record already exists.");
+        rejectWeeklyWrite(existing, record);
       }
       if (decision.action === "keep" && existing) {
         return { record: existing, created: false, replaced: false };
@@ -1070,7 +1071,7 @@ export async function createSupabaseMonitorStore(client?: SupabaseLike): Promise
           const raced = await readWeeklyIndicator(supabase, next);
           const retry = decideWeeklyWrite(raced, next);
           if (retry.action === "keep" && raced) return { record: raced, created: false, replaced: false };
-          throw new MonitorOperationError("CONSTRAINT_VIOLATION", "A finalized weekly record already exists.");
+          rejectWeeklyWrite(raced, next);
         }
         return { record: mapWeeklyIndicator(row), created: false, replaced: true };
       }
@@ -1083,7 +1084,7 @@ export async function createSupabaseMonitorStore(client?: SupabaseLike): Promise
         const raced = await readWeeklyIndicator(supabase, record);
         const retry = decideWeeklyWrite(raced, record);
         if (retry.action === "keep" && raced) return { record: raced, created: false, replaced: false };
-        throw new MonitorOperationError("CONSTRAINT_VIOLATION", "A finalized weekly record already exists.");
+        rejectWeeklyWrite(raced, record);
       }
       if (inserted.error) raise(inserted.error);
       const row = readMonitorRpcRow(inserted.data);

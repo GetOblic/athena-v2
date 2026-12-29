@@ -69,6 +69,7 @@ import {
   assertWeeklyRecord,
   decideWeeklyCycleClaim,
   decideWeeklyWrite,
+  rejectWeeklyWrite,
   releaseWeeklyManifestHold,
   weeklyCategoryKey,
   WEEKLY_OWNERSHIP_MAX_ATTEMPTS,
@@ -1120,7 +1121,7 @@ export function createMemoryMonitorStore(deps?: {
         ) ?? null;
       const decision = decideWeeklyWrite(existing, record);
       if (decision.action === "reject") {
-        throw new MonitorOperationError("CONSTRAINT_VIOLATION", "A finalized weekly record already exists.");
+        rejectWeeklyWrite(existing, record);
       }
       if (decision.action === "keep" && existing) {
         return { record: clone(existing), created: false, replaced: false };
