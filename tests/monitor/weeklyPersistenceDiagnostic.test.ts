@@ -127,6 +127,7 @@ describe("weekly persistence refusal diagnostics", () => {
     assert.equal(error.metadata?.reason, "payload_too_large");
     assert.equal(error.metadata?.payloadBytes, payloadBytes);
     assert.equal(error.metadata?.payloadLimit, WEEKLY_PAYLOAD_MAX_BYTES);
+    assert.equal(error.metadata?.payloadLimit, 32768);
   });
 
   it("classifies finalized-record identity mismatch separately from content conflict", async () => {

@@ -21,6 +21,7 @@ import { normalizeSupportedWebsite } from "../../services/monitor/monitorWebsite
 import { categoryKeyFromUrl } from "../../services/monitor/monitorWebsiteIdentity";
 import { acquireWeeklySource } from "../../services/monitor/wsi/weeklyAcquisition";
 import {
+  WEEKLY_PAYLOAD_MAX_BYTES,
   buildWeeklyManifest,
   weeklyProductFromCachedV1,
   weeklyProductFromObserved,
@@ -278,7 +279,7 @@ describe("weekly acquisition path", () => {
     );
     assert.equal(family200?.recordKind === "product" ? family200.payload.popularity?.[0]?.position : null, 2);
     assert.equal(family200?.recordKind === "product" ? family200.payload.defaultPosition?.position : null, 2);
-    assert.ok(first.payloadBytes != null && first.payloadBytes < 12288);
+    assert.ok(first.payloadBytes != null && first.payloadBytes < WEEKLY_PAYLOAD_MAX_BYTES);
     assert.equal(JSON.stringify(first.representative?.payload).includes("stock"), false);
 
     const againRequested: string[] = [];
@@ -467,12 +468,15 @@ describe("weekly acquisition path", () => {
     assert.doesNotMatch(readFileSync("ecosystem.monitor-worker.config.cjs", "utf8"), /ATHENA_MONITOR_WEEKLY_SCHEDULE/);
     assert.doesNotMatch(readFileSync("ecosystem.config.cjs", "utf8"), /ATHENA_MONITOR_WEEKLY_SCHEDULE/);
     const sql = readFileSync("supabase/migrations/20261209170000_create_athena_monitor_weekly_indicators.sql", "utf8");
+    const capacitySql = readFileSync("supabase/migrations/20261230143000_increase_weekly_payload_limit.sql", "utf8");
     assert.match(sql, /revoke all on table athena_monitor_weekly_indicators from authenticated/);
     assert.match(sql, /p_payload is not null/);
     assert.match(sql, /grant select, insert, update on table athena_monitor_weekly_indicators to service_role/);
     assert.doesNotMatch(sql, /grant all on table athena_monitor_weekly_indicators/i);
     assert.match(sql, /weekly indicator records are not deleted/);
     assert.match(sql, /octet_length\(p_payload::text\) <= 12288/);
+    assert.match(capacitySql, /octet_length\(p_payload::text\) <= 32768/);
+    assert.doesNotMatch(capacitySql, /octet_length\(p_payload::text\) <= 12288/);
     assert.match(sql, /athena_monitor_weekly_indicators_manifest_uidx/);
     assert.match(sql, /athena_monitor_weekly_indicators_product_uidx/);
     assert.match(sql, /finalized weekly indicator records are immutable/);

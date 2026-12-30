@@ -55,6 +55,7 @@ SQL
 psql_q -f "$ROOT/supabase/migrations/20261209170000_create_athena_monitor_weekly_indicators.sql"
 psql_q -f "$ROOT/supabase/migrations/20261209201500_restrict_weekly_indicator_service_role.sql"
 psql_q -f "$ROOT/supabase/migrations/20261209214500_weekly_indicator_category_identity.sql"
+psql_q -f "$ROOT/supabase/migrations/20261230143000_increase_weekly_payload_limit.sql"
 
 echo "Inserting synthetic public Toscane rows before the organization migration."
 psql_q <<'SQL'

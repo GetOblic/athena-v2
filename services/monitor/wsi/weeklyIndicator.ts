@@ -18,7 +18,7 @@ import { explicitInstantKey } from "@/services/monitor/scoreV2/time";
 import type { SolusquareVariantReading } from "@/services/monitor/solusquareProduct";
 
 export const WEEKLY_INDICATOR_VERSION = 1 as const;
-export const WEEKLY_PAYLOAD_MAX_BYTES = 12288;
+export const WEEKLY_PAYLOAD_MAX_BYTES = 32768;
 /** One source/week execution. A dead process can be replaced after this lease. */
 export const WEEKLY_OWNERSHIP_LEASE_MS = 15 * 60 * 1000;
 /** Fetching attempts for one open cycle. The next claim closes the cycle without scraping. */

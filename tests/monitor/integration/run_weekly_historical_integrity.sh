@@ -60,6 +60,7 @@ psql_q -f "$ROOT/supabase/migrations/20261209201500_restrict_weekly_indicator_se
 psql_q -f "$ROOT/supabase/migrations/20261209214500_weekly_indicator_category_identity.sql"
 psql_q -f "$ROOT/supabase/migrations/20261210145000_weekly_indicator_organization_scope.sql"
 psql_q -f "$ROOT/supabase/migrations/20261210191500_browser_observation_enrichment.sql"
+psql_q -f "$ROOT/supabase/migrations/20261230143000_increase_weekly_payload_limit.sql"
 
 shopify="$(psql_q -tA -c "select position('shopify' in pg_get_constraintdef(oid)) > 0 from pg_constraint where conname = 'athena_monitor_sources_identity_chk'")"
 if [ "$shopify" != "t" ]; then
