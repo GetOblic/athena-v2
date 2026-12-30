@@ -207,18 +207,18 @@ describe("M9.7A commercial card presentation", () => {
       ["position-improvement", "colour-breadth", "variant-availability"],
     );
     const html = renderCard({ scoreV2: score() });
-    assert.match(html, /Popularity rank 8 → 4/);
+    assert.match(html, /Product popularity rank 8 → 4/);
     assert.doesNotMatch(html, /No qualified commercial badge/);
     assert.match(html, /data-supporting-details/);
-    assert.match(html, /Supporting details/);
+    assert.match(html, /Commercial insights/);
     assert.match(html, /Athena Pick/);
     assert.match(html, /Athena Bestseller Score/);
     assert.match(html, /49.00 EUR/);
-    assert.match(html, /Open product/);
+    assert.match(html, /View retailer product/);
     const face = html.slice(0, html.indexOf("data-supporting-details"));
     assert.doesNotMatch(face, /data-metric-tile="breadth"/);
     assert.match(html, /data-metric-tile="breadth"/);
-    assert.match(html, /Product card 8 → 4 of 80/);
+    assert.match(html, /Product popularity rank 8 → 4 of 80/);
     assert.doesNotMatch(html, /↑ 8/);
   });
 
@@ -277,9 +277,9 @@ describe("M9.7A commercial card presentation", () => {
         qualifiedAvailabilityMovement: null,
       }),
     });
-    assert.match(html, /Colour-card rank 12 of 80/);
-    assert.doesNotMatch(html, /Popularity rank 12/);
-    assert.doesNotMatch(html, /Popularity rank 15 → 12/);
+    assert.match(html, /12th of 80 colour listings/);
+    assert.doesNotMatch(html, /Product popularity rank 12/);
+    assert.doesNotMatch(html, /Product popularity rank 15 → 12/);
   });
 
   it("uses actual assortment, availability and price values and skips fabricated percents", () => {
@@ -341,7 +341,8 @@ describe("M9.7A commercial card presentation", () => {
         observedAt: en.monitor.results.observedAt,
         changeLabels: en.monitor.changes,
         commercial: commercial({
-          assortment: { status: "changed", added: 2, removed: 0 },
+          assortment: { status: "changed", added: 6, removed: 0 },
+          colourEvolution: { status: "qualified", added: 1, removed: 0 },
           availability: {
             confirmedInventory: false,
             state: "observed",
@@ -370,10 +371,11 @@ describe("M9.7A commercial card presentation", () => {
         cardFaceCopy: en.monitor.intelligence.cardFace,
       }),
     );
-    assert.match(html, /2 variants became unavailable/);
-    assert.match(html, /Price 79.00 EUR → 59.00 EUR/);
+    assert.match(html, /2 product options became unavailable/);
+    assert.match(html, /Price €79\.00 → €59\.00/);
     assert.doesNotMatch(html, /Price −25%/);
-    assert.match(html, /\+2 colours/);
+    assert.match(html, /1 colour added/);
+    assert.doesNotMatch(html, /\+6 colours/);
     const badges = html.match(/data-commercial-card-badge="/g) ?? [];
     assert.equal(badges.length, 3);
   });
@@ -423,8 +425,8 @@ describe("M9.7A commercial card presentation", () => {
       }),
     });
     assert.match(html, /4 colours/);
-    assert.match(html, /8 of 8 variants available/);
-    assert.match(html, /Colour-card rank 15 of 80/);
+    assert.match(html, /8\/8 options available/);
+    assert.match(html, /15th of 80 colour listings/);
     assert.doesNotMatch(html, /No qualified commercial badge/);
   });
 
@@ -449,7 +451,7 @@ describe("M9.7A commercial card presentation", () => {
     });
     assert.doesNotMatch(html, /data-commercial-card-badges/);
     assert.doesNotMatch(html, /No qualified commercial badge/);
-    assert.match(html, /Missing evidence/);
+    assert.match(html, /Information unavailable/);
   });
 
   it("keeps a single observation from presenting a 0-day span", () => {
@@ -464,7 +466,7 @@ describe("M9.7A commercial card presentation", () => {
         locale: "en",
       }),
     );
-    assert.match(html, /Observed span/);
+    assert.match(html, /Tracking period/);
     assert.match(html, /Unknown/);
     assert.doesNotMatch(html, /0 days/);
   });
@@ -474,14 +476,14 @@ describe("M9.7A commercial card presentation", () => {
     for (const copy of copies) {
       assert.equal(typeof copy.intelligence.cardFace.supportingDetails, "string");
       assert.equal(copy.intelligence.cardFace.popularityRankMove.includes("{prior}"), true);
-      assert.equal(copy.intelligence.cardFace.colourCardRank.includes("{position}"), true);
+      assert.equal(copy.intelligence.cardFace.colourCardRank.includes("{ordinal}"), true);
     }
-    assert.equal(monitorCopyEn.intelligence.cardFace.supportingDetails, "Supporting details");
+    assert.equal(monitorCopyEn.intelligence.cardFace.supportingDetails, "Commercial insights");
     assert.notEqual(monitorCopyFr.intelligence.cardFace.supportingDetails, monitorCopyEn.intelligence.cardFace.supportingDetails);
 
     const french = renderCard({ scoreV2: score(), localeCopy: fr });
-    assert.match(french, /Rang de popularité 8 → 4/);
-    assert.match(french, /Détails complémentaires/);
+    assert.match(french, /Position de popularité du produit 8 → 4/);
+    assert.match(french, /Informations commerciales/);
     assert.match(french, /Score de signal commercial/);
 
     const offer = renderCard({
@@ -500,14 +502,14 @@ describe("M9.7A commercial card presentation", () => {
         },
       }),
     });
-    assert.match(offer, /Offer and Purchasability Score/);
+    assert.match(offer, /Offer &amp; Purchasability Score/);
     assert.match(offer, /#5eead4/);
-    assert.match(offer, /Commercial Signal Score|Offer and Purchasability Score/);
+    assert.match(offer, /Commercial Signal Score|Offer &amp; Purchasability Score/);
     const ranked = renderCard({ scoreV2: score() });
     assert.match(ranked, /#ff6600/);
     assert.match(ranked, /Pronounced commercial signal/);
-    assert.match(ranked, /Observation freshness/);
-    assert.match(ranked, /Score details/);
+    assert.match(ranked, /Last observed/);
+    assert.match(ranked, /Understand this score/);
   });
 
   it("preserves results selection controls when the compact card is used", () => {
@@ -554,8 +556,8 @@ describe("M9.7A commercial card presentation", () => {
     );
     assert.match(html, /data-intelligence-list/);
     assert.match(html, /data-reset-filters/);
-    assert.match(html, /Popularity rank 8 → 4/);
-    assert.match(html, /Supporting details/);
+    assert.match(html, /Product popularity rank 8 → 4/);
+    assert.match(html, /Commercial insights/);
     assert.match(html, /Athena Bestseller Score/);
   });
 });

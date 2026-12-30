@@ -9,6 +9,7 @@
 
 import type {
   CustomerPriceAmount,
+  CustomerPriceIncrease,
   CustomerPriceReduction,
   CustomerPriceRestoration,
   CustomerPricingIntelligenceReading,
@@ -64,6 +65,7 @@ const UNKNOWN: CustomerPricingIntelligenceReading = {
   referenceMeaning: null,
   reduction: null,
   restoration: null,
+  increase: null,
   fullPricePersistence: null,
 };
 
@@ -293,6 +295,49 @@ function reductionOf(points: readonly PricePoint[]): CustomerPriceReduction | nu
   return null;
 }
 
+function increased(prior: CustomerPriceAmount, current: CustomerPriceAmount): boolean {
+  if (prior.kind !== current.kind || prior.currency !== current.currency) return false;
+  if (prior.kind === "single" && current.kind === "single") {
+    const priorCents = priceCents(prior.amount);
+    const currentCents = priceCents(current.amount);
+    return priorCents != null && currentCents != null && currentCents > priorCents;
+  }
+  if (prior.kind === "range" && current.kind === "range") {
+    const priorMin = priceCents(prior.minAmount);
+    const priorMax = priceCents(prior.maxAmount);
+    const currentMin = priceCents(current.minAmount);
+    const currentMax = priceCents(current.maxAmount);
+    return (
+      priorMin != null &&
+      priorMax != null &&
+      currentMin != null &&
+      currentMax != null &&
+      currentMin >= priorMin &&
+      currentMax >= priorMax &&
+      (currentMin > priorMin || currentMax > priorMax)
+    );
+  }
+  return false;
+}
+
+function increaseOf(points: readonly PricePoint[]): CustomerPriceIncrease | null {
+  const genuine = points.filter((point) => point.genuine).sort((left, right) => left.ms - right.ms || left.observedAt.localeCompare(right.observedAt));
+  if (genuine.length < 2) return null;
+  const current = genuine[genuine.length - 1]!;
+  for (let index = genuine.length - 2; index >= 0; index -= 1) {
+    const prior = genuine[index]!;
+    if (!comparablePair(prior, current)) continue;
+    if (!increased(prior.price, current.price)) return null;
+    return {
+      prior: prior.price,
+      current: current.price,
+      priorObservedAt: prior.observedAt,
+      currentObservedAt: current.observedAt,
+    };
+  }
+  return null;
+}
+
 function restorationOf(points: readonly PricePoint[]): CustomerPriceRestoration | null {
   const genuine = points.filter((point) => point.genuine).sort((left, right) => left.ms - right.ms || left.observedAt.localeCompare(right.observedAt));
   if (genuine.length < 3) return null;
@@ -378,14 +423,17 @@ export function customerPricingIntelligenceReading(input: {
   const latest = latestPoint([...weeklyPoints, ...factPoints]);
   if (!latest) return UNKNOWN;
 
+  const restoration = restorationOf(movementPoints);
+  const reduction = reductionOf(movementPoints);
   return {
     selling: latest.price,
     sellingObservedAt: latest.observedAt,
     sellingOrigin: latest.origin,
     reference: latest.reference,
     referenceMeaning: latest.referenceMeaning,
-    reduction: reductionOf(movementPoints),
-    restoration: restorationOf(movementPoints),
+    reduction,
+    restoration,
+    increase: restoration || reduction ? null : increaseOf(movementPoints),
     fullPricePersistence: fullPricePersistenceOf(movementPoints),
   };
 }

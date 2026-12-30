@@ -29,7 +29,11 @@ import {
   readSolusquareSortSelection,
   SOLUSQUARE_POPULARITY_SORT,
 } from "@/services/monitor/solusquareAdapter";
-import { parseSolusquareProduct, type SolusquareVariantReading } from "@/services/monitor/solusquareProduct";
+import {
+  parseSolusquareProduct,
+  type SolusquareColourReading,
+  type SolusquareVariantReading,
+} from "@/services/monitor/solusquareProduct";
 import type { MonitorSelection } from "@/services/monitor/monitorTypes";
 import { categoryKeyFromUrl } from "@/services/monitor/monitorWebsiteIdentity";
 import {
@@ -46,7 +50,11 @@ import {
   weeklyPersistencePlan,
   weeklyProductFromFailed,
   weeklyProductFromObserved,
+  weeklyOptionalEnrichmentLogFields,
+  weeklyCapacityLogFields,
   weeklyScopeFromDemandMonitors,
+  qualifyWeeklyRecordForPersistence,
+  type WeeklyOptionalEnrichmentDiagnostic,
   type DefaultListingWalk,
   type WeeklyCoverageStatus,
   type WeeklyDefaultPositionFact,
@@ -96,6 +104,7 @@ export type WeeklyAcquisitionReport = {
   payloadBytes: number | null;
   maxPayloadBytes: number | null;
   publicObservationInserts: number;
+  optionalEnrichmentDiagnostics: WeeklyOptionalEnrichmentDiagnostic[];
 };
 
 type ListedFamily = { familyId: string; productUrl: string; hydrated?: ShopifyNormalizedProduct };
@@ -244,8 +253,10 @@ function summarize(
     | "payloadBytes"
     | "maxPayloadBytes"
     | "publicObservationInserts"
+    | "optionalEnrichmentDiagnostics"
   >,
   products: readonly WeeklyProductRecord[],
+  optionalEnrichmentDiagnostics: readonly WeeklyOptionalEnrichmentDiagnostic[] = [],
 ): WeeklyAcquisitionReport {
   const acquired = products.filter(
     (record) => record.observationOutcome === "observed" || record.observationOutcome === "conflict",
@@ -261,6 +272,7 @@ function summarize(
     payloadBytes: representative ? payloadBytes(representative) : null,
     maxPayloadBytes: sizes.length > 0 ? Math.max(...sizes) : null,
     publicObservationInserts: weeklyPersistencePlan(products).publicObservationInserts.length,
+    optionalEnrichmentDiagnostics: [...optionalEnrichmentDiagnostics],
   };
 }
 
@@ -347,6 +359,7 @@ function variantRowsFromStored(facts: readonly WeeklyVariantFact[] | null): Solu
         colorId: fact.colorId,
         explicitUnavailable: state === "UNAVAILABLE" ? true : state === "AVAILABLE" ? false : null,
         hidden: false,
+        ...(fact.size ? { size: fact.size } : {}),
       });
     }
   }
@@ -382,6 +395,7 @@ export async function acquireWeeklySource(input: {
   const ownerId = randomUUID();
   const clock = input.clock ?? (() => new Date().toISOString());
   const requests: string[] = [];
+  const optionalEnrichmentDiagnostics: WeeklyOptionalEnrichmentDiagnostic[] = [];
   let heldKey: string | null = null;
   let renewOwnership: () => Promise<void> = async () => undefined;
   const fetchPage: MonitorPageFetch = async (page) => {
@@ -475,7 +489,7 @@ export async function acquireWeeklySource(input: {
     const observed = rows.some(
       (record) => record.observationOutcome === "observed" || record.observationOutcome === "conflict",
     );
-    const next = buildWeeklyManifest({
+    const built = buildWeeklyManifest({
       id: manifest.id,
       sourceId,
       registeredSourceId: input.registeredSourceId,
@@ -486,9 +500,10 @@ export async function acquireWeeklySource(input: {
       finalizedAt: input.now,
       createdAt: manifest.createdAt,
     });
+    const next = qualifyWeeklyRecordForPersistence(built).record;
     try {
       const saved = await input.store.saveWeeklyIndicator(next);
-      return saved.record.recordKind === "manifest" ? saved.record : next;
+      return saved.record.recordKind === "manifest" ? saved.record : built;
     } catch (error) {
       if (error instanceof MonitorOperationError && error.code === "CONSTRAINT_VIOLATION") {
         const current = await input.store.getWeeklyManifest(sourceId, cycleKey, key);
@@ -687,6 +702,8 @@ export async function acquireWeeklySource(input: {
         const sharedPage = sharedByFamily.get(family.familyId);
         let canonicalUrl = family.productUrl;
         let colorIds: string[] | null = null;
+        let colourReadings: SolusquareColourReading[] | null = null;
+        let colorLabels: WeeklyProductRecord["payload"]["colorLabels"] | null = null;
         let priceAmount: string | number | null = null;
         let currency: string | null = null;
         let priceSpan: { minAmount: string; maxAmount: string } | null = null;
@@ -708,6 +725,7 @@ export async function acquireWeeklySource(input: {
         } else if (sharedPage) {
           canonicalUrl = sharedPage.canonicalUrl.startsWith("https://") ? sharedPage.canonicalUrl : family.productUrl;
           colorIds = sharedPage.payload.colors?.ids ?? null;
+          colorLabels = sharedPage.payload.colorLabels ?? null;
           priceAmount = sharedPage.payload.price?.amount ?? null;
           currency = sharedPage.payload.price?.currency ?? null;
           variantRows = variantRowsFromStored(sharedPage.payload.variants);
@@ -730,6 +748,7 @@ export async function acquireWeeklySource(input: {
           }
           canonicalUrl = parsed.family.productUrl.startsWith("https://") ? parsed.family.productUrl : family.productUrl;
           colorIds = parsed.family.colorPatternIds.filter((id): id is string => typeof id === "string" && id.trim().length > 0);
+          colourReadings = parsed.colours;
           priceAmount = parsed.family.price;
           currency = parsed.family.currency;
           variantRows = parsed.variants;
@@ -758,6 +777,8 @@ export async function acquireWeeklySource(input: {
             categoryKeys: [key],
             coverageStatus: "complete",
             colorIds,
+            colourReadings,
+            colorLabels,
             priceAmount,
             currency,
             priceSpan,
@@ -831,9 +852,26 @@ export async function acquireWeeklySource(input: {
       }
 
       const fresh = products.filter((record) => !keptByFamily.has(record.familyId));
-      for (const record of fresh) {
-        rejectOversizedWeeklyPayload(record);
-        assertWeeklyRecord(record);
+      for (let index = 0; index < fresh.length; index += 1) {
+        const qualified = qualifyWeeklyRecordForPersistence(fresh[index]!);
+        if (qualified.record.recordKind === "product") {
+          fresh[index] = qualified.record;
+        }
+        if (qualified.diagnostic) {
+          optionalEnrichmentDiagnostics.push(qualified.diagnostic);
+          console.info(
+            "[ATHENA_MONITOR_WEEKLY] optional_enrichment_withheld",
+            weeklyOptionalEnrichmentLogFields(qualified.diagnostic),
+          );
+        }
+        if (qualified.capacityDiagnostic) {
+          console.info(
+            "[ATHENA_MONITOR_WEEKLY] capacity_qualification_unresolved",
+            weeklyCapacityLogFields(qualified.capacityDiagnostic),
+          );
+        }
+        rejectOversizedWeeklyPayload(qualified.record);
+        assertWeeklyRecord(qualified.record);
       }
       for (const record of fresh) {
         try {
@@ -847,7 +885,7 @@ export async function acquireWeeklySource(input: {
         }
       }
       await renewOwnership();
-      const manifest = await input.store.saveWeeklyIndicator(
+      const qualifiedManifest = qualifyWeeklyRecordForPersistence(
         buildWeeklyManifest({
           id: claim.record.id,
           sourceId,
@@ -861,6 +899,13 @@ export async function acquireWeeklySource(input: {
           coverageDiagnostic: shopifyDiagnostic,
         }),
       );
+      if (qualifiedManifest.capacityDiagnostic) {
+        console.info(
+          "[ATHENA_MONITOR_WEEKLY] capacity_qualification_unresolved",
+          weeklyCapacityLogFields(qualifiedManifest.capacityDiagnostic),
+        );
+      }
+      const manifest = await input.store.saveWeeklyIndicator(qualifiedManifest.record);
       heldKey = null;
       acquiredKeys.push(key);
       acquiredStatuses.push(manifest.record.coverageStatus);
@@ -906,6 +951,7 @@ export async function acquireWeeklySource(input: {
         retryable: busyKeys.length > 0,
       },
       acquiredProducts,
+      optionalEnrichmentDiagnostics,
     );
   } catch (error) {
     const key = heldKey;

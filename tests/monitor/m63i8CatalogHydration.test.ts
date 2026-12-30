@@ -489,11 +489,11 @@ describe("M6.3I8 private catalog and ranking universe", { concurrency: false }, 
       assert.match(html, /data-popularity-signal/);
       assert.match(html, /Popularity signal/);
       assert.match(html, /Why Athena is watching/);
-      assert.match(html, /#1 out of 105 listings/);
-      assert.match(html, /#5 out of 105 listings/);
-      assert.match(html, /#6 out of 105 listings/);
+      assert.match(html, /#1 out of 105 colour listings/);
+      assert.match(html, /#5 out of 105 colour listings/);
+      assert.match(html, /#6 out of 105 colour listings/);
       assert.match(html, /39\.99/);
-      assert.match(html, /observed variants/);
+      assert.match(html, /observed product options/);
       assert.doesNotMatch(html, /Public borrowed title|Later execution title|Other organization title|Image unavailable|sizes/);
 
       const scoreFive = [16, 33, 31, 3, 4].map((position) => {

@@ -489,14 +489,14 @@ describe("gate M3.9C monitor management", () => {
     assert.match(filtered, /No matching Monitors\./);
     assert.match(filtered, /Try another search or reset your filters\./);
     assert.equal(filtered.includes('data-monitor-empty="true"'), false);
-    assert.doesNotMatch(filtered, /Create your first intelligence monitor/);
+    assert.doesNotMatch(filtered, /Create your first Monitor/);
     const empty = renderOverview([], {
       metrics: { configuredMonitors: 0, modelsAnalyzed: 0, distinctSources: 0 },
       detectedOpportunities: null,
       distribution: null,
     });
     assert.match(empty, /data-monitor-empty="true"/);
-    assert.match(empty, /Create your first intelligence monitor/);
+    assert.match(empty, /Create your first Monitor/);
     assert.match(empty, /New Monitor/);
     assert.doesNotMatch(empty, /data-monitor-toolbar/);
     assert.doesNotMatch(empty, /No matching Monitors/);

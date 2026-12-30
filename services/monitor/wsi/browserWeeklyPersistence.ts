@@ -26,6 +26,9 @@ import {
   missingFamilyIds,
   weeklyCategoryKey,
   weeklyProductFromObserved,
+  qualifyWeeklyRecordForPersistence,
+  weeklyOptionalEnrichmentLogFields,
+  weeklyCapacityLogFields,
   type WeeklyIndicatorRecord,
   type WeeklyProductRecord,
   type WeeklyVariantFact,
@@ -55,6 +58,7 @@ function canonicalWeeklyVariants(variants: readonly WeeklyVariantFact[] | null |
     colorId: variant.colorId,
     state: variant.state,
     ...(variant.lengthId ? { lengthId: variant.lengthId } : {}),
+    ...(variant.size ? { size: variant.size } : {}),
     ...(variant.values ? { values: [...variant.values] } : {}),
   }));
 }
@@ -228,7 +232,20 @@ export async function persistBrowserWeeklyBaseline(input: {
         finalizedAt: input.now,
         createdAt: input.now,
       });
-      await input.store.saveWeeklyIndicator(record);
+      const qualified = qualifyWeeklyRecordForPersistence(record);
+      if (qualified.diagnostic) {
+        console.info(
+          "[ATHENA_MONITOR_WEEKLY] optional_enrichment_withheld",
+          weeklyOptionalEnrichmentLogFields(qualified.diagnostic),
+        );
+      }
+      if (qualified.capacityDiagnostic) {
+        console.info(
+          "[ATHENA_MONITOR_WEEKLY] capacity_qualification_unresolved",
+          weeklyCapacityLogFields(qualified.capacityDiagnostic),
+        );
+      }
+      await input.store.saveWeeklyIndicator(qualified.record);
       currentIds.push(observation.familyId);
       records += 1;
     }
@@ -240,7 +257,7 @@ export async function persistBrowserWeeklyBaseline(input: {
       })) {
         const prior = priorByFamily.get(familyId);
         if (!prior) continue;
-        await input.store.saveWeeklyIndicator(
+        const missing = qualifyWeeklyRecordForPersistence(
           buildMissingProductRecord({
             id: crypto.randomUUID(),
             sourceId: shared.id,
@@ -255,6 +272,13 @@ export async function persistBrowserWeeklyBaseline(input: {
             finalizedAt: input.now,
           }),
         );
+        if (missing.capacityDiagnostic) {
+          console.info(
+            "[ATHENA_MONITOR_WEEKLY] capacity_qualification_unresolved",
+            weeklyCapacityLogFields(missing.capacityDiagnostic),
+          );
+        }
+        await input.store.saveWeeklyIndicator(missing.record);
         records += 1;
       }
     }
@@ -272,7 +296,14 @@ export async function persistBrowserWeeklyBaseline(input: {
       coverageDiagnostic: diagnostic,
     });
     weeklyCategoryKey(manifest.categoryKeys);
-    await input.store.saveWeeklyIndicator(manifest);
+    const qualifiedManifest = qualifyWeeklyRecordForPersistence(manifest);
+    if (qualifiedManifest.capacityDiagnostic) {
+      console.info(
+        "[ATHENA_MONITOR_WEEKLY] capacity_qualification_unresolved",
+        weeklyCapacityLogFields(qualifiedManifest.capacityDiagnostic),
+      );
+    }
+    await input.store.saveWeeklyIndicator(qualifiedManifest.record);
     records += 1;
   }
   if (records === 0 && reused) return { action: "reused" };

@@ -125,7 +125,7 @@ describe("Score V2 presentation", () => {
     );
     assert.match(html, /Athena Bestseller Score/);
     assert.doesNotMatch(html, /data-score-v2/);
-    assert.doesNotMatch(html, /Commercial Signal Score|Offer and Purchasability Score/);
+    assert.doesNotMatch(html, /Commercial Signal Score|Offer &amp; Purchasability Score/);
   });
 
   it("shows an eligible Offer and Purchasability Score beside the preserved V1 score", () => {
@@ -142,21 +142,22 @@ describe("Score V2 presentation", () => {
       }),
     );
     assert.match(html, /Athena Bestseller Score/);
-    assert.match(html, /Offer and Purchasability Score/);
+    assert.match(html, /Offer &amp; Purchasability Score/);
     assert.match(html, /data-score-v2-type="OFFER_AND_PURCHASABILITY_SCORE"/);
     assert.match(html, /data-score-v2-value="72"/);
     assert.match(html, /text-xl/);
     assert.match(html, /Broad offer and purchasability/);
     assert.match(html, /Evidence quality/);
-    assert.match(html, /Historical depth/);
-    assert.match(html, /Observation freshness/);
+    assert.match(html, /Observation history depth/);
+    assert.match(html, /Last observed/);
+    assert.doesNotMatch(html, /Last observed · Last observed|Last observed: Last observed/);
     assert.match(html, /Not verified sales, demand, or a prediction/);
-    assert.match(html, /Score details/);
+    assert.match(html, /Understand this score/);
     const surface = html.slice(0, html.indexOf("data-score-v2-details"));
-    assert.doesNotMatch(surface, /Contributing commercial evidence|Assortment · Purchasability|Profile qualification/);
+    assert.doesNotMatch(surface, /Contributing commercial evidence|Assortment · Purchasability|Basis of this score/);
     assert.match(html, /Contributing commercial evidence/);
     assert.match(html, /Assortment · Purchasability/);
-    assert.match(html, /Profile qualification/);
+    assert.match(html, /Basis of this score/);
     assert.doesNotMatch(html, /CSS-SNAP-AB-v1/);
     assert.doesNotMatch(html, /verified sales volume|predictive probability/i);
   });
@@ -189,7 +190,7 @@ describe("Score V2 presentation", () => {
     assert.match(html, /Pronounced commercial signal/);
     assert.match(html, /#ff6600/);
     assert.doesNotMatch(html, /Strong commercial signal/);
-    assert.doesNotMatch(html, /Offer and Purchasability Score/);
+    assert.doesNotMatch(html, /Offer &amp; Purchasability Score/);
   });
 
   it("uses a subdued unavailable-score border and keeps Athena Picks compact", () => {
@@ -233,7 +234,7 @@ describe("Score V2 presentation", () => {
     assert.match(compact, /data-score-v2-compact="true"/);
     assert.match(compact, /data-score-v2-value="86"/);
     assert.match(compact, /Commercial Signal Score/);
-    assert.doesNotMatch(compact, /rounded-2xl|Score details|Evidence quality|Contributing commercial evidence/);
+    assert.doesNotMatch(compact, /rounded-2xl|Understand this score|Evidence quality|Contributing commercial evidence/);
 
     const picks = renderToStaticMarkup(
       createElement(IntelligenceResults, {
@@ -354,6 +355,7 @@ describe("Score V2 presentation", () => {
     );
     assert.match(stale, /Historical observation/);
     assert.match(stale, /2026/);
+    assert.doesNotMatch(stale, /Last observed · Last observed|Last observed: Last observed/);
     assert.doesNotMatch(stale, /newly acquired|just observed/i);
   });
 });

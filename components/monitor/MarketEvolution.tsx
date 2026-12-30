@@ -15,6 +15,7 @@ import {
   type HistoricalScoreSnapshot,
 } from "@/lib/monitor/historicalIntelligence";
 import type { ExactScoreTier } from "@/lib/monitor/intelligenceResult";
+import { formatMonitorDateTime } from "@/lib/monitor/monitorDate";
 import { humanCategoryLabel } from "@/lib/monitor/monitorDashboard";
 import { interpolateTenantMessage } from "@/lib/tenantI18n/interpolate";
 import type { TenantMessages } from "@/lib/tenantI18n/types";
@@ -112,15 +113,16 @@ export function MarketEvolution({
   return (
     <section data-market-evolution className="mb-8 rounded-[24px] border border-white/10 p-5">
       <h2 className="text-2xl font-semibold tracking-tight text-white">{view.title}</h2>
+      <p className="mt-2 max-w-2xl text-sm leading-6 text-white/60">{view.compareIntro}</p>
       <p className="mt-2 max-w-2xl text-sm leading-6 text-white/60">{view.derivedNow}</p>
       <dl className="mt-5 grid grid-cols-2 gap-x-8 gap-y-3 text-sm lg:grid-cols-4">
         <div>
           <dt className="text-white/45">{view.earlier}</dt>
-          <dd>{evolution.earlierAt ? new Date(evolution.earlierAt).toLocaleString(locale) : "—"}</dd>
+          <dd>{evolution.earlierAt ? formatMonitorDateTime(evolution.earlierAt, locale) : "—"}</dd>
         </div>
         <div>
           <dt className="text-white/45">{view.later}</dt>
-          <dd>{evolution.laterAt ? new Date(evolution.laterAt).toLocaleString(locale) : "—"}</dd>
+          <dd>{evolution.laterAt ? formatMonitorDateTime(evolution.laterAt, locale) : "—"}</dd>
         </div>
         <div>
           <dt className="text-white/45">{copy.intelligence.name}</dt>
@@ -155,7 +157,11 @@ export function MarketEvolution({
       ) : null}
       <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4" data-evolution-counts>
         {summary.map(([label, count]) => (
-          <div key={label} className="rounded-2xl border border-white/10 px-3 py-3">
+          <div
+            key={label}
+            className={`rounded-2xl border border-white/10 px-3 py-3 ${count === 0 ? "opacity-55" : ""}`}
+            data-evolution-count-zero={count === 0 ? "true" : undefined}
+          >
             <p className="text-2xl font-semibold text-white" data-evolution-count={count}>{count}</p>
             <p className="text-xs text-white/55">{label}</p>
           </div>
@@ -296,7 +302,13 @@ function EvolutionProduct({
           data-weekly-initial={weekly.cycle === "initial" ? "true" : "false"}
           data-weekly-comparable={weeklyComparable(weekly) ? "true" : "false"}
         >
-          <CommercialIndicators reading={weekly} copy={copy.commercial} locale={locale} layout="row" />
+          <CommercialIndicators
+            reading={weekly}
+            copy={copy.commercial}
+            locale={locale}
+            layout="row"
+            explanations={copy.intelligence.explanations}
+          />
         </div>
       ) : null}
       {product.productUrl ? (

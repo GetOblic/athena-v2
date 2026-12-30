@@ -701,7 +701,7 @@ describe("Monitor customer workspace", () => {
     );
     assert.equal(
       interpolateTenantMessage(en.monitor.states.emptyQualifiedResults, { analyzed: 123, minimum: 4 }),
-      "123 product families analyzed. No models meet the minimum of 4 distinct colors or patterns.",
+      "123 products analyzed. No products meet the minimum of 4 distinct colors or patterns.",
     );
     for (const messages of [fr, es, itMessages, de, pt]) {
       const template = messages.monitor.states.emptyQualifiedResults;

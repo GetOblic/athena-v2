@@ -423,7 +423,7 @@ describe("contextual monitor navigation", () => {
     assert.match(html, /Retailer: Toscane/);
     assert.match(html, /data-task-next/);
     assert.match(html, /data-task-progress="determinate"/);
-    assert.match(html, /3 of 8 families analyzed/);
+    assert.match(html, /3 of 8 products processed/);
     assert.doesNotMatch(html, /minimum of|distinct color|estimated time|familiesMatching|threshold|scraping|adapter|claim token/i);
     assert.deepEqual(
       companionGuidanceLinks([

@@ -26,6 +26,13 @@ export type CustomerPriceRestoration = {
   priorHigherObservedAt: string;
 };
 
+export type CustomerPriceIncrease = {
+  prior: CustomerPriceAmount;
+  current: CustomerPriceAmount;
+  priorObservedAt: string;
+  currentObservedAt: string;
+};
+
 export const CUSTOMER_REFERENCE_MEANINGS = ["compare_at", "previous_price", "list_price"] as const;
 export type CustomerReferenceMeaning = (typeof CUSTOMER_REFERENCE_MEANINGS)[number];
 
@@ -51,6 +58,8 @@ export type CustomerPricingIntelligenceReading = {
   referenceMeaning: CustomerReferenceMeaning | null;
   reduction: CustomerPriceReduction | null;
   restoration: CustomerPriceRestoration | null;
+  /** Comparable selling-price increase. Absent on historical customer fixtures. */
+  increase?: CustomerPriceIncrease | null;
   fullPricePersistence: { cycles: number; amount: CustomerPriceAmount } | null;
 };
 
@@ -77,5 +86,7 @@ export function pricingIntelligenceHasDisclosure(
   reading: CustomerPricingIntelligenceReading | null | undefined,
 ): boolean {
   if (!reading) return false;
-  return Boolean(reading.reference || reading.reduction || reading.restoration || reading.fullPricePersistence);
+  return Boolean(
+    reading.reference || reading.reduction || reading.restoration || reading.increase || reading.fullPricePersistence,
+  );
 }

@@ -757,7 +757,7 @@ describe("reusable Shopify adapter and Pamela Scott", () => {
     const productReading = reading("annette", 2, "product_card", categoryKey);
     const colorReading = reading("color", 2, "color_card", categoryKey);
     const productPhrases = [
-      "product cards",
+      "product listings",
       "cartes produit",
       "fichas de producto",
       "schede prodotto",
@@ -765,7 +765,7 @@ describe("reusable Shopify adapter and Pamela Scott", () => {
       "cartões de produto",
     ];
     const colorPhrases = [
-      "color-specific listings",
+      "colour listings",
       "fiches couleur",
       "fichas de color",
       "schede colore",
@@ -777,25 +777,25 @@ describe("reusable Shopify adapter and Pamela Scott", () => {
       assert.notEqual(commercial.popularityDisclaimerProduct, commercial.popularityDisclaimer);
       const productSentence = commercialSentences(productReading, validatedPopularity(productReading), commercial, "en").join(" ");
       const colorSentence = commercialSentences(colorReading, validatedPopularity(colorReading), commercial, "en").join(" ");
-      assert.match(productSentence, new RegExp(productPhrases[index] ?? "product cards"));
-      assert.doesNotMatch(colorSentence, new RegExp(productPhrases[index] ?? "product cards"));
+      assert.match(productSentence, new RegExp(productPhrases[index] ?? "product listings"));
+      assert.doesNotMatch(colorSentence, new RegExp(productPhrases[index] ?? "product listings"));
       assert.match(colorSentence, new RegExp(colorPhrases[index] ?? "color-specific"));
     });
     const html = renderToStaticMarkup(
       createElement(CommercialIndicators, { reading: productReading, copy: en.monitor.commercial, locale: "en" }),
     );
-    assert.match(html, /Product card 2 of 3/);
-    assert.match(html, /Retailer ranking of product cards/);
-    assert.doesNotMatch(html, /color-specific/);
+    assert.match(html, /Product popularity rank 2 of 3/);
+    assert.match(html, /Product popularity rank/);
+    assert.doesNotMatch(html, /colour listings/);
     const colorHtml = renderToStaticMarkup(
       createElement(CommercialIndicators, { reading: colorReading, copy: en.monitor.commercial, locale: "en" }),
     );
-    assert.match(colorHtml, /color-specific/);
-    assert.doesNotMatch(colorHtml, /Product card 2 of 3/);
+    assert.match(colorHtml, /colour listings/);
+    assert.doesNotMatch(colorHtml, /Product popularity rank 2 of 3/);
     const french = renderToStaticMarkup(
       createElement(CommercialIndicators, { reading: productReading, copy: fr.monitor.commercial, locale: "fr" }),
     );
-    assert.match(french, /Carte produit 2 sur 3/);
+    assert.match(french, /Position de popularité du produit 2 sur 3/);
     assert.match(french, /cartes produit/);
   });
 

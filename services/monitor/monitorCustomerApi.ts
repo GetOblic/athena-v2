@@ -173,6 +173,8 @@ function publicError(error: unknown) {
             ? 404
             : error.code === "ACTIVE_JOB_EXISTS"
               ? 409
+              : error.code === "FEEDBACK_SCHEMA_UNAVAILABLE"
+                ? 503
               : error.code === "INVALID_CONFIGURATION" ||
                   error.code === "INVALID_REQUEST" ||
                   error.code === "UNSUPPORTED_SOURCE" ||
@@ -187,6 +189,8 @@ function publicError(error: unknown) {
           ? "The coverage request limit has been reached."
           : error.code === "IDENTITY_UNAVAILABLE"
             ? "Athena could not resolve the account for this request."
+            : error.code === "FEEDBACK_SCHEMA_UNAVAILABLE"
+            ? "Monitor feedback persistence requires supabase/migrations/20261230220000_create_athena_monitor_analysis_feedback.sql."
             : error.code === "NOT_FOUND"
           ? "Not found."
           : error.code === "ACTIVE_JOB_EXISTS"
@@ -642,35 +646,64 @@ async function historicalContext(
   });
 }
 
+async function withDevelopmentCommercialQaFixtures(
+  service: MonitorService,
+  organizationId: string,
+  monitorId: string,
+  readings: CommercialReading[],
+  fixtures: boolean,
+): Promise<CommercialReading[]> {
+  if (!fixtures) return readings;
+  const monitor = await service.getMonitor(organizationId, monitorId);
+  const toscane = monitor.configuration.sources.some((source) => source.sourceId === "toscane");
+  if (!toscane) return readings;
+  const qa = localCommercialQaReadings(true);
+  if (qa.length === 0) return readings;
+  const seen = new Set(
+    readings.map((reading) => commercialJoinKey(reading.sourceId, reading.productUrl) ?? reading.productUrl),
+  );
+  const extra = qa.filter((reading) => {
+    const key = commercialJoinKey(reading.sourceId, reading.productUrl) ?? reading.productUrl;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  return extra.length === 0 ? readings : [...readings, ...extra];
+}
+
 export async function readCommercialObservations(
   service: MonitorService,
   monitorId: string,
   options?: { fixtures?: boolean; executionJobId?: string | null },
 ) {
   const context = await service.authorizeOperator();
+  const fixtures = options?.fixtures === true && process.env.NODE_ENV !== "production";
   const executionJobId = options?.executionJobId?.trim() || null;
+  let readings: CommercialReading[] = [];
   if (executionJobId) {
     const scoped = await service.readCommercialFamilyReadings(
       context.organizationId,
       monitorId,
       executionJobId,
     );
-    return { readings: scoped.map((item) => item.reading), networkRequests: 0 as const };
-  }
-  const fixtures = options?.fixtures === true && process.env.NODE_ENV !== "production";
-  let readings: CommercialReading[] = [];
-  try {
-    readings = await service.readCommercialObservations(context.organizationId, monitorId);
-  } catch (error) {
-    if (!fixtures || !(error instanceof MonitorOperationError) || error.code !== "PERSISTENCE_FAILED") {
-      throw error;
+    readings = scoped.map((item) => item.reading);
+  } else {
+    try {
+      readings = await service.readCommercialObservations(context.organizationId, monitorId);
+    } catch (error) {
+      if (!fixtures || !(error instanceof MonitorOperationError) || error.code !== "PERSISTENCE_FAILED") {
+        throw error;
+      }
     }
   }
-  if (readings.length > 0 || !fixtures) return { readings, networkRequests: 0 as const };
-  const monitor = await service.getMonitor(context.organizationId, monitorId);
-  const toscane = monitor.configuration.sources.some((source) => source.sourceId === "toscane");
-  if (!toscane) return { readings: [], networkRequests: 0 as const };
-  return { readings: [...localCommercialQaReadings(true)], networkRequests: 0 as const };
+  readings = await withDevelopmentCommercialQaFixtures(
+    service,
+    context.organizationId,
+    monitorId,
+    readings,
+    fixtures,
+  );
+  return { readings, networkRequests: 0 as const };
 }
 
 function popularityStatesFrom(readings: readonly { popularity: readonly { state: string }[] }[]): string[] {

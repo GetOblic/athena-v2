@@ -5,6 +5,15 @@ export const monitorMotion =
 export const monitorFocus =
   "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ff6600]";
 
+/** Contextual information controls. Desaturated blue distinguishes educational copy from commercial figures. */
+export const monitorInfoIconClass =
+  "text-[#8EACC8] hover:text-[#B8D0E8] focus-visible:text-[#B8D0E8] aria-expanded:text-[#B8D0E8]";
+
+export const monitorInfoPanelClass =
+  "rounded-2xl border border-[#354B60] bg-[#19232F] px-3 py-2 text-xs font-normal normal-case leading-5 tracking-normal text-[#C5D5E4]";
+
+export const monitorInfoHeadingClass = "text-[11px] font-medium leading-4 text-[#A9C2DA]";
+
 export const monitorPrimaryClass = `inline-flex min-h-11 items-center justify-center rounded-full bg-[#ff6600] px-5 text-sm font-semibold text-white shadow-[0_8px_20px_-12px_#ff6600] hover:bg-[#ff7a26] ${monitorMotion} ${monitorFocus} disabled:bg-[#ff6600]/35 disabled:text-white/70 disabled:shadow-none`;
 
 export const monitorSecondaryClass = `inline-flex min-h-11 items-center justify-center rounded-full border border-white/25 bg-[#1a1e27] px-4 py-2 text-center text-sm font-semibold leading-snug text-white hover:border-white/45 hover:bg-[#242a36] ${monitorMotion} ${monitorFocus} disabled:border-white/10 disabled:bg-transparent disabled:text-white/35`;

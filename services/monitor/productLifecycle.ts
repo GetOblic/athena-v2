@@ -12,6 +12,7 @@ import {
   weeklyRecordEstablishedBy,
   type WeeklyCycleGroup,
 } from "@/services/monitor/wsi/commercialProjection";
+import { familyLifecycleEvents } from "@/services/monitor/commercialWeakSignals";
 import type { WeeklyProductRecord } from "@/services/monitor/wsi/weeklyIndicator";
 import {
   explicitInstantKey,
@@ -92,6 +93,24 @@ function weeklyProductsForFamily(group: WeeklyCycleGroup, familyId: string): Wee
   );
 }
 
+function cycleProduct(
+  rows: readonly WeeklyCycleGroup["current"][number][],
+  familyId: string,
+  sourceId: string,
+  organizationId: string,
+  cutoff: string,
+): WeeklyProductRecord | null {
+  const matches = rows.filter(
+    (record): record is WeeklyProductRecord =>
+      record.recordKind === "product" &&
+      record.familyId === familyId &&
+      record.registeredSourceId === sourceId &&
+      weeklyRowInOrganizationScope(record, sourceId, organizationId) &&
+      weeklyRecordEstablishedBy(record, cutoff),
+  );
+  return matches[0] ?? null;
+}
+
 export function customerProductLifecycleReading(input: {
   assessmentCutoff: string;
   organizationId: string;
@@ -126,20 +145,35 @@ export function customerProductLifecycleReading(input: {
     }
   }
 
-  if (collected.size === 0) return UNKNOWN;
+  const groupForEvents = input.groups.find((item) => item.registeredSourceId === input.sourceId);
+  const events = groupForEvents
+    ? familyLifecycleEvents({
+        earlier: cycleProduct(groupForEvents.earlier, input.familyId, input.sourceId, input.organizationId, input.assessmentCutoff),
+        prior: cycleProduct(groupForEvents.previous, input.familyId, input.sourceId, input.organizationId, input.assessmentCutoff),
+        current: cycleProduct(groupForEvents.current, input.familyId, input.sourceId, input.organizationId, input.assessmentCutoff),
+      })
+    : [];
+  const disappearance = events.find((event) => event.kind === "disappearance");
+  const reappearance = events.find((event) => event.kind === "reappearance");
+
+  if (collected.size === 0 && !disappearance && !reappearance) return UNKNOWN;
 
   const ordered = [...collected.values()].sort((left, right) => left.ms - right.ms || left.value.localeCompare(right.value));
-  const first = ordered[0]!;
-  const latest = ordered[ordered.length - 1]!;
+  const first = ordered[0];
+  const latest = ordered[ordered.length - 1];
   const span =
-    collected.size < 2
+    collected.size < 2 || !first || !latest
       ? null
       : Math.max(0, utcCalendarDayIndex(latest.ms) - utcCalendarDayIndex(first.ms));
 
   return {
-    firstObservedAt: first.value,
-    latestObservedAt: latest.value,
+    firstObservedAt: first?.value ?? null,
+    latestObservedAt: latest?.value ?? null,
     observedSpanDays: span,
+    ...(disappearance ? { disappearance: { missingAt: disappearance.missingAt } } : {}),
+    ...(reappearance
+      ? { reappearance: { missingAt: reappearance.missingAt, observedAt: reappearance.observedAt } }
+      : {}),
   };
 }
 

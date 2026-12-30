@@ -25,6 +25,10 @@ export type CommercialLanguageCopy = {
   breadthOne: string;
   breadthMany: string;
   evolutionChanged: string;
+  rangeAddedOne?: string;
+  rangeAddedMany?: string;
+  rangeRemovedOne?: string;
+  rangeRemovedMany?: string;
   availabilityAllOne: string;
   availabilityAllMany: string;
   availabilityPartial: string;
@@ -88,12 +92,34 @@ export function commercialSentences(
     reading.assortment.removed != null &&
     (reading.assortment.added > 0 || reading.assortment.removed > 0)
   ) {
-    sentences.push(
-      interpolateTenantMessage(copy.evolutionChanged, {
-        added: String(reading.assortment.added),
-        removed: String(reading.assortment.removed),
-      }),
-    );
+    const added = reading.assortment.added;
+    const removed = reading.assortment.removed;
+    if (added > 0 && removed > 0 && copy.rangeAddedOne && copy.rangeAddedMany && copy.rangeRemovedOne && copy.rangeRemovedMany) {
+      const addedLabel = interpolateTenantMessage(added === 1 ? copy.rangeAddedOne : copy.rangeAddedMany, {
+        count: String(added),
+      });
+      const removedLabel = interpolateTenantMessage(removed === 1 ? copy.rangeRemovedOne : copy.rangeRemovedMany, {
+        count: String(removed),
+      });
+      sentences.push(`${addedLabel} · ${removedLabel}`);
+    } else if (added > 0 && copy.rangeAddedOne && copy.rangeAddedMany) {
+      sentences.push(
+        interpolateTenantMessage(added === 1 ? copy.rangeAddedOne : copy.rangeAddedMany, { count: String(added) }),
+      );
+    } else if (removed > 0 && copy.rangeRemovedOne && copy.rangeRemovedMany) {
+      sentences.push(
+        interpolateTenantMessage(removed === 1 ? copy.rangeRemovedOne : copy.rangeRemovedMany, {
+          count: String(removed),
+        }),
+      );
+    } else {
+      sentences.push(
+        interpolateTenantMessage(copy.evolutionChanged, {
+          added: String(added),
+          removed: String(removed),
+        }),
+      );
+    }
   }
   sentences.push(...availabilitySentences(reading, copy));
   if (

@@ -158,7 +158,7 @@ describe("gate M4.7A.1 historical intelligence UX", () => {
     assert.match(cancelled, /Cancelled/);
     assert.match(cancelled, /data-history-models="10"/);
     assert.match(cancelled, /This analysis is not eligible for comparison\./);
-    assert.match(cancelled, /View execution details/);
+    assert.match(cancelled, /View analysis/);
     assert.match(cancelled, /data-history-view-execution/);
     assert.match(cancelled, /text-white\/45/);
     assert.match(cancelled, /text-white\/80/);
@@ -452,7 +452,7 @@ describe("gate M4.7A.1 historical intelligence UX", () => {
         assert.notEqual(copy.actions.openHistory, english.actions.openHistory);
       } else {
         assert.equal(copy.history.comparisonIneligible, "This analysis is not eligible for comparison.");
-        assert.equal(copy.history.viewExecutionDetails, "View execution details");
+        assert.equal(copy.history.viewExecutionDetails, "View analysis");
         assert.equal(copy.history.clearSelection, "Clear selection");
         assert.equal(copy.history.viewHistoricalIntelligence, "View historical intelligence");
         assert.equal(copy.history.historicalGuidance, "Explore the intelligence captured during this analysis.");

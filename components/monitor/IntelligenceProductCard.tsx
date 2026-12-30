@@ -11,6 +11,7 @@ import { ProductLifecycleIndicators, type ProductLifecyclePresentationCopy } fro
 import { ScoreV2Indicators } from "@/components/monitor/ScoreV2Indicators";
 import { pricingIntelligenceHasDisclosure } from "@/lib/monitor/pricingIntelligence";
 import { cataloguePositionHasDisclosure } from "@/lib/monitor/cataloguePosition";
+import { formatMonitorDateTime } from "@/lib/monitor/monitorDate";
 import type { CommercialReading } from "@/lib/monitor/commercialIntelligence";
 import type { ScoreV2PresentationCopy } from "@/lib/monitor/scoreV2Presentation";
 import { humanCategoryLabel } from "@/lib/monitor/monitorDashboard";
@@ -205,6 +206,7 @@ export function IntelligenceProductCard({
   pricingCopy,
   catalogueCopy,
   cardFaceCopy,
+  explanations,
 }: {
   card: IntelligenceCardModel;
   copy: TenantMessages["monitor"]["intelligence"]["resultsView"];
@@ -225,6 +227,7 @@ export function IntelligenceProductCard({
   pricingCopy?: PricingIntelligencePresentationCopy;
   catalogueCopy?: CataloguePositionPresentationCopy;
   cardFaceCopy?: CommercialCardFaceCopy;
+  explanations?: TenantMessages["monitor"]["intelligence"]["explanations"];
 }) {
   const category = card.category ? humanCategoryLabel(card.category) : "—";
   const ranged =
@@ -244,12 +247,21 @@ export function IntelligenceProductCard({
   const hideSummaryPrice =
     !cardFaceCopy && weeklyShowsPrice && (summaryPrice.length === 0 || summaryPrice === weeklyPrice);
   const observedDate = card.observedAt ? new Date(card.observedAt) : null;
-  const observedLabel = observedDate && !Number.isNaN(observedDate.getTime()) ? observedDate.toLocaleString(locale) : null;
+  const observedLabel = observedDate && !Number.isNaN(observedDate.getTime()) ? formatMonitorDateTime(observedDate, locale) : null;
   const integrated = recommendation != null;
-  const showLifecycle = Boolean(card.lifecycle && lifecycleCopy);
+  const showLifecycle = Boolean(
+    card.lifecycle &&
+      lifecycleCopy &&
+      (card.lifecycle.firstObservedAt ||
+        card.lifecycle.latestObservedAt ||
+        card.lifecycle.reappearance ||
+        card.lifecycle.disappearance),
+  );
   const showPricing = Boolean(card.pricing && pricingCopy && pricingIntelligenceHasDisclosure(card.pricing));
   const showCatalogue = Boolean(card.catalogue && catalogueCopy && cataloguePositionHasDisclosure(card.catalogue));
   const showSupporting = Boolean((commercial && commercialCopy) || showLifecycle || showPricing || showCatalogue);
+  const qaFixture = commercial?.qaFixture === true;
+  const collapseSupporting = Boolean(cardFaceCopy);
   return (
     <article
       id={`intelligence-${card.observationId}`}
@@ -257,7 +269,8 @@ export function IntelligenceProductCard({
       data-v1-score={card.score ? "present" : "absent"}
       data-watching-order={watchingOrder}
       data-integrated-recommendation={integrated ? "true" : undefined}
-      className={`flex h-full min-w-0 flex-col rounded-[24px] border border-white/10 bg-[var(--athena-card)] ${integrated ? "sm:row-span-2 sm:mb-8 sm:grid sm:grid-rows-subgrid" : "overflow-hidden"}`}
+      data-qa-fixture-card={qaFixture ? "true" : undefined}
+      className={`flex min-w-0 flex-col self-start rounded-[24px] border border-white/10 bg-[var(--athena-card)] ${integrated ? "h-full sm:row-span-2 sm:mb-8 sm:grid sm:grid-rows-subgrid" : "overflow-hidden"}`}
     >
       {recommendation ? <RecommendationHeader recommendation={recommendation} /> : null}
       <div className={integrated ? "flex min-w-0 flex-1 flex-col overflow-hidden rounded-b-[24px]" : "contents"}>
@@ -266,6 +279,14 @@ export function IntelligenceProductCard({
         {athenaPick && pickBadge ? <PickBadge label={pickBadge} /> : null}
       </div>
       <div className="flex flex-1 flex-col gap-3 p-4">
+        {qaFixture && commercialCopy ? (
+          <p
+            className="inline-flex w-fit rounded-full border border-[#ff6600]/50 bg-[#ff6600]/10 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-[#ff6600]"
+            data-qa-fixture-label
+          >
+            {commercialCopy.qaFixture}
+          </p>
+        ) : null}
         {card.score ? (
           <ScoreIndicator
             score={card.score.score}
@@ -310,22 +331,40 @@ export function IntelligenceProductCard({
             scoreV2={card.scoreV2}
             pricing={card.pricing}
             copy={cardFaceCopy}
+            locale={locale}
           />
         ) : null}
         {card.scoreV2 && scoreV2Copy ? (
-          <ScoreV2Indicators reading={card.scoreV2} copy={scoreV2Copy} locale={locale} />
+          <ScoreV2Indicators
+            reading={card.scoreV2}
+            copy={scoreV2Copy}
+            locale={locale}
+            infoLabel={explanations?.moreInformation}
+            limitedCoverageNote={commercialCopy?.limitedCoverageNote}
+          />
         ) : null}
-        {showSupporting && cardFaceCopy ? (
+        {showSupporting && collapseSupporting ? (
           <details className="rounded-2xl border border-white/10 px-3 py-2 text-xs text-white/60" data-supporting-details>
-            <summary className="cursor-pointer text-white/70">{cardFaceCopy.supportingDetails}</summary>
+            <summary className="cursor-pointer text-white/70">{cardFaceCopy?.supportingDetails}</summary>
             <div className="mt-2 space-y-2">
               {commercial && commercialCopy ? (
                 <div className="rounded-2xl border border-white/10 px-3 py-2">
-                  <CommercialIndicators reading={commercial} copy={commercialCopy} locale={locale} />
+                  <CommercialIndicators
+                    reading={commercial}
+                    copy={commercialCopy}
+                    locale={locale}
+                    explanations={explanations}
+                  />
                 </div>
               ) : null}
               {showLifecycle && card.lifecycle && lifecycleCopy ? (
-                <ProductLifecycleIndicators reading={card.lifecycle} copy={lifecycleCopy} locale={locale} />
+                <ProductLifecycleIndicators
+                  reading={card.lifecycle}
+                  copy={lifecycleCopy}
+                  locale={locale}
+                  infoLabel={explanations?.moreInformation}
+                  trackingPeriodExplanation={explanations?.trackingPeriod}
+                />
               ) : null}
               {showPricing && card.pricing && pricingCopy ? (
                 <PricingIntelligenceIndicators reading={card.pricing} copy={pricingCopy} commercial={commercial} />
@@ -339,11 +378,22 @@ export function IntelligenceProductCard({
           <>
             {commercial && commercialCopy ? (
               <div className="rounded-2xl border border-white/10 px-3 py-2">
-                <CommercialIndicators reading={commercial} copy={commercialCopy} locale={locale} />
+                <CommercialIndicators
+                  reading={commercial}
+                  copy={commercialCopy}
+                  locale={locale}
+                  explanations={explanations}
+                />
               </div>
             ) : null}
             {card.lifecycle && lifecycleCopy ? (
-              <ProductLifecycleIndicators reading={card.lifecycle} copy={lifecycleCopy} locale={locale} />
+              <ProductLifecycleIndicators
+                reading={card.lifecycle}
+                copy={lifecycleCopy}
+                locale={locale}
+                infoLabel={explanations?.moreInformation}
+                trackingPeriodExplanation={explanations?.trackingPeriod}
+              />
             ) : null}
             {card.pricing && pricingCopy ? (
               <PricingIntelligenceIndicators reading={card.pricing} copy={pricingCopy} commercial={commercial} />

@@ -53,8 +53,10 @@ export function PricingIntelligenceIndicators({
   if (!pricingIntelligenceHasDisclosure(reading)) return null;
   const hideReduction = commercialAlreadyShowsReduction(commercial);
   const showReduction = Boolean(reading.reduction) && !hideReduction;
+  const hideIncrease = commercial?.price.status === "comparable" && commercial.price.direction === "increased";
+  const showIncrease = Boolean(reading.increase) && !hideIncrease && !reading.restoration && !reading.reduction;
   const matchesReference = sellingMatchesRetainedReference(reading);
-  if (!reading.reference && !showReduction && !reading.restoration && !reading.fullPricePersistence) return null;
+  if (!reading.reference && !showReduction && !showIncrease && !reading.restoration && !reading.fullPricePersistence) return null;
 
   return (
     <details className="rounded-2xl border border-white/10 px-3 py-2 text-xs text-white/60" data-pricing-intelligence>
@@ -78,6 +80,14 @@ export function PricingIntelligenceIndicators({
             {interpolateTenantMessage(copy.reducedFrom, {
               prior: money(reading.reduction.prior),
               current: money(reading.reduction.current),
+            })}
+          </li>
+        ) : null}
+        {showIncrease && reading.increase ? (
+          <li data-pricing-increase="true">
+            {interpolateTenantMessage(copy.increasedFrom, {
+              prior: money(reading.increase.prior),
+              current: money(reading.increase.current),
             })}
           </li>
         ) : null}

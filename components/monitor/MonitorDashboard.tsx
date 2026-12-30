@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Layers, Network, Radar, Sparkles, type LucideIcon } from "lucide-react";
 
+import { AthenaCollapsibleSection } from "@/components/ui/AthenaCollapsibleSection";
 import { AnalysisStartingNotice } from "@/components/monitor/MonitorPendingNotice";
 import { MonitorCollectionToolbar } from "@/components/monitor/MonitorCollectionToolbar";
 import { ScoreIndicator } from "@/components/monitor/IntelligenceProductCard";
@@ -186,6 +187,33 @@ export function MonitorDashboard({
     `${value.exceptional} ${view.classExceptional}. ${value.strong} ${view.classStrong}. ${value.emerging} ${view.classEmerging}.`;
   return (
     <div data-monitor-dashboard className="space-y-6">
+      <AthenaCollapsibleSection
+        title={copy.howMonitor.title}
+        defaultOpen={false}
+        showToggleLabel
+        toggleLabels={{ expand: copy.howMonitor.expand, collapse: copy.howMonitor.collapse }}
+        className="!rounded-[28px]"
+      >
+        <div className="space-y-4 text-sm leading-6 text-white/75" data-how-monitor-works>
+          <div>
+            <h3 className="font-semibold text-white">{copy.howMonitor.yourMonitorTitle}</h3>
+            <p className="mt-1">{copy.howMonitor.yourMonitorBody}</p>
+          </div>
+          <div>
+            <h3 className="font-semibold text-white">{copy.howMonitor.weeklyTitle}</h3>
+            <p className="mt-1">{copy.howMonitor.weeklyBody}</p>
+          </div>
+          <div>
+            <h3 className="font-semibold text-white">{copy.howMonitor.analysisTitle}</h3>
+            <p className="mt-1">{copy.howMonitor.analysisBody}</p>
+          </div>
+          <div>
+            <h3 className="font-semibold text-white">{copy.howMonitor.distinctionTitle}</h3>
+            <p className="mt-1">{copy.howMonitor.distinctionBody}</p>
+            <p className="mt-2">{copy.howMonitor.evidenceNote}</p>
+          </div>
+        </div>
+      </AthenaCollapsibleSection>
       <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4" data-executive-kpis>
         <MetricCard metric="monitors" label={intelligence.metrics.monitors} value={metricValue(loaded ? metrics?.configuredMonitors ?? null : null)} icon={Radar} />
         <MetricCard metric="models" label={intelligence.metrics.models} value={metricValue(loaded && modelsReady ? metrics?.modelsAnalyzed ?? null : null)} icon={Layers} />
@@ -392,6 +420,11 @@ export function MonitorDashboard({
                     <div className="rounded-2xl border border-white/10 px-4 py-3">
                       <p className="text-3xl font-semibold tracking-tight text-white tabular-nums">{card.modelsAnalyzed == null ? "—" : String(card.modelsAnalyzed)}</p>
                       <p className="mt-1 text-xs text-white/70">{intelligence.modelsAnalyzed}</p>
+                      {card.modelsAnalyzed == null ? (
+                        <p className="mt-1 text-[11px] leading-4 text-white/50" data-models-analyzed-unavailable>
+                          {intelligence.modelsAnalyzedUnavailableNoAnalysis}
+                        </p>
+                      ) : null}
                     </div>
                     <div className="rounded-2xl border border-white/10 px-4 py-3">
                       <p className="text-3xl font-semibold tracking-tight text-white tabular-nums" data-detected-opportunities={card.detectedOpportunities ?? ""}>
@@ -440,6 +473,11 @@ export function MonitorDashboard({
                     {intelligence.lastAnalysis}: {card.lastAnalysis ?? intelligence.notAnalyzed}
                     {acquisition ? <span data-acquisition={card.acquisition}> · {acquisition}</span> : null}
                   </p>
+                  {card.acquisition === "automatic" ? (
+                    <p className="text-xs leading-5 text-white/55" data-automatic-method-note>
+                      {intelligence.automaticMethodNote}
+                    </p>
+                  ) : null}
                   <div className="mt-auto flex flex-col gap-2">
                     <MonitorCardActions
                       copy={copy}

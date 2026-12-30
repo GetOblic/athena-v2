@@ -24,6 +24,16 @@ import { mandsSsrConfigFor, mandsSsrRankingAcquisition, mandsSsrRankingPresentat
 import { shopifyConfigFor, shopifyRankingAcquisition, shopifyRankingPresentation } from "@/services/monitor/shopifyConfig";
 import { vtexConfigFor, vtexRankingAcquisition, vtexRankingPresentation } from "@/services/monitor/vtexConfig";
 import { browserPopularitySupport, browserSfraCapability } from "@/services/monitor/wsi/browserSfraCapabilities";
+import {
+  colourAvailabilityOf,
+  colourSetEvolution,
+  persistentVariantUnavailability,
+  prominentRankingPersistence,
+  repeatedAvailabilityCycles,
+  sizeAvailabilityOf,
+  sizeRangeEvolution,
+  variantBreadthOf,
+} from "@/services/monitor/commercialWeakSignals";
 import { isoWeekCycleKey, type WeeklyIndicatorRecord, type WeeklyProductRecord, type WeeklyVariantState } from "@/services/monitor/wsi/weeklyIndicator";
 
 /**
@@ -115,6 +125,7 @@ function countVariants(record: WeeklyProductRecord): Record<WeeklyVariantState, 
 function projectOne(
   current: WeeklyProductRecord,
   prior: WeeklyProductRecord | null,
+  earlier: WeeklyProductRecord | null,
   group: WeeklyCycleGroup,
   allowed: ReadonlySet<string>,
 ): CommercialReading | null {
@@ -123,6 +134,7 @@ function projectOne(
   const productUrl = link.state === "product" ? link.url : link.state === "rejected" ? null : publicHttpsUrl(current.canonicalUrl);
   if (!productUrl) return null;
   const usablePrior = prior && attributable(prior, allowed) ? prior : null;
+  const usableEarlier = earlier && attributable(earlier, allowed) ? earlier : null;
   const evidence = current.observationOutcome as CommercialEvidence;
   const observedAt = evidence === "missing" || evidence === "failed" ? null : current.acquiredAt;
   const reading: CommercialReading = {
@@ -137,6 +149,14 @@ function projectOne(
     availability: availabilityOf(current),
     popularity: popularityOf(current, usablePrior, allowed, group.categoryNames),
     price: priceOf(current, usablePrior),
+    colourEvolution: colourSetEvolution(usablePrior, current),
+    variantBreadth: variantBreadthOf(current),
+    colourAvailability: colourAvailabilityOf(current),
+    variantPersistence: persistentVariantUnavailability(usableEarlier, usablePrior, current),
+    repeatedAvailabilityCycles: repeatedAvailabilityCycles(usableEarlier, usablePrior, current),
+    prominentRankingPersistence: prominentRankingPersistence(usableEarlier, usablePrior, current),
+    sizeAvailability: sizeAvailabilityOf(current),
+    sizeEvolution: sizeRangeEvolution(usablePrior, current),
   };
   const catalog = selectCommercialCatalog(
     group.catalogRows?.get(current.familyId) ?? [],
@@ -371,15 +391,18 @@ function priceOf(current: WeeklyProductRecord, prior: WeeklyProductRecord | null
 function projectCycle(
   rows: readonly WeeklyIndicatorRecord[],
   priorRows: readonly WeeklyIndicatorRecord[],
+  earlierRows: readonly WeeklyIndicatorRecord[],
   group: WeeklyCycleGroup,
 ): { familyId: string; reading: CommercialReading }[] {
   const allowed = new Set(group.allowedCategoryKeys);
   const priorGroups = productsByFamily(priorRows, allowed);
+  const earlierGroups = productsByFamily(earlierRows, allowed);
   const readings: { familyId: string; reading: CommercialReading }[] = [];
   for (const [familyId, products] of productsByFamily(rows, allowed)) {
     const current = combineCategoryPopularity(products) ?? products[0]!;
     const prior = combineCategoryPopularity(priorGroups.get(familyId) ?? []);
-    const reading = projectOne(current, prior, group, allowed);
+    const earlier = combineCategoryPopularity(earlierGroups.get(familyId) ?? []);
+    const reading = projectOne(current, prior, earlier, group, allowed);
     if (reading) readings.push({ familyId, reading });
   }
   return readings;
@@ -430,8 +453,8 @@ export function familyReadingsFromWeeklyCycles(
   const readings: { familyId: string; reading: CommercialReading }[] = [];
   for (const group of groups) {
     if (group.allowedCategoryKeys.length === 0) continue;
-    const current = projectCycle(group.current, group.previous, group);
-    readings.push(...(current.length > 0 ? current : projectCycle(group.previous, group.earlier, group)));
+    const current = projectCycle(group.current, group.previous, group.earlier, group);
+    readings.push(...(current.length > 0 ? current : projectCycle(group.previous, group.earlier, [], group)));
   }
   readings.sort(
     (left, right) =>

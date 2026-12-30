@@ -1,4 +1,4 @@
-import { Building2, LayoutDashboard, Settings2, Users } from "lucide-react";
+import { Building2, LayoutDashboard, Radar, Settings2, Users } from "lucide-react";
 import type { SuperAdminDomainId } from "@/lib/superAdmin/superAdminDashboardView";
 import { SUPER_ADMIN_DOMAIN_ITEMS } from "@/lib/superAdmin/superAdminDashboardView";
 import {
@@ -17,6 +17,7 @@ const DOMAIN_ICONS = {
   licensees: Building2,
   "athena-accounts": Users,
   "system-configuration": Settings2,
+  "monitor-intelligence": Radar,
 } as const;
 
 const DOMAIN_ACCENTS = {
@@ -24,6 +25,7 @@ const DOMAIN_ACCENTS = {
   licensees: "blue",
   "athena-accounts": "violet",
   "system-configuration": "warm",
+  "monitor-intelligence": "green",
 } as const;
 
 export function SuperAdminDomainNav({

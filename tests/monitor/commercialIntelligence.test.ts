@@ -17,10 +17,21 @@ import {
   COMMERCIAL_FIXTURE_INITIAL,
   COMMERCIAL_FIXTURE_MISSING,
   COMMERCIAL_FIXTURE_UNCONFIRMED,
+  COMMERCIAL_FIXTURE_BADGES,
+  COMMERCIAL_FIXTURE_COLOUR_ADD,
+  COMMERCIAL_FIXTURE_COLOUR_CONTRACT,
+  COMMERCIAL_FIXTURE_COLOUR_SWAP,
+  COMMERCIAL_FIXTURE_NAMED,
+  COMMERCIAL_FIXTURE_PERSISTENCE,
+  COMMERCIAL_FIXTURE_PRICE_RANK,
+  COMMERCIAL_FIXTURE_REAPPEARANCE,
+  COMMERCIAL_FIXTURE_WITHHELD,
   COMMERCIAL_QA_HISTORICAL_COMPARISON,
   COMMERCIAL_VISUAL_FIXTURES,
   localCommercialQaReadings,
 } from "../../lib/monitor/commercialFixtures";
+import { commercialCardFaceBadges } from "../../lib/monitor/commercialCardPresentation";
+import { IntelligenceProductCard } from "../../components/monitor/IntelligenceProductCard";
 import { de } from "../../lib/tenantI18n/messages/de";
 import { en } from "../../lib/tenantI18n/messages/en";
 import { es } from "../../lib/tenantI18n/messages/es";
@@ -45,7 +56,16 @@ import {
   type WeeklyProductRecord,
 } from "../../services/monitor/wsi/weeklyIndicator";
 import { readingsFromWeeklyCycles, weeklyCycleKeys } from "../../services/monitor/wsi/commercialProjection";
-import { ORG_A, ORG_B, USER_A, createClock, createFoundation, toscaneConfiguration } from "./helpers";
+import {
+  ORG_A,
+  ORG_B,
+  USER_A,
+  completedCoverage,
+  createClock,
+  createFoundation,
+  observationDraft,
+  toscaneConfiguration,
+} from "./helpers";
 
 const NOW = "2026-12-09T06:00:00.000Z";
 const PRIOR = "2026-12-02T06:00:00.000Z";
@@ -719,7 +739,25 @@ describe("commercial readings", () => {
       process.env.NODE_ENV = priorEnv;
     }
     assert.equal(COMMERCIAL_QA_HISTORICAL_COMPARISON.qaFixture, true);
-    assert.equal(localCommercialQaReadings(true).length, 4);
+    assert.equal(localCommercialQaReadings(true).length, 13);
+    assert.deepEqual(
+      localCommercialQaReadings(true).map((reading) => reading.productUrl.split("/").pop()),
+      [
+        "qa-fixture-colour-add",
+        "qa-fixture-colour-contract",
+        "qa-fixture-colour-swap",
+        "qa-fixture-named",
+        "qa-fixture-price-rank",
+        "qa-fixture-persistence",
+        "qa-fixture-reappearance",
+        "qa-fixture-withheld",
+        "qa-fixture-badges",
+        "qa-fixture-initial",
+        "qa-fixture-missing",
+        "qa-fixture-unconfirmed",
+        "qa-fixture-comparison",
+      ],
+    );
     for (const reading of localCommercialQaReadings(true)) {
       assert.equal(reading.qaFixture, true);
       assert.match(reading.productUrl, /\/qa-fixture-/);
@@ -729,6 +767,188 @@ describe("commercial readings", () => {
     }
     assert.equal(COMMERCIAL_QA_HISTORICAL_COMPARISON.cycle, "compared");
     assert.doesNotMatch(worker, /readCommercialObservations|commercialProjection/);
+  });
+
+  it("keeps stored Toscane readings and still presents Monitor-11 QA fixtures in development", async () => {
+    const clock = createClock(NOW);
+    const { service, store } = createFoundation({ clock, plans: { [ORG_A]: "full" } });
+    await sharedSource(store);
+    const pants = categoryKeyFromUrl(PANTALONS);
+    await store.saveWeeklyIndicator(
+      observed({
+        id: "77777777-7777-4777-8777-777777777777",
+        familyId: "live-family",
+        url: COAT,
+        cycleKey: isoWeekCycleKey(NOW),
+        categoryKeys: [pants],
+        price: "89.00",
+        acquiredAt: NOW,
+        popularity: [popularity(pants, 3, 20, NOW)],
+      }),
+    );
+    const monitor = await service.createMonitor({
+      organizationId: ORG_A,
+      userId: USER_A,
+      configuration: toscaneConfiguration({
+        name: "Pants",
+        minimum: 8,
+        selection: { mode: "categories", categoryUrls: [PANTALONS] },
+      }),
+    });
+
+    const customer = await readCommercialObservations(service, monitor.id);
+    assert.equal(customer.readings.length, 1);
+    assert.equal(customer.readings[0]?.productUrl, COAT);
+    assert.equal(customer.readings[0]?.qaFixture, undefined);
+    assert.equal(
+      customer.readings.some((reading) => reading.productUrl.includes("/qa-fixture-")),
+      false,
+    );
+
+    const qa = await readCommercialObservations(service, monitor.id, { fixtures: true });
+    const stored = qa.readings.find((reading) => reading.productUrl === COAT);
+    assert.equal(stored?.qaFixture, undefined);
+    assert.equal(stored?.cycle, "initial");
+    assert.equal(qa.readings.filter((reading) => reading.qaFixture === true).length, 13);
+    assert.equal(
+      qa.readings.some((reading) => reading.colourAvailability?.some((item) => item.label === "ANTHRACITE")),
+      true,
+    );
+    assert.equal(
+      qa.readings.some((reading) => reading.sizeAvailability?.some((item) => item.label === "38")),
+      true,
+    );
+    assert.equal(
+      qa.readings.some((reading) => reading.colourEvolution?.addedLabels?.includes("BLANC")),
+      true,
+    );
+
+    const queued = await service.enqueueMonitorJob({
+      organizationId: ORG_A,
+      monitorId: monitor.id,
+      forceFresh: true,
+    });
+    const claimed = await service.claimNextMonitorJob();
+    assert.ok(claimed);
+    await service.persistMonitorObservations({
+      jobId: claimed.job.id,
+      claimToken: claimed.job.claimToken!,
+      observations: [observationDraft("9330", 4, { productUrl: COAT, productName: "Manteau" })],
+    });
+    await service.finalizeMonitorJob({
+      jobId: claimed.job.id,
+      claimToken: claimed.job.claimToken!,
+      status: "completed",
+      sourceCoverage: completedCoverage(claimed.job),
+    });
+    const scopedCustomer = await readCommercialObservations(service, monitor.id, {
+      executionJobId: queued.id,
+    });
+    assert.equal(
+      scopedCustomer.readings.some((reading) => reading.qaFixture === true),
+      false,
+    );
+    const scopedQa = await readCommercialObservations(service, monitor.id, {
+      fixtures: true,
+      executionJobId: queued.id,
+    });
+    const transported = JSON.parse(JSON.stringify(scopedQa)) as typeof scopedQa;
+    assert.equal(transported.readings.filter((reading) => reading.qaFixture === true).length, 13);
+    assert.deepEqual(
+      transported.readings.filter((reading) => reading.qaFixture === true).map((reading) => reading.productUrl.split("/").pop()),
+      [
+        "qa-fixture-colour-add",
+        "qa-fixture-colour-contract",
+        "qa-fixture-colour-swap",
+        "qa-fixture-named",
+        "qa-fixture-price-rank",
+        "qa-fixture-persistence",
+        "qa-fixture-reappearance",
+        "qa-fixture-withheld",
+        "qa-fixture-badges",
+        "qa-fixture-initial",
+        "qa-fixture-missing",
+        "qa-fixture-unconfirmed",
+        "qa-fixture-comparison",
+      ],
+    );
+    assert.equal(
+      transported.readings.some((reading) => reading.productUrl.includes("/qa-fixture-named")),
+      true,
+    );
+    assert.equal(
+      transported.readings.some((reading) => reading.colourEvolution?.addedLabels?.includes("BLANC")),
+      true,
+    );
+
+    const mixed = renderToStaticMarkup(
+      createElement(IntelligenceResults, {
+        copy: en.monitor,
+        locale: "en",
+        loading: false,
+        results: [resultsCard(COAT)],
+        total: 1,
+        page: 1,
+        pageCount: 1,
+        level: "exceptional",
+        sort: "score",
+        website: "",
+        category: "",
+        maxPrice: "",
+        change: "",
+        exactScore: 5,
+        distribution: { exceptional: 1, strong: 0, emerging: 0 },
+        filterSources: [],
+        filterCategories: [],
+        scope: {
+          monitorName: "Pants",
+          execution: "latest",
+          retailers: ["Toscane"],
+          categories: ["Pantalons"],
+          wholeCatalog: false,
+          executedAt: NOW,
+        },
+        onLevel: () => undefined,
+        onSort: () => undefined,
+        onWebsite: () => undefined,
+        onCategory: () => undefined,
+        onMaxPrice: () => undefined,
+        onChange: () => undefined,
+        onExactScore: () => undefined,
+        onApply: () => undefined,
+        onReset: () => undefined,
+        onPage: () => undefined,
+        selection: "ready",
+        commercialReadings: transported.readings,
+      }),
+    );
+    assert.match(mixed, /data-commercial-qa-fixtures/);
+    assert.match(mixed, /QA fixture data/);
+    assert.match(mixed, /Colour added: BLANC/);
+    assert.match(mixed, /ANTHRACITE — 1 of 2 options available/);
+    assert.match(mixed, /38 — 2 of 2 options available/);
+    assert.match(mixed, /qa-fixture-named/);
+    assert.ok(mixed.indexOf("data-commercial-qa-fixtures") < mixed.indexOf('data-intelligence-card="obs-coat"'));
+
+    const priorEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = "production";
+    try {
+      const production = await readCommercialObservations(service, monitor.id, { fixtures: true });
+      assert.equal(
+        production.readings.some((reading) => reading.qaFixture === true),
+        false,
+      );
+      const productionScoped = await readCommercialObservations(service, monitor.id, {
+        fixtures: true,
+        executionJobId: queued.id,
+      });
+      assert.equal(
+        productionScoped.readings.some((reading) => reading.qaFixture === true),
+        false,
+      );
+    } finally {
+      process.env.NODE_ENV = priorEnv;
+    }
   });
 });
 
@@ -750,9 +970,9 @@ describe("commercial presentation", () => {
         messages.monitor.commercial.evolution,
         messages.monitor.commercial.availability,
         messages.monitor.commercial.popularity,
-        messages.monitor.commercial.price,
+        messages.monitor.commercial.currentPrice,
       ]) {
-        assert.ok(html.includes(label.replaceAll("'", "&#x27;")));
+        assert.ok(html.includes(label.replaceAll("&", "&amp;").replaceAll("'", "&#x27;")));
       }
       assert.match(html, /data-commercial-cycle="initial"/);
       assert.match(html, /grid-cols-2/);
@@ -770,15 +990,16 @@ describe("commercial presentation", () => {
         locale: "en",
       }),
     );
-    assert.match(initial, /Initial observation/);
+    assert.match(initial, /First reading — no earlier comparable data/);
+    assert.match(initial, /Current price/);
     assert.match(initial, /QA fixture data/);
     assert.match(initial, /colors or patterns/);
     assert.doesNotMatch(initial, /4 colors or patterns/);
-    assert.match(initial, /2 of 5 observed variants available/);
-    assert.match(initial, /1 observed variant has an unknown state/);
-    assert.match(initial, /1 observed variant has conflicting availability/);
+    assert.match(initial, /2 of 5 observed product options available/);
+    assert.match(initial, /1 observed product option has an unknown state/);
+    assert.match(initial, /1 observed product option has conflicting availability/);
     assert.doesNotMatch(initial, /0 unavailable|0 unknown|0 conflicting|Color-card/);
-    assert.match(initial, /Not confirmed inventory/);
+    assert.match(initial, /does not establish actual stock quantities/);
     assert.match(initial, /Not verified sales/);
     assert.doesNotMatch(initial, /added|removed/);
     const missing = renderToStaticMarkup(
@@ -789,8 +1010,8 @@ describe("commercial presentation", () => {
       }),
     );
     assert.match(missing, /data-evidence="missing"/);
-    assert.match(missing, /Missing evidence/);
-    assert.equal(missing.match(/Missing evidence/g)?.length, 1);
+    assert.match(missing, /Information unavailable/);
+    assert.equal(missing.match(/Information unavailable/g)?.length, 1);
     assert.doesNotMatch(missing, /data-metric-tile/);
     assert.doesNotMatch(missing, /0 available/);
     const unconfirmed = renderToStaticMarkup(
@@ -801,9 +1022,9 @@ describe("commercial presentation", () => {
       }),
     );
     assert.match(unconfirmed, /data-indicator-status="not_confirmed"/);
-    assert.match(unconfirmed, /Not independently confirmed/);
+    assert.match(unconfirmed, /Availability not confirmed/);
     assert.doesNotMatch(unconfirmed, /available ·/);
-    assert.equal(COMMERCIAL_VISUAL_FIXTURES.length, 3);
+    assert.equal(COMMERCIAL_VISUAL_FIXTURES.length, 12);
     const synthetic = renderToStaticMarkup(
       createElement(CommercialIndicators, {
         reading: COMMERCIAL_QA_HISTORICAL_COMPARISON,
@@ -828,6 +1049,87 @@ describe("commercial presentation", () => {
     assert.match(initial, /data-availability-bar/);
     assert.doesNotMatch(initial, /data-price-delta/);
     assert.doesNotMatch(initial, /data-directional-note/);
+  });
+
+  it("covers Monitor-11 commercial QA fixtures without exposing synthetic evidence in production", () => {
+    const render = (reading: (typeof COMMERCIAL_VISUAL_FIXTURES)[number]) =>
+      renderToStaticMarkup(
+        createElement(CommercialIndicators, {
+          reading,
+          copy: en.monitor.commercial,
+          locale: "en",
+        }),
+      );
+    const added = render(COMMERCIAL_FIXTURE_COLOUR_ADD);
+    assert.match(added, /QA fixture data/);
+    assert.match(added, /Colour added: BLANC/);
+    assert.match(added, /3 options added/);
+    const contracted = render(COMMERCIAL_FIXTURE_COLOUR_CONTRACT);
+    assert.match(contracted, /Colour removed: MARINE/);
+    const swapped = render(COMMERCIAL_FIXTURE_COLOUR_SWAP);
+    assert.match(swapped, /Colour added: BLANC/);
+    assert.match(swapped, /Colour removed: MARINE/);
+    const named = render(COMMERCIAL_FIXTURE_NAMED);
+    assert.match(named, /ANTHRACITE — 1 of 2 options available/);
+    assert.match(named, /38 — 2 of 2 options available/);
+    assert.match(named, /1 size added|Size added|sizes added/i);
+    const priceRank = render(COMMERCIAL_FIXTURE_PRICE_RANK);
+    assert.match(priceRank, /99\.00 EUR/);
+    assert.match(priceRank, /89\.00 EUR/);
+    assert.match(priceRank, /data-price-delta="\+10.00"/);
+    assert.match(priceRank, /data-popularity-direction="down"/);
+    assert.match(priceRank, /Among the highest-positioned listings across 3 comparable weekly observations/);
+    const persistence = render(COMMERCIAL_FIXTURE_PERSISTENCE);
+    assert.match(persistence, /ANTHRACITE \/ 38: unavailable in 3 comparable weekly observations\./);
+    assert.match(persistence, /MARINE \/ 40: availability changed repeatedly across comparable weekly observations\./);
+    const withheld = render(COMMERCIAL_FIXTURE_WITHHELD);
+    assert.match(withheld, /QA fixture data/);
+    assert.doesNotMatch(withheld, /Colour added:/);
+    assert.doesNotMatch(withheld, /Colour removed:/);
+    const badges = commercialCardFaceBadges({ commercial: COMMERCIAL_FIXTURE_BADGES });
+    assert.equal(badges.length <= 3, true);
+    assert.equal(badges.length, 3);
+    const lifecycleHtml = renderToStaticMarkup(
+      createElement(IntelligenceProductCard, {
+        card: {
+          observationId: "qa-reappearance",
+          sourceId: "toscane",
+          retailer: "Toscane",
+          productName: "QA fixture",
+          category: "Robes",
+          priceAmount: "59.00",
+          currency: "EUR",
+          observedAt: COMMERCIAL_FIXTURE_REAPPEARANCE.observedAt,
+          productUrl: COMMERCIAL_FIXTURE_REAPPEARANCE.productUrl,
+          imageUrl: null,
+          score: null,
+          changes: [],
+          lifecycle: COMMERCIAL_FIXTURE_REAPPEARANCE.lifecycle,
+        },
+        copy: en.monitor.intelligence.resultsView,
+        locale: "en",
+        imageUnavailable: en.monitor.states.imageUnavailable,
+        openProduct: en.monitor.results.openProduct,
+        observedAt: en.monitor.results.observedAt,
+        changeLabels: en.monitor.changes,
+        commercial: COMMERCIAL_FIXTURE_REAPPEARANCE,
+        commercialCopy: en.monitor.commercial,
+        lifecycleCopy: en.monitor.intelligence.lifecycle,
+        cardFaceCopy: en.monitor.intelligence.cardFace,
+      }),
+    );
+    assert.match(lifecycleHtml, /QA fixture data/);
+    assert.match(lifecycleHtml, /data-qa-fixture-label/);
+    assert.match(lifecycleHtml, /data-lifecycle-reappearance="true"/);
+    assert.match(lifecycleHtml, /Commercial insights/);
+    assert.match(lifecycleHtml, /data-supporting-details/);
+    const priorEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = "production";
+    try {
+      assert.equal(localCommercialQaReadings(true).length, 0);
+    } finally {
+      process.env.NODE_ENV = priorEnv;
+    }
   });
 
   it("keeps V1 scores and shows weekly readings the score selection does not include", () => {
@@ -876,23 +1178,26 @@ describe("commercial presentation", () => {
     assert.match(html, /Athena Bestseller Score/);
     assert.match(html, /data-opportunity-count="1"/);
     assert.match(html, /data-score-tier="5"/);
-    assert.match(html, /Assortment breadth/);
+    assert.match(html, /Colours &amp; patterns|Colours & patterns/);
     assert.doesNotMatch(html, /data-commercial-outside/);
     assert.doesNotMatch(html, /Weekly observations outside the current score selection/);
-    const coat = html.slice(html.indexOf('data-intelligence-card="obs-coat"'), html.indexOf("qa-fixture-missing"));
+    assert.match(html, /data-commercial-qa-fixtures/);
+    assert.ok(html.indexOf("data-commercial-qa-fixtures") < html.indexOf('data-intelligence-card="obs-coat"'));
+    const coatStart = html.indexOf('data-intelligence-card="obs-coat"');
+    const coat = html.slice(coatStart, html.indexOf("data-results-pagination"));
     assert.match(coat, /data-v1-score="present"/);
     assert.match(coat, /Pantalons/);
     assert.match(coat, /data-commercial-indicators/);
     assert.match(coat, /data-metric-tile="breadth"/);
-    const unscored = html.slice(html.indexOf('data-v1-score="absent"'));
-    assert.match(unscored, /data-intelligence-card=/);
-    assert.match(unscored, /data-commercial-indicators/);
-    assert.match(unscored, /Missing evidence/);
-    assert.match(unscored, /Not independently confirmed/);
-    assert.match(unscored, /QA fixture data/);
-    assert.match(unscored, /Robes/);
-    assert.match(unscored, /Jupes/);
-    assert.doesNotMatch(unscored, /data-score="5"/);
+    const fixtures = html.slice(html.indexOf("data-commercial-qa-fixtures"), html.indexOf("data-score-distribution"));
+    assert.match(fixtures, /data-intelligence-card=/);
+    assert.match(fixtures, /data-commercial-indicators/);
+    assert.match(fixtures, /Information unavailable/);
+    assert.match(fixtures, /Availability not confirmed/);
+    assert.match(fixtures, /QA fixture data/);
+    assert.match(fixtures, /Robes/);
+    assert.match(fixtures, /Jupes/);
+    assert.doesNotMatch(fixtures, /data-score="5"/);
   });
 
   it("attaches weekly indicators to a scored card by family when the color page differs", () => {
@@ -975,18 +1280,18 @@ describe("commercial presentation", () => {
     assert.match(watching, /https:\/\/www\.toscane-boutique\.fr\/images\/7343\.jpg/);
     assert.doesNotMatch(watching, /Chemise Flockee/);
     assert.match(watching, /Why Athena is watching/);
-    assert.match(watching, /#3 out of 20 listings/);
+    assert.match(watching, /#3 out of 20 colour listings/);
     assert.match(watching, /Ranked #3 in the retailer(?:&#x27;|')s popularity ranking\./);
-    assert.match(watching, /Available in four colors or patterns, with two of five observed variants available\./);
-    assert.match(watching, /One observed variant has an unknown state\./);
-    assert.match(watching, /One observed variant has conflicting availability\./);
+    assert.match(watching, /Available in four colors or patterns, with two of five observed product options available\./);
+    assert.match(watching, /One observed product option has an unknown state\./);
+    assert.match(watching, /One observed product option has conflicting availability\./);
     assert.doesNotMatch(watching, /3rd in retailer popularity ranking/);
     const headerAt = watching.indexOf("data-watching-recommendation");
     const portraitAt = watching.indexOf("data-product-portrait");
     const cardAt = watching.indexOf("data-intelligence-card");
     assert.ok(cardAt >= 0 && headerAt > cardAt && portraitAt > headerAt);
     assert.match(watching, /data-popularity-denominator="20"/);
-    assert.match(watching, /Retailer ranking of color-specific listings/);
+    assert.match(watching, /Retailer ranking of colour listings/);
     assert.doesNotMatch(watching, /Color-card|0 unavailable/);
   });
 
@@ -1023,16 +1328,18 @@ describe("commercial presentation", () => {
     assert.match(latest, /data-reset-filters/);
     assert.match(latest, /data-source-filter/);
     assert.match(latest, /data-category-filter/);
+    const fixtures = latest.slice(latest.indexOf("data-commercial-qa-fixtures"), latest.indexOf("data-athena-picks"));
+    assert.match(fixtures, /data-qa-fixture-group-label/);
+    assert.match(fixtures, /QA fixture data/);
+    assert.match(fixtures, /qa-fixture-missing/);
     const list = latest.slice(latest.indexOf("data-intelligence-list"), latest.indexOf("data-results-pagination"));
-    assert.equal(list.match(/data-intelligence-card=/g)?.length, 2);
-    const scored = list.slice(0, list.indexOf("qa-fixture-missing"));
-    assert.match(scored, /data-intelligence-card="obs-coat"/);
-    assert.match(scored, /data-commercial-indicators/);
-    assert.match(scored, /data-v1-score="present"/);
-    assert.doesNotMatch(scored, /data-v1-score="absent"/);
-    assert.match(list, /qa-fixture-missing/);
-    assert.match(list, /QA fixture data/);
+    assert.equal(list.match(/data-intelligence-card=/g)?.length, 1);
+    assert.match(list, /data-intelligence-card="obs-coat"/);
+    assert.match(list, /data-commercial-indicators/);
+    assert.match(list, /data-v1-score="present"/);
+    assert.doesNotMatch(list, /data-v1-score="absent"|qa-fixture-missing|QA fixture data/);
     assert.doesNotMatch(list, /unmatched-real-weekly|Watching 1/);
+    assert.ok(latest.indexOf("data-commercial-qa-fixtures") < latest.indexOf("data-intelligence-list"));
     assert.ok(latest.indexOf("data-intelligence-list") < latest.indexOf("data-results-pagination"));
     assert.ok(latest.indexOf("data-results-pagination") < latest.indexOf("data-also-worth-watching"));
     const watching = latest.slice(latest.indexOf("data-also-worth-watching"));
@@ -1053,6 +1360,7 @@ describe("commercial presentation", () => {
     assert.doesNotMatch(quiet, /data-also-worth-watching|Also Worth Watching/);
     assert.match(quiet, /data-athena-picks/);
     assert.match(quiet, /qa-fixture-missing/);
+    assert.match(quiet, /data-commercial-qa-fixtures/);
     assert.doesNotMatch(quiet, /unmatched-real-weekly/);
     const historical = renderCommercialGrid({
       execution: "historical",
@@ -1065,9 +1373,156 @@ describe("commercial presentation", () => {
     assert.match(historical, /data-intelligence-card="obs-coat"/);
     assert.match(historical, /data-commercial-indicators/);
     assert.match(historical, /qa-fixture-missing/);
+    assert.match(historical, /data-commercial-qa-fixtures/);
     assert.match(historical, /data-results-pagination/);
     assert.match(historical, /data-reset-filters/);
     assert.doesNotMatch(historical, /unmatched-real-weekly|Watching 1/);
+  });
+
+  it("renders all Monitor-11 QA fixture cards before a full page of genuine execution products", () => {
+    const genuine = Array.from({ length: 24 }, (_, index) => {
+      const url = `https://www.toscane-boutique.fr/fr/pantalons/toscane/produit-p-${9100 + index}-coul-1.htm`;
+      return {
+        ...resultsCard(url),
+        observationId: `obs-${index}`,
+        productName: index === 0 ? "Tregging uni" : index === 1 ? "Chemise avec boutons noeuds" : `Genuine product ${index + 1}`,
+      };
+    });
+    const watching = ["Pantalons", "Pantalons", "Pantalons", "Robes", "Jupes", "Chemisiers"].map((category, index) =>
+      realWeeklyReading(
+        `https://www.toscane-boutique.fr/fr/${category.toLowerCase()}/watching-${index + 1}`,
+        `Watching ${index + 1}`,
+        category,
+        index + 1,
+      ),
+    );
+    const html = renderToStaticMarkup(
+      createElement(IntelligenceResults, {
+        copy: en.monitor,
+        locale: "en",
+        loading: false,
+        results: genuine,
+        total: 80,
+        page: 1,
+        pageCount: 4,
+        level: "all",
+        sort: "score",
+        website: "",
+        category: "",
+        maxPrice: "",
+        change: "",
+        exactScore: null,
+        distribution: { exceptional: 24, strong: 0, emerging: 0 },
+        filterSources: [],
+        filterCategories: [],
+        scope: {
+          monitorName: "Toscane",
+          execution: "latest",
+          retailers: ["Toscane"],
+          categories: ["Pantalons"],
+          wholeCatalog: false,
+          executedAt: NOW,
+        },
+        onLevel: () => undefined,
+        onSort: () => undefined,
+        onWebsite: () => undefined,
+        onCategory: () => undefined,
+        onMaxPrice: () => undefined,
+        onChange: () => undefined,
+        onExactScore: () => undefined,
+        onApply: () => undefined,
+        onReset: () => undefined,
+        onPage: () => undefined,
+        selection: "ready",
+        commercialReadings: JSON.parse(JSON.stringify([...localCommercialQaReadings(true), ...watching])),
+        analysisWatching: watching,
+      }),
+    );
+    const fixtures = html.slice(html.indexOf("data-commercial-qa-fixtures"), html.indexOf("data-intelligence-list"));
+    const list = html.slice(html.indexOf("data-intelligence-list"), html.indexOf("data-results-pagination"));
+    assert.match(html, /data-qa-fixture-group-label/);
+    assert.match(html, /data-qa-fixture-count="13"/);
+    assert.match(html, /data-qa-fixture-count-label="true">13</);
+    assert.match(fixtures, /QA fixture data/);
+    assert.equal(fixtures.match(/data-qa-fixture-card="true"/g)?.length, 13);
+    assert.ok(fixtures.indexOf("qa-fixture-colour-add") < fixtures.indexOf("qa-fixture-initial"));
+    assert.ok(fixtures.indexOf("qa-fixture-badges") < fixtures.indexOf("qa-fixture-comparison"));
+    assert.equal(list.match(/data-intelligence-card=/g)?.length, 24);
+    assert.ok(html.indexOf("data-commercial-qa-fixtures") < html.indexOf("Tregging uni"));
+    assert.ok(html.indexOf("data-qa-fixture-group-label") < html.indexOf("data-intelligence-list"));
+    assert.match(fixtures, /data-supporting-details/);
+    assert.match(fixtures, /Commercial insights/);
+    assert.match(list, /Tregging uni/);
+    assert.match(list, /Chemise avec boutons noeuds/);
+    assert.doesNotMatch(list, /qa-fixture-|QA fixture data/);
+    for (const url of [
+      "qa-fixture-colour-add",
+      "qa-fixture-colour-contract",
+      "qa-fixture-colour-swap",
+      "qa-fixture-named",
+      "qa-fixture-price-rank",
+      "qa-fixture-persistence",
+      "qa-fixture-reappearance",
+      "qa-fixture-withheld",
+      "qa-fixture-badges",
+    ]) {
+      assert.match(fixtures, new RegExp(url));
+      assert.doesNotMatch(list, new RegExp(url));
+    }
+    assert.match(fixtures, /Colour added: BLANC/);
+    assert.match(fixtures, /Colour removed: MARINE/);
+    assert.match(fixtures, /ANTHRACITE — 1 of 2 options available/);
+    assert.match(fixtures, /38 — 2 of 2 options available/);
+    assert.match(fixtures, /data-price-delta="\+10.00"/);
+    assert.match(fixtures, /data-popularity-direction="down"/);
+    assert.match(fixtures, /ANTHRACITE \/ 38: unavailable in 3 comparable weekly observations\./);
+    assert.match(fixtures, /MARINE \/ 40: availability changed repeatedly across comparable weekly observations\./);
+    assert.match(fixtures, /data-lifecycle-reappearance="true"/);
+    assert.doesNotMatch(html.slice(html.indexOf("data-also-worth-watching")), /qa-fixture-/);
+    const production = renderToStaticMarkup(
+      createElement(IntelligenceResults, {
+        copy: en.monitor,
+        locale: "en",
+        loading: false,
+        results: genuine,
+        total: 80,
+        page: 1,
+        pageCount: 4,
+        level: "all",
+        sort: "score",
+        website: "",
+        category: "",
+        maxPrice: "",
+        change: "",
+        exactScore: null,
+        distribution: { exceptional: 24, strong: 0, emerging: 0 },
+        filterSources: [],
+        filterCategories: [],
+        scope: {
+          monitorName: "Toscane",
+          execution: "latest",
+          retailers: ["Toscane"],
+          categories: ["Pantalons"],
+          wholeCatalog: false,
+          executedAt: NOW,
+        },
+        onLevel: () => undefined,
+        onSort: () => undefined,
+        onWebsite: () => undefined,
+        onCategory: () => undefined,
+        onMaxPrice: () => undefined,
+        onChange: () => undefined,
+        onExactScore: () => undefined,
+        onApply: () => undefined,
+        onReset: () => undefined,
+        onPage: () => undefined,
+        selection: "ready",
+        commercialReadings: watching,
+        analysisWatching: watching,
+      }),
+    );
+    assert.doesNotMatch(production, /data-commercial-qa-fixtures|QA fixture data|qa-fixture-/);
+    assert.match(production, /Tregging uni/);
   });
 
   it("adds comparable weekly changes to Market Evolution and leaves the first cycle unmarked", () => {
@@ -1170,7 +1625,7 @@ describe("commercial presentation", () => {
     assert.match(html, /data-score="3"/);
     assert.match(html, /data-weekly-comparable="true"/);
     assert.match(html, /data-assortment-direction="changed"/);
-    assert.match(html, /\+1/);
+    assert.match(html, /1 option added/);
     assert.doesNotMatch(html, /1 added, 0 removed/);
     assert.match(html, /data-price-delta="-10.00"/);
     assert.doesNotMatch(html, /Reduced from/);

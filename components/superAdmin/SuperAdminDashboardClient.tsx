@@ -6,6 +6,7 @@ import { SuperAdminAthenaAccountsSection } from "@/components/superAdmin/SuperAd
 import { SuperAdminDomainNav } from "@/components/superAdmin/SuperAdminDomainNav";
 import { SuperAdminFlashNotices } from "@/components/superAdmin/SuperAdminFlashNotices";
 import { SuperAdminLicenseeDirectory } from "@/components/superAdmin/SuperAdminLicenseeDirectory";
+import { SuperAdminMonitorIntelligenceSection } from "@/components/superAdmin/SuperAdminMonitorIntelligenceSection";
 import { SuperAdminOverviewSection } from "@/components/superAdmin/SuperAdminOverviewSection";
 import { SuperAdminSystemConfiguration } from "@/components/superAdmin/SuperAdminSystemConfiguration";
 import {
@@ -943,6 +944,8 @@ export function SuperAdminDashboardClient({
           onSaveEstimatePricingMethodology={saveEstimatePricingMethodology}
         />
       ) : null}
+
+      {domain === "monitor-intelligence" ? <SuperAdminMonitorIntelligenceSection /> : null}
     </div>
   );
 }

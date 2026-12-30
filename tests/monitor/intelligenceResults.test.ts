@@ -681,8 +681,8 @@ describe("results selection state", () => {
         },
       }),
     );
-    assert.match(insufficient, /Insufficient acquisition evidence/);
-    assert.match(insufficient, /No products could be analyzed during this execution/);
+    assert.match(insufficient, /Not enough reliable information/);
+    assert.match(insufficient, /No products could be analyzed during this analysis/);
     assert.doesNotMatch(insufficient, /No qualifying opportunities/);
     const completeEmpty = renderToStaticMarkup(
       createElement(IntelligenceResults, {
@@ -700,7 +700,7 @@ describe("results selection state", () => {
       }),
     );
     assert.match(completeEmpty, /No qualifying opportunities/);
-    assert.doesNotMatch(completeEmpty, /Insufficient acquisition evidence/);
+    assert.doesNotMatch(completeEmpty, /Not enough reliable information/);
     const partialWithProducts = renderToStaticMarkup(
       createElement(IntelligenceResults, {
         ...base,
@@ -717,7 +717,7 @@ describe("results selection state", () => {
       }),
     );
     assert.match(partialWithProducts, /No qualifying opportunities/);
-    assert.doesNotMatch(partialWithProducts, /Insufficient acquisition evidence/);
+    assert.doesNotMatch(partialWithProducts, /Not enough reliable information/);
   });
 });
 

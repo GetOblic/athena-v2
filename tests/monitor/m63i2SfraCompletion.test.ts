@@ -609,12 +609,12 @@ describe("worth watching semantics", () => {
       candidates: 0,
     });
     const expected = {
-      en: ["Not provided by retailer", "Position unavailable"],
-      fr: ["Non fourni par le détaillant", "Position indisponible"],
-      es: ["No proporcionado por el minorista", "Posición no disponible"],
-      it: ["Non fornito dal rivenditore", "Posizione non disponibile"],
-      de: ["Vom Händler nicht bereitgestellt", "Position nicht verfügbar"],
-      pt: ["Não fornecido pelo retalhista", "Posição indisponível"],
+      en: ["Not provided by retailer", "Popularity position unavailable"],
+      fr: ["Non fourni par le détaillant", "Position de popularité indisponible"],
+      es: ["No proporcionado por el minorista", "Posición de popularidad no disponible"],
+      it: ["Non fornito dal rivenditore", "Posizione di popolarità non disponibile"],
+      de: ["Vom Händler nicht bereitgestellt", "Beliebtheitsposition nicht verfügbar"],
+      pt: ["Não fornecido pelo retalhista", "Posição de popularidade indisponível"],
     };
     for (const language of ORGANIZATION_LANGUAGES) {
       const commercial = getTenantMessages(language).monitor.commercial;

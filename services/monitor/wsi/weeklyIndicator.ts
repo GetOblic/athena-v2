@@ -15,7 +15,12 @@ import { getMonitorSource } from "@/services/monitor/monitorSources";
 import type { MonitorSelection } from "@/services/monitor/monitorTypes";
 import { categoryKeyFromUrl } from "@/services/monitor/monitorWebsiteIdentity";
 import { explicitInstantKey } from "@/services/monitor/scoreV2/time";
-import type { SolusquareVariantReading } from "@/services/monitor/solusquareProduct";
+import {
+  trustworthyColourLabel,
+  trustworthySizeLabel,
+  type SolusquareColourReading,
+  type SolusquareVariantReading,
+} from "@/services/monitor/solusquareProduct";
 
 export const WEEKLY_INDICATOR_VERSION = 1 as const;
 export const WEEKLY_PAYLOAD_MAX_BYTES = 32768;
@@ -59,6 +64,12 @@ export type WeeklyVariantFact = {
   state: WeeklyVariantState;
   /** Present only when the retailer page exposes an explicit length id. */
   lengthId?: string | null;
+  /**
+   * Source-provided size display label.
+   * Absent on historical rows and when the acquisition did not supply a trustworthy label.
+   * This is not a size identity and does not replace optionId, colorId, or lengthId.
+   */
+  size?: string;
   values?: WeeklyVariantState[];
 };
 
@@ -84,6 +95,13 @@ export type WeeklyColorFact = {
   acquiredAt: string;
   origin: "observed" | "cached";
 };
+
+/**
+ * Optional compact colour-label mapping keyed by existing colour identity.
+ * Absent on historical rows and when no qualified source label exists.
+ * Labels are stored once per identity and do not replace colour or variant identity.
+ */
+export type WeeklyColourLabelMap = Record<string, string>;
 
 export type WeeklyAssortmentFact = {
   comparable: boolean;
@@ -170,6 +188,11 @@ export type WeeklyProductPayload = {
   price: WeeklyPriceFact | null;
   /** Absent on historical rows and on retailers whose default walk is not verified. */
   defaultPosition?: WeeklyDefaultPositionFact | null;
+  /**
+   * Optional source colour labels keyed by retained colour identity.
+   * Omitted when no qualified labels exist. Historical payloads leave this absent.
+   */
+  colorLabels?: WeeklyColourLabelMap;
 };
 
 export type WeeklyManifestHold = {
@@ -399,11 +422,16 @@ export function resolveSolusquareVariants(
       state = "AVAILABLE";
     }
     const refs = new Set(group.map((row) => row.ref).filter((ref): ref is string => Boolean(ref)));
+    const labels = new Set(
+      group.map((row) => trustworthySizeLabel(row.size)).filter((label): label is string => Boolean(label)),
+    );
+    const size = labels.size === 1 ? [...labels][0] : undefined;
     facts.push({
       optionId: first.optionId,
       ref: refs.size === 1 ? ([...refs][0] ?? null) : null,
       colorId: first.colorId,
       state,
+      ...(size ? { size } : {}),
       ...(values ? { values } : {}),
     });
   }
@@ -724,6 +752,60 @@ function colorFact(
   return { ids: distinct, count: distinct.length, acquiredAt, origin };
 }
 
+function colourIdentityKey(value: string): string | null {
+  const id = value.trim();
+  return id.length > 0 ? id : null;
+}
+
+/**
+ * One qualified label per retained colour identity.
+ * Conflicting, empty, invalid, or identity-duplicating labels are omitted.
+ */
+export function compactColourLabels(input: {
+  colorIds: readonly string[] | null;
+  readings?: readonly SolusquareColourReading[] | null;
+  labels?: WeeklyColourLabelMap | null;
+  omitWhenIdentityEqualsLabel?: boolean;
+}): WeeklyColourLabelMap | undefined {
+  if (input.colorIds == null) return undefined;
+  const allowed = new Set(
+    input.colorIds.map((id) => colourIdentityKey(id)).filter((id): id is string => Boolean(id)),
+  );
+  if (allowed.size === 0) return undefined;
+  const collected = new Map<string, Set<string>>();
+  const observe = (rawId: string | null | undefined, rawLabel: unknown) => {
+    const id = rawId == null ? null : colourIdentityKey(rawId);
+    if (!id || !allowed.has(id)) return;
+    const label = trustworthyColourLabel(rawLabel);
+    if (!label) return;
+    if (input.omitWhenIdentityEqualsLabel && label === id) return;
+    const current = collected.get(id);
+    if (current) current.add(label);
+    else collected.set(id, new Set([label]));
+  };
+  for (const reading of input.readings ?? []) observe(reading.id, reading.label);
+  if (input.labels) {
+    for (const [rawId, rawLabel] of Object.entries(input.labels)) observe(rawId, rawLabel);
+  }
+  const mapping = Object.create(null) as WeeklyColourLabelMap;
+  for (const id of [...allowed].sort()) {
+    const labels = collected.get(id);
+    if (!labels || labels.size !== 1) continue;
+    mapping[id] = [...labels][0]!;
+  }
+  return Object.keys(mapping).length > 0 ? { ...mapping } : undefined;
+}
+
+export function retainedColourLabel(
+  record: { payload: Pick<WeeklyProductPayload, "colorLabels"> },
+  colorId: string,
+): string | null {
+  const labels = record.payload.colorLabels;
+  if (!labels || typeof labels !== "object" || Array.isArray(labels)) return null;
+  if (!Object.hasOwn(labels, colorId)) return null;
+  return trustworthyColourLabel(labels[colorId]);
+}
+
 function stampProduct(input: {
   id: string;
   sourceId: string;
@@ -781,6 +863,10 @@ export function weeklyProductFromObserved(input: {
   categoryKeys: readonly string[];
   coverageStatus: Exclude<WeeklyCoverageStatus, "open" | "missed">;
   colorIds: readonly string[] | null;
+  /** Source colour readings used to retain one qualified label per identity. */
+  colourReadings?: readonly SolusquareColourReading[] | null;
+  /** Already retained colour labels, reused from a stored weekly row. */
+  colorLabels?: WeeklyColourLabelMap | null;
   priceAmount: string | number | null;
   currency: string | null;
   variantRows: readonly SolusquareVariantReading[] | null;
@@ -805,6 +891,12 @@ export function weeklyProductFromObserved(input: {
   const variantIds = variants == null || variants.length === 0 ? null : variants.map(variantIdentity);
   const conflicting = variants?.some((variant) => variant.state === "CONFLICTING") === true;
   const complete = input.coverageStatus === "complete";
+  const colors = colorFact(input.colorIds, input.acquiredAt, "observed");
+  const colorLabels = compactColourLabels({
+    colorIds: colors?.ids ?? input.colorIds,
+    readings: input.colourReadings,
+    labels: input.colorLabels,
+  });
   const payload: WeeklyProductPayload = {
     v: WEEKLY_INDICATOR_VERSION,
     kind: "product",
@@ -812,7 +904,7 @@ export function weeklyProductFromObserved(input: {
     acquiredAt: input.acquiredAt,
     reusedAt: null,
     coverage: { status: input.coverageStatus, categoryKeys: sortedCopy(input.categoryKeys) },
-    colors: colorFact(input.colorIds, input.acquiredAt, "observed"),
+    colors,
     assortment: compareAssortment({
       currentIds: variantIds,
       currentCategoryKeys: input.categoryKeys,
@@ -847,6 +939,7 @@ export function weeklyProductFromObserved(input: {
       },
     ),
     ...(input.defaultPosition ? { defaultPosition: input.defaultPosition } : {}),
+    ...(colorLabels ? { colorLabels } : {}),
   };
   return stampProduct({
     ...input,
@@ -1255,6 +1348,304 @@ export function rejectOversizedWeeklyPayload(record: WeeklyIndicatorRecord): voi
   }
 }
 
+/**
+ * Count JSON structural `:` and `,` outside strings.
+ * PostgreSQL jsonb::text inserts one space after each of those separators.
+ */
+export function jsonStructuralSeparatorCount(encoded: string): number {
+  let count = 0;
+  let inString = false;
+  let escaped = false;
+  for (let index = 0; index < encoded.length; index += 1) {
+    const character = encoded[index]!;
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (character === "\\") escaped = true;
+      else if (character === "\"") inString = false;
+      continue;
+    }
+    if (character === "\"") inString = true;
+    else if (character === ":" || character === ",") count += 1;
+  }
+  return count;
+}
+
+export type WeeklyPayloadByteMeasurements = {
+  applicationBytes: number;
+  sqlCompatibleUpperBound: number;
+};
+
+export type WeeklyPayloadCapacityQualification = WeeklyPayloadByteMeasurements & {
+  qualification: "qualified" | "unqualified";
+  databaseCompatibleBytes: number | null;
+};
+
+const ORDINARY_INTEGER_JSON = /^-?(?:0|[1-9]\d*)$/;
+
+/**
+ * Weekly payload numbers that JSON.stringify emits as ordinary decimal integers.
+ * PostgreSQL jsonb::text can rewrite non-integers and exponent forms, so those
+ * measurements stay unqualified. Prices remain strings and are not rewritten.
+ */
+export function weeklyPayloadNumericSerializationQualified(payload: unknown): boolean {
+  if (typeof payload === "number") {
+    return Number.isFinite(payload) && Number.isInteger(payload) && ORDINARY_INTEGER_JSON.test(JSON.stringify(payload));
+  }
+  if (Array.isArray(payload)) return payload.every((item) => weeklyPayloadNumericSerializationQualified(item));
+  if (payload != null && typeof payload === "object") {
+    return Object.values(payload).every((item) => weeklyPayloadNumericSerializationQualified(item));
+  }
+  return true;
+}
+
+/**
+ * Application bytes are Buffer.byteLength(JSON.stringify(payload)).
+ * The SQL-compatible spacing estimate adds one byte per structural separator to
+ * reconstruct PostgreSQL jsonb::text spacing. For weekly payloads whose numbers
+ * are ordinary integers, the six CTO PostgreSQL fixtures matched this estimate.
+ * Arbitrary JSON is not assumed equivalent. The estimate is not a generic
+ * PostgreSQL serializer.
+ */
+export function weeklyPayloadByteMeasurements(payload: unknown): WeeklyPayloadByteMeasurements {
+  const encoded = JSON.stringify(payload);
+  const applicationBytes = Buffer.byteLength(encoded);
+  return {
+    applicationBytes,
+    sqlCompatibleUpperBound: applicationBytes + jsonStructuralSeparatorCount(encoded),
+  };
+}
+
+export function weeklyPayloadCapacityQualification(payload: unknown): WeeklyPayloadCapacityQualification {
+  const measurements = weeklyPayloadByteMeasurements(payload);
+  const qualified = weeklyPayloadNumericSerializationQualified(payload);
+  return {
+    ...measurements,
+    qualification: qualified ? "qualified" : "unqualified",
+    databaseCompatibleBytes: qualified ? measurements.sqlCompatibleUpperBound : null,
+  };
+}
+
+export function weeklyPayloadFitsApplicationCapacity(payload: unknown): boolean {
+  return weeklyPayloadByteMeasurements(payload).applicationBytes <= WEEKLY_PAYLOAD_MAX_BYTES;
+}
+
+export function weeklyPayloadFitsSqlCompatibleCapacity(payload: unknown): boolean {
+  const qualification = weeklyPayloadCapacityQualification(payload);
+  return qualification.qualification === "qualified" && qualification.databaseCompatibleBytes != null
+    ? qualification.databaseCompatibleBytes <= WEEKLY_PAYLOAD_MAX_BYTES
+    : false;
+}
+
+function productHasOptionalDescriptiveEnrichment(record: WeeklyProductRecord): boolean {
+  if (record.payload.colorLabels && Object.keys(record.payload.colorLabels).length > 0) return true;
+  return (record.payload.variants ?? []).some((variant) => variant.size != null);
+}
+
+export function withoutOptionalDescriptiveEnrichment(record: WeeklyProductRecord): WeeklyProductRecord {
+  const payload = { ...record.payload };
+  delete payload.colorLabels;
+  return {
+    ...record,
+    payload: {
+      ...payload,
+      variants: payload.variants
+        ? payload.variants.map((variant) => {
+            const rest = { ...variant };
+            delete rest.size;
+            return rest;
+          })
+        : payload.variants,
+    },
+  };
+}
+
+export type WeeklyOptionalEnrichmentDiagnostic = {
+  registeredSourceId: string;
+  familyId: string;
+  cycleKey: string;
+  observationId: string;
+  mandatoryPayloadBytes: number;
+  enrichedPayloadBytes: number;
+  payloadLimit: number;
+  optionalEnrichment: "withheld";
+  reason: "optional_enrichment_capacity";
+  outcome: "mandatory_candidate_selected";
+};
+
+export type WeeklyCapacityDiagnostic = {
+  registeredSourceId: string;
+  familyId: string | null;
+  cycleKey: string;
+  observationId: string;
+  recordKind: WeeklyIndicatorRecord["recordKind"];
+  applicationBytes: number;
+  databaseCompatibleBytes: number | null;
+  payloadLimit: number;
+  reason: "payload_database_capacity" | "capacity_qualification_unresolved";
+  capacityQualification: "qualified" | "unqualified";
+  persistenceAttempted: false;
+};
+
+export type WeeklyPersistenceQualification = {
+  record: WeeklyIndicatorRecord;
+  enrichment: "retained" | "withheld" | "absent";
+  diagnostic: WeeklyOptionalEnrichmentDiagnostic | null;
+  capacityDiagnostic: WeeklyCapacityDiagnostic | null;
+};
+
+function weeklyCapacityDiagnostic(
+  record: WeeklyIndicatorRecord,
+  qualification: WeeklyPayloadCapacityQualification,
+  reason: WeeklyCapacityDiagnostic["reason"],
+): WeeklyCapacityDiagnostic {
+  return {
+    registeredSourceId: record.registeredSourceId,
+    familyId: record.familyId,
+    cycleKey: record.cycleKey,
+    observationId: record.id,
+    recordKind: record.recordKind,
+    applicationBytes: qualification.applicationBytes,
+    databaseCompatibleBytes: qualification.databaseCompatibleBytes,
+    payloadLimit: WEEKLY_PAYLOAD_MAX_BYTES,
+    reason,
+    capacityQualification: qualification.qualification,
+    persistenceAttempted: false,
+  };
+}
+
+function rejectMandatoryDatabaseCapacity(
+  record: WeeklyIndicatorRecord,
+  qualification: WeeklyPayloadCapacityQualification,
+): never {
+  rejectWeeklyPayload("payload_database_capacity", record, {
+    payloadBytes: qualification.applicationBytes,
+    sqlCompatibleBytes: qualification.databaseCompatibleBytes,
+    payloadLimit: WEEKLY_PAYLOAD_MAX_BYTES,
+    persistenceAttempted: false,
+    capacityQualification: qualification.qualification,
+  });
+}
+
+function unresolvedCapacityDiagnostic(
+  record: WeeklyIndicatorRecord,
+  qualification: WeeklyPayloadCapacityQualification,
+): WeeklyCapacityDiagnostic | null {
+  if (qualification.qualification === "qualified") return null;
+  return weeklyCapacityDiagnostic(record, qualification, "capacity_qualification_unresolved");
+}
+
+function enrichmentFitsPersistenceCapacity(record: WeeklyProductRecord): boolean {
+  try {
+    assertWeeklyRecord(record);
+  } catch (error) {
+    if (error instanceof MonitorOperationError && error.metadata?.reason === "payload_too_large") {
+      return false;
+    }
+    throw error;
+  }
+  const qualification = weeklyPayloadCapacityQualification(record.payload);
+  if (qualification.qualification !== "qualified") return true;
+  return qualification.databaseCompatibleBytes != null && qualification.databaseCompatibleBytes <= WEEKLY_PAYLOAD_MAX_BYTES;
+}
+
+function qualifyMandatoryCandidate(record: WeeklyIndicatorRecord): WeeklyCapacityDiagnostic | null {
+  assertWeeklyRecord(record);
+  const qualification = weeklyPayloadCapacityQualification(record.payload);
+  if (
+    qualification.qualification === "qualified" &&
+    qualification.databaseCompatibleBytes != null &&
+    qualification.databaseCompatibleBytes > WEEKLY_PAYLOAD_MAX_BYTES
+  ) {
+    rejectMandatoryDatabaseCapacity(record, qualification);
+  }
+  return unresolvedCapacityDiagnostic(record, qualification);
+}
+
+/**
+ * All-or-nothing optional size and colour labels.
+ * Enriched and mandatory candidates use the same database-compatible capacity
+ * qualification. When enrichment alone exceeds a qualified capacity, the
+ * mandatory candidate is selected. A qualified mandatory overflow is refused
+ * before persistence. Unqualified measurements do not claim database
+ * compatibility and do not reject otherwise valid mandatory evidence.
+ * This qualification happens before persistence and does not confirm a write.
+ * An invalid mandatory payload keeps the established rejection.
+ */
+export function qualifyWeeklyRecordForPersistence(
+  record: WeeklyIndicatorRecord,
+): WeeklyPersistenceQualification {
+  if (record.recordKind !== "product" || !productHasOptionalDescriptiveEnrichment(record)) {
+    return {
+      record,
+      enrichment: "absent",
+      diagnostic: null,
+      capacityDiagnostic: qualifyMandatoryCandidate(record),
+    };
+  }
+  const mandatory = withoutOptionalDescriptiveEnrichment(record);
+  if (enrichmentFitsPersistenceCapacity(record)) {
+    return {
+      record,
+      enrichment: "retained",
+      diagnostic: null,
+      capacityDiagnostic: unresolvedCapacityDiagnostic(record, weeklyPayloadCapacityQualification(record.payload)),
+    };
+  }
+  const capacityDiagnostic = qualifyMandatoryCandidate(mandatory);
+  const enrichedBytes = weeklyPayloadByteMeasurements(record.payload);
+  const mandatoryBytes = weeklyPayloadByteMeasurements(mandatory.payload);
+  return {
+    record: mandatory,
+    enrichment: "withheld",
+    diagnostic: {
+      registeredSourceId: record.registeredSourceId,
+      familyId: record.familyId,
+      cycleKey: record.cycleKey,
+      observationId: record.id,
+      mandatoryPayloadBytes: mandatoryBytes.applicationBytes,
+      enrichedPayloadBytes: enrichedBytes.applicationBytes,
+      payloadLimit: WEEKLY_PAYLOAD_MAX_BYTES,
+      optionalEnrichment: "withheld",
+      reason: "optional_enrichment_capacity",
+      outcome: "mandatory_candidate_selected",
+    },
+    capacityDiagnostic,
+  };
+}
+
+export function weeklyOptionalEnrichmentLogFields(
+  diagnostic: WeeklyOptionalEnrichmentDiagnostic,
+): Record<string, unknown> {
+  return {
+    registeredSourceId: diagnostic.registeredSourceId,
+    familyId: diagnostic.familyId,
+    cycleKey: diagnostic.cycleKey,
+    observationId: diagnostic.observationId,
+    mandatoryPayloadBytes: diagnostic.mandatoryPayloadBytes,
+    enrichedPayloadBytes: diagnostic.enrichedPayloadBytes,
+    payloadLimit: diagnostic.payloadLimit,
+    optionalEnrichment: diagnostic.optionalEnrichment,
+    reason: diagnostic.reason,
+    outcome: diagnostic.outcome,
+  };
+}
+
+export function weeklyCapacityLogFields(diagnostic: WeeklyCapacityDiagnostic): Record<string, unknown> {
+  return {
+    registeredSourceId: diagnostic.registeredSourceId,
+    familyId: diagnostic.familyId,
+    cycleKey: diagnostic.cycleKey,
+    observationId: diagnostic.observationId,
+    recordKind: diagnostic.recordKind,
+    applicationBytes: diagnostic.applicationBytes,
+    databaseCompatibleBytes: diagnostic.databaseCompatibleBytes,
+    payloadLimit: diagnostic.payloadLimit,
+    reason: diagnostic.reason,
+    capacityQualification: diagnostic.capacityQualification,
+    persistenceAttempted: diagnostic.persistenceAttempted,
+  };
+}
+
 const WEEKLY_REFUSAL_LOG_KEYS = [
   "reason",
   "registeredSourceId",
@@ -1264,6 +1655,9 @@ const WEEKLY_REFUSAL_LOG_KEYS = [
   "payloadBytes",
   "payloadLimit",
   "payloadKey",
+  "sqlCompatibleBytes",
+  "persistenceAttempted",
+  "capacityQualification",
 ] as const;
 
 /** Safe internal fields for existing worker error logs. Omits payload content. */
@@ -1272,7 +1666,7 @@ export function weeklyRefusalLogFields(error: unknown): Record<string, unknown> 
   const fields: Record<string, unknown> = { errorCode: error.code };
   for (const key of WEEKLY_REFUSAL_LOG_KEYS) {
     const value = error.metadata[key];
-    if (typeof value === "string" || typeof value === "number") fields[key] = value;
+    if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") fields[key] = value;
   }
   return fields;
 }
@@ -1409,6 +1803,25 @@ export function assertWeeklyRecord(record: WeeklyIndicatorRecord): void {
       }
       if (variant.lengthId != null && !/^[A-Za-z0-9_-]{1,40}$/.test(variant.lengthId)) {
         reject("variant_length_id");
+      }
+      if (variant.size != null && trustworthySizeLabel(variant.size) !== variant.size) {
+        reject("variant_size");
+      }
+    }
+  }
+  if (record.payload.colorLabels != null) {
+    const labels = record.payload.colorLabels;
+    if (typeof labels !== "object" || Array.isArray(labels) || labels == null) {
+      reject("color_labels");
+    }
+    const known = new Set(colors?.ids ?? []);
+    const entries = Object.entries(labels);
+    if (entries.length === 0) {
+      reject("color_labels");
+    }
+    for (const [colorId, label] of entries) {
+      if (!known.has(colorId) || trustworthyColourLabel(label) !== label) {
+        reject("color_labels");
       }
     }
   }

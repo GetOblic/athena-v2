@@ -1,6 +1,7 @@
 "use client";
 
 import { commercialModelsAnalyzed } from "@/lib/monitor/familyCounts";
+import { formatMonitorDateTime } from "@/lib/monitor/monitorDate";
 import { formatOpportunityCount } from "@/lib/monitor/intelligenceResult";
 import { retailerChecklist, type RetailerChecklistState } from "@/lib/monitor/monitorNavigation";
 import type { MonitorProgressView } from "@/lib/monitor/monitorWorkspaceModel";
@@ -129,12 +130,12 @@ export function HistoryAnalysisCard({
         </div>
         <div>
           <dt className="text-white/45">{copy.history.executedAt}</dt>
-          <dd className="mt-1 text-white">{new Date(when).toLocaleString(locale)}</dd>
+          <dd className="mt-1 text-white">{formatMonitorDateTime(when, locale)}</dd>
         </div>
         <div>
           <dt className="text-white/45">{copy.intelligence.modelsAnalyzed}</dt>
           <dd className="mt-1 text-white" data-history-models={analyzedModels ?? ""}>
-            {analyzedModels == null ? "—" : analyzedModels}
+            {analyzedModels == null ? copy.intelligence.modelsAnalyzedUnavailable : analyzedModels}
           </dd>
         </div>
         <div>

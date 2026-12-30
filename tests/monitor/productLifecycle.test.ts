@@ -332,11 +332,11 @@ describe("E01 / E02 customer presentation", () => {
     assert.match(html, /data-product-lifecycle/);
     assert.match(html, /First observed/);
     assert.match(html, /Latest observed/);
-    assert.match(html, /Observed span/);
+    assert.match(html, /Tracking period/);
     assert.match(html, /13 days/);
-    assert.match(html, /not a launch date/);
-    assert.match(html, /not continuous availability/);
-    assert.match(html, /Based on available retained history/);
+    assert.match(html, /launch date/);
+    assert.match(html, /continuous availability/);
+    assert.match(html, /retained observations/);
   });
 
   it("keeps unknown evidence unknown", () => {
@@ -373,7 +373,7 @@ describe("E01 / E02 customer presentation", () => {
         lifecycleCopy: en.monitor.intelligence.lifecycle,
       }),
     );
-    assert.match(html, /Observed span/);
+    assert.match(html, /Tracking period/);
     assert.match(html, /Unknown/);
     assert.doesNotMatch(html, /13 days/);
   });
@@ -389,7 +389,7 @@ describe("E01 / E02 customer presentation", () => {
     }
     assert.equal(monitorCopyEn.intelligence.lifecycle.firstObserved, "First observed");
     assert.equal(
-      monitorCopyEn.intelligence.lifecycle.qualification.includes("Based on available retained history."),
+      monitorCopyEn.intelligence.lifecycle.qualification.includes("retained observations"),
       true,
     );
     assert.notEqual(monitorCopyFr.intelligence.lifecycle.firstObserved, monitorCopyEn.intelligence.lifecycle.firstObserved);

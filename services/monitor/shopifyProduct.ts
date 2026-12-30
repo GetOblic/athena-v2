@@ -4,7 +4,7 @@
  * Collection JSON prices are decimal currency units. The product .js cents rule is not applied.
  */
 
-import type { SolusquareVariantReading } from "@/services/monitor/solusquareProduct";
+import { trustworthySizeLabel, type SolusquareVariantReading } from "@/services/monitor/solusquareProduct";
 import type { ShopifySourceConfig } from "@/services/monitor/shopifyConfig";
 
 const DECIMAL_PRICE = /^(?:0|[1-9]\d*)\.\d{2}$/;
@@ -175,13 +175,17 @@ export function normalizeShopifyProduct(
       ? [...new Set(variants.map((variant) => variant.colorId).filter((color): color is string => Boolean(color)))].sort()
       : null;
   const sizes = [...new Set(variants.map((variant) => variant.size).filter((size): size is string => Boolean(size)))].sort();
-  const variantRows: SolusquareVariantReading[] = variants.map((variant) => ({
-    optionId: variant.variantId,
-    ref: variant.sku,
-    colorId: variant.colorId ?? "",
-    explicitUnavailable: variant.available === true ? false : variant.available === false ? true : null,
-    hidden: false,
-  }));
+  const variantRows: SolusquareVariantReading[] = variants.map((variant) => {
+    const size = trustworthySizeLabel(variant.size);
+    return {
+      optionId: variant.variantId,
+      ref: variant.sku,
+      colorId: variant.colorId ?? "",
+      explicitUnavailable: variant.available === true ? false : variant.available === false ? true : null,
+      hidden: false,
+      ...(size ? { size } : {}),
+    };
+  });
   const productUrl = `${config.storefrontOrigin}/products/${handle}`;
   return {
     productId,

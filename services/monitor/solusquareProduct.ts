@@ -4,11 +4,43 @@ import type { ExtractedFamily } from "@/services/monitor/extractedFamily";
 import { jsonLdBrand, jsonLdPrice, jsonLdString, readJsonLd } from "@/services/monitor/extractionJsonLd";
 import { cleanText, uniqueStrings } from "@/services/monitor/extractionText";
 
+/** Compact source-provided size label. Longer or markup-bearing text is omitted. */
+export const WEEKLY_SIZE_LABEL_MAX = 80;
+/** Compact source-provided colour label. Same bound as size-label protection. */
+export const WEEKLY_COLOUR_LABEL_MAX = WEEKLY_SIZE_LABEL_MAX;
+
+function trustworthyDisplayLabel(value: unknown, maxLength: number): string | null {
+  if (typeof value !== "string") return null;
+  const text = value
+    .replace(/[\u0000-\u001F\u007F]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!text || text.length > maxLength || text.includes("<")) return null;
+  return text;
+}
+
+/**
+ * Trustworthy source-provided size label.
+ * Missing, empty, oversized, or markup-bearing text is omitted. Identifiers are not used as labels.
+ */
+export function trustworthySizeLabel(value: unknown): string | null {
+  return trustworthyDisplayLabel(value, WEEKLY_SIZE_LABEL_MAX);
+}
+
+/**
+ * Trustworthy source-provided colour label.
+ * Missing, empty, oversized, or markup-bearing text is omitted. Identifiers are not used as labels.
+ */
+export function trustworthyColourLabel(value: unknown): string | null {
+  return trustworthyDisplayLabel(value, WEEKLY_COLOUR_LABEL_MAX);
+}
+
 /**
  * One size row that carries a source option id.
  * `explicitUnavailable` is null when the row has no class marker.
  * `hidden` is selection state and is not an availability value.
  * The sheet stock integer is not read.
+ * `size` is the source-provided display label when the page supplies one.
  */
 export type SolusquareVariantReading = {
   optionId: string;
@@ -16,6 +48,13 @@ export type SolusquareVariantReading = {
   colorId: string;
   explicitUnavailable: boolean | null;
   hidden: boolean;
+  size?: string | null;
+};
+
+export type SolusquareColourReading = {
+  id: string | null;
+  /** Trustworthy source colour label. Null when the page omitted a qualified label. */
+  label: string | null;
 };
 
 export type SolusquareParse = {
@@ -24,6 +63,8 @@ export type SolusquareParse = {
   urlProdId: string | null;
   colorUrls: string[];
   variants: SolusquareVariantReading[];
+  /** Source colour identities with qualified labels. Weekly retention uses this mapping. */
+  colours: SolusquareColourReading[];
   /** Positive crossed-out price. Zero and a missing field stay null. */
   originalPrice: number | null;
 };
@@ -94,6 +135,7 @@ export function parseSolusquareProduct(
     cleanText($("meta[property='og:site_name']").attr("content"));
 
   const colors: Array<{ id: string | null; name: string | null }> = [];
+  const colourObservations: SolusquareColourReading[] = [];
   const seen = new Set<string>();
   $("li[id], button[id]").each((_, element) => {
     const idAttr = $(element).attr("id") ?? "";
@@ -101,7 +143,9 @@ export function parseSolusquareProduct(
     const params = $(element).attr("data-params") ?? "";
     if (!/colorLbl/i.test(params) && !/colorID/i.test(params)) return;
     const id = cleanText(paramsField(params, "colorID"), 40);
-    const name = cleanText(paramsField(params, "colorLbl"), 80);
+    const rawLabel = paramsField(params, "colorLbl");
+    const name = cleanText(rawLabel, 80);
+    colourObservations.push({ id, label: trustworthyColourLabel(rawLabel) });
     const key = (id ?? name ?? "").toLocaleLowerCase("fr");
     if (!key || seen.has(key)) return;
     seen.add(key);
@@ -121,12 +165,14 @@ export function parseSolusquareProduct(
     if (!optionId || !colorId) return;
     const classAttr = node.attr("class");
     const tokens = new Set((classAttr ?? "").toLowerCase().split(/\s+/).filter(Boolean));
+    const size = trustworthySizeLabel(label.text());
     variantRows.push({
       optionId,
       ref: cleanText(paramsField(params, "ref"), 80),
       colorId,
       explicitUnavailable: classAttr == null ? null : tokens.has("no_stock"),
       hidden: tokens.has("hidden"),
+      ...(size ? { size } : {}),
     });
   });
 
@@ -202,6 +248,7 @@ export function parseSolusquareProduct(
     urlProdId,
     colorUrls: [...new Set(colorUrls)],
     variants: variantRows,
+    colours: colourObservations,
     originalPrice,
   };
 }

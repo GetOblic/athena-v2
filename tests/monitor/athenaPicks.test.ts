@@ -198,14 +198,14 @@ describe("Athena Picks ranking", () => {
       price: price("reduced", "79.00", "89.00"),
     });
     const text = commercialExplanation(compared, en.monitor.commercial);
-    assert.match(text, /Moved from 5th to 3rd in retailer popularity ranking \(20 color-specific listings\)\./);
+    assert.match(text, /Moved from 5th to 3rd in retailer popularity ranking \(20 colour listings\)\./);
     assert.match(text, /Offered in 4 colors or patterns\./);
-    assert.match(text, /1 added, 0 removed/);
-    assert.match(text, /2 of 5 observed variants available\./);
-    assert.match(text, /1 observed variant has an unknown state\./);
-    assert.match(text, /1 observed variant has conflicting availability\./);
+    assert.match(text, /1 option added/);
+    assert.match(text, /2 of 5 observed product options available\./);
+    assert.match(text, /1 observed product option has an unknown state\./);
+    assert.match(text, /1 observed product option has conflicting availability\./);
     assert.doesNotMatch(text, /0 unavailable|0 unknown|0 conflicting|Color-card/);
-    assert.match(text, /Reduced from 89\.00 EUR/);
+    assert.match(text, /Price decreased from 89\.00 EUR/);
     assert.doesNotMatch(text, /\b(sold|sales|favorable|positive|negative|forecast)\b/i);
     assert.match(commercialExplanation(compared, fr.monitor.commercial, "fr"), /5e à 3e/);
     assert.match(commercialExplanation(compared, de.monitor.commercial, "de"), /5\. auf 3\./);
@@ -232,7 +232,7 @@ describe("Athena Picks ranking", () => {
       assert.notEqual(messages.monitor.commercial.popularitySignal, messages.monitor.evolution.noScore);
       assert.match(messages.monitor.commercial.picksSupport, /comparable|comparab|comparáv|vergleichbar/i);
       assert.match(messages.monitor.commercial.watchingSupport, /three|trois|tres|tre|drei|três/i);
-      assert.match(messages.monitor.commercial.watchingSupport, /sales|Ventes|Ventas|Vendite|Verkäufe|Vendas/);
+      assert.match(messages.monitor.commercial.watchingSupport, /sales|ventes|ventas|vendite|verkäufe|vendas/i);
     }
     assert.notEqual(fr.monitor.commercial.picksTitle, en.monitor.commercial.picksTitle);
     assert.notEqual(de.monitor.commercial.watchingTitle, en.monitor.commercial.watchingTitle);
@@ -246,12 +246,12 @@ describe("Athena Picks ranking", () => {
       assert.notEqual(messages.monitor.commercial.summaryNavPicks, en.monitor.commercial.summaryNavPicks);
       assert.notEqual(messages.monitor.commercial.summaryNavWatching, en.monitor.commercial.summaryNavWatching);
     }
-    assert.match(en.monitor.commercial.picksSupport, /strongest detected Bestseller Score/);
+    assert.match(en.monitor.commercial.picksSupport, /strongest Bestseller Scores/);
     assert.match(en.monitor.commercial.picksSupport, /comparable category/);
     assert.doesNotMatch(en.monitor.commercial.picksSupport, /this page/);
     assert.match(en.monitor.commercial.watchingSupport, /three/);
-    assert.match(en.monitor.commercial.watchingSupport, /Not verified sales/);
-    assert.match(en.monitor.commercial.opportunitiesSupport, /Includes Athena Picks/);
+    assert.match(en.monitor.commercial.watchingSupport, /not verified sales/);
+    assert.match(en.monitor.commercial.opportunitiesSupport, /Athena Bestseller Score/);
     assert.equal(en.monitor.commercial.popularitySignal, "Popularity signal");
   });
 
@@ -263,7 +263,7 @@ describe("Athena Picks ranking", () => {
       catalog: { productName: "Coat", imageUrl: null, category: "Pantalons", variantDimension: "size" },
     });
     const led = watchingRecommendation(first, validatedPopularity(first), en.monitor.commercial);
-    assert.equal(led?.position, "#1 out of 60 listings");
+    assert.equal(led?.position, "#1 out of 60 colour listings");
     assert.equal(led?.variantDimension, "size");
     assert.equal(
       led?.explanation,
@@ -276,11 +276,11 @@ describe("Athena Picks ranking", () => {
       popularity: [position("Pantalons", 5, 60)],
     });
     const fifth = watchingRecommendation(partial, validatedPopularity(partial), en.monitor.commercial);
-    assert.equal(fifth?.position, "#5 out of 60 listings");
+    assert.equal(fifth?.position, "#5 out of 60 colour listings");
     assert.equal(fifth?.variantDimension, "variant");
     assert.equal(
       fifth?.explanation,
-      "Ranked #5 in the retailer's popularity ranking. Available in one color or pattern, with four of five observed variants available.",
+      "Ranked #5 in the retailer's popularity ranking. Available in one color or pattern, with four of five observed product options available.",
     );
     assert.doesNotMatch(fifth?.explanation ?? "", /out of 60|color-specific|observed sizes/);
     const quiet = reading("quiet", {
@@ -313,9 +313,9 @@ describe("Athena Picks ranking", () => {
     });
     const moved = watchingRecommendation(mixed, validatedPopularity(mixed), en.monitor.commercial);
     assert.match(moved?.explanation ?? "", /Moved from #5 to #3 in the retailer's popularity ranking\./);
-    assert.match(moved?.explanation ?? "", /two of five observed variants available/);
-    assert.match(moved?.explanation ?? "", /One observed variant has an unknown state\./);
-    assert.match(moved?.explanation ?? "", /One observed variant has conflicting availability\./);
+    assert.match(moved?.explanation ?? "", /two of five observed product options available/);
+    assert.match(moved?.explanation ?? "", /One observed product option has an unknown state\./);
+    assert.match(moved?.explanation ?? "", /One observed product option has conflicting availability\./);
     assert.doesNotMatch(moved?.explanation ?? "", /0 unavailable|sales|inventory|stock/i);
     const copyKeys = [
       "watchingWhy",
@@ -346,10 +346,10 @@ describe("Athena Picks ranking", () => {
     const sized = watchingRecommendation(first, validatedPopularity(first), fr.monitor.commercial, "fr");
     assert.match(sized?.explanation ?? "", /Classé premier/);
     assert.match(sized?.explanation ?? "", /tailles observées/);
-    assert.doesNotMatch(sized?.explanation ?? "", /Why Athena|observed sizes|observed variants/);
+    assert.doesNotMatch(sized?.explanation ?? "", /Why Athena|observed sizes|observed product options/);
     const plain = watchingRecommendation(partial, validatedPopularity(partial), de.monitor.commercial, "de");
-    assert.match(plain?.position ?? "", /Platz 5 von 60 Angeboten/);
-    assert.match(plain?.explanation ?? "", /Varianten/);
+    assert.match(plain?.position ?? "", /Platz 5 von 60 Farbangeboten/);
+    assert.match(plain?.explanation ?? "", /Produktoptionen/);
     assert.doesNotMatch(plain?.explanation ?? "", /Größen|Why Athena/);
     const twoColors = reading("two", {
       breadth: { state: "observed", colorCount: 2 },
@@ -360,7 +360,7 @@ describe("Athena Picks ranking", () => {
     const portuguese = watchingRecommendation(twoColors, validatedPopularity(twoColors), pt.monitor.commercial, "pt");
     assert.match(portuguese?.explanation ?? "", /duas cores/);
     assert.match(portuguese?.explanation ?? "", /dois tamanhos/);
-    assert.doesNotMatch(portuguese?.explanation ?? "", /observed variants|Why Athena/);
+    assert.doesNotMatch(portuguese?.explanation ?? "", /observed product options|opções do produto observadas|Why Athena/);
   });
 
   it("places Athena Picks above the preserved filters and keeps the original list order", () => {
@@ -400,7 +400,7 @@ describe("Athena Picks ranking", () => {
     assert.match(html, /href="#detected-opportunities"/);
     assert.match(html, /href="#athena-picks"/);
     assert.match(html, /href="#worth-watching"/);
-    assert.match(html, /aria-label="View analyzed models"/);
+    assert.match(html, /aria-label="View analyzed products"/);
     assert.match(html, /aria-label="View detected opportunities"/);
     assert.match(html, /aria-label="View Athena Picks"/);
     assert.match(html, /aria-label="View worth watching"/);
@@ -416,13 +416,13 @@ describe("Athena Picks ranking", () => {
     assert.match(html, /Athena Picks/);
     assert.match(html, /Detected Opportunities/);
     assert.match(html, /Also Worth Watching/);
-    assert.match(html, /Our priority selection based on the strongest detected Bestseller Score/);
+    assert.match(html, /priority selection of products with the strongest Bestseller Scores/);
     assert.match(html, /comparable category/);
-    assert.match(html, /Includes Athena Picks/);
+    assert.match(html, /Athena Picks are also included in Detected Opportunities/);
     assert.match(html, /data-score="5"/);
     assert.match(html, /data-score="4"/);
     assert.match(html, /Reset filters/);
-    assert.match(html, /Not verified sales/);
+    assert.match(html, /not verified sales/);
     const picks = html.slice(html.indexOf("data-athena-picks"), html.indexOf("data-score-distribution"));
     assert.match(picks, /data-athena-pick="leader" data-pick-order="1"/);
     assert.ok(picks.indexOf('data-athena-pick="leader"') < picks.indexOf('data-athena-pick="tight"'));
@@ -447,9 +447,9 @@ describe("Athena Picks ranking", () => {
     assert.match(watching, /data-popularity-signal/);
     assert.doesNotMatch(watching, /No qualifying score/);
     assert.match(watching, /Why Athena is watching/);
-    assert.match(watching, /#15 out of 40 listings/);
+    assert.match(watching, /#15 out of 40 colour listings/);
     assert.match(watching, /Ranked #15 in the retailer(?:&#x27;|')s popularity ranking\./);
-    assert.match(watching, /Available in four colors or patterns, with two of three observed variants available\./);
+    assert.match(watching, /Available in four colors or patterns, with two of three observed product options available\./);
     assert.doesNotMatch(watching, /15th in retailer popularity ranking/);
     assert.doesNotMatch(watching, /line-clamp/);
     assert.match(watching, /sm:grid-rows-subgrid/);
@@ -459,7 +459,7 @@ describe("Athena Picks ranking", () => {
     const cardAt = watching.indexOf("data-intelligence-card");
     assert.ok(cardAt >= 0 && headerAt > cardAt && imageAt > headerAt);
     assert.doesNotMatch(watching.slice(0, cardAt), /data-pick-explanation/);
-    assert.match(watching, /Retailer ranking of color-specific listings/);
+    assert.match(watching, /Retailer ranking of colour listings/);
     assert.doesNotMatch(watching, /Color-card|0 unknown|0 conflicting/);
     assert.doesNotMatch(watching, /data-score="5"/);
     const scored = html.slice(html.indexOf("data-intelligence-list"), html.indexOf("data-results-pagination"));
@@ -493,7 +493,7 @@ describe("Athena Picks ranking", () => {
     assert.match(summary, /data-summary-count="1"/);
     assert.match(summary, /data-commercial-metric="watching"/);
     assert.match(summary, /data-summary-count="1"/);
-    assert.match(summary, /Models analyzed/);
+    assert.match(summary, /Products analyzed/);
     assert.match(summary, /Detected opportunities/);
     assert.match(summary, /Worth Watching/);
     assert.match(summary, /href="#models-analyzed"/);

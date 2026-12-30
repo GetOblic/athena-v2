@@ -20,6 +20,7 @@ export const SUPER_ADMIN_DOMAIN_IDS = [
   "licensees",
   "athena-accounts",
   "system-configuration",
+  "monitor-intelligence",
 ] as const;
 
 export type SuperAdminDomainId = (typeof SUPER_ADMIN_DOMAIN_IDS)[number];
@@ -34,6 +35,7 @@ export const SUPER_ADMIN_DOMAIN_ITEMS: ReadonlyArray<{
   { id: "licensees", label: "Licensees" },
   { id: "athena-accounts", label: "Athena Accounts" },
   { id: "system-configuration", label: "System Configuration" },
+  { id: "monitor-intelligence", label: "Monitor Intelligence" },
 ];
 
 export type SuperAdminSubAccountView = SuperAdminGetOblicDirectoryAllocationRow;

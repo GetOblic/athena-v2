@@ -4,6 +4,7 @@ import {
   commercialCardFaceBadges,
   type CommercialCardBadge,
 } from "@/lib/monitor/commercialCardPresentation";
+import { formatCommercialOrdinal } from "@/lib/monitor/commercialLanguage";
 import type { CommercialReading } from "@/lib/monitor/commercialIntelligence";
 import type { CustomerPricingIntelligenceReading } from "@/lib/monitor/pricingIntelligence";
 import type { CustomerScoreV2Reading } from "@/lib/monitor/scoreV2Result";
@@ -12,46 +13,85 @@ import type { TenantMessages } from "@/lib/tenantI18n/types";
 
 export type CommercialCardFaceCopy = TenantMessages["monitor"]["intelligence"]["cardFace"];
 
-function badgeLabel(badge: CommercialCardBadge, copy: CommercialCardFaceCopy): string {
+function formatCount(value: number, locale: string): string {
+  return new Intl.NumberFormat(locale).format(value);
+}
+
+function formatMoneyLabel(value: string, locale: string): string {
+  const match = value.trim().match(/^(-?\d+(?:\.\d{1,2})?)\s+([A-Z]{3})$/);
+  if (!match) return value;
+  const amount = Number(match[1]);
+  if (!Number.isFinite(amount)) return value;
+  try {
+    return new Intl.NumberFormat(locale, { style: "currency", currency: match[2] }).format(amount);
+  } catch {
+    return value;
+  }
+}
+
+function badgeLabel(badge: CommercialCardBadge, copy: CommercialCardFaceCopy, locale: string): string {
   if (badge.id === "availability-loss") {
     return interpolateTenantMessage(badge.count === 1 ? copy.variantsUnavailableOne : copy.variantsUnavailableMany, {
-      count: String(badge.count),
+      count: formatCount(badge.count, locale),
     });
   }
   if (badge.id === "availability-recovery") {
     return interpolateTenantMessage(badge.count === 1 ? copy.variantsAvailableAgainOne : copy.variantsAvailableAgainMany, {
-      count: String(badge.count),
+      count: formatCount(badge.count, locale),
     });
   }
   if (badge.id === "price-reduction") {
     if (badge.percent != null) {
-      return interpolateTenantMessage(copy.priceReducedPercent, { percent: String(badge.percent) });
+      return interpolateTenantMessage(copy.priceReducedPercent, { percent: formatCount(badge.percent, locale) });
     }
-    return interpolateTenantMessage(copy.priceReducedAmounts, { prior: badge.prior, current: badge.current });
+    return interpolateTenantMessage(copy.priceReducedAmounts, {
+      prior: formatMoneyLabel(badge.prior, locale),
+      current: formatMoneyLabel(badge.current, locale),
+    });
   }
   if (badge.id === "price-restoration") {
-    return interpolateTenantMessage(copy.priceRestored, { amount: badge.amount });
+    return interpolateTenantMessage(copy.priceRestored, { amount: formatMoneyLabel(badge.amount, locale) });
   }
-  if (badge.id === "position-improvement") {
+  if (badge.id === "price-increase") {
+    return interpolateTenantMessage(copy.priceIncreasedAmounts, {
+      prior: formatMoneyLabel(badge.prior, locale),
+      current: formatMoneyLabel(badge.current, locale),
+    });
+  }
+  if (badge.id === "position-improvement" || badge.id === "position-deterioration") {
     return interpolateTenantMessage(copy.popularityRankMove, {
-      prior: String(badge.prior),
-      position: String(badge.position),
+      prior: formatCount(badge.prior, locale),
+      position: formatCount(badge.position, locale),
     });
   }
   if (badge.id === "assortment-expansion") {
+    if (badge.removed > 0) {
+      const added = interpolateTenantMessage(badge.added === 1 ? copy.coloursAddedOne : copy.coloursAddedMany, {
+        count: formatCount(badge.added, locale),
+      });
+      const removed = interpolateTenantMessage(badge.removed === 1 ? copy.coloursRemovedOne : copy.coloursRemovedMany, {
+        count: formatCount(badge.removed, locale),
+      });
+      return `${added} · ${removed}`;
+    }
     return interpolateTenantMessage(badge.added === 1 ? copy.coloursAddedOne : copy.coloursAddedMany, {
-      count: String(badge.added),
+      count: formatCount(badge.added, locale),
+    });
+  }
+  if (badge.id === "assortment-contraction") {
+    return interpolateTenantMessage(badge.removed === 1 ? copy.coloursRemovedOne : copy.coloursRemovedMany, {
+      count: formatCount(badge.removed, locale),
     });
   }
   if (badge.id === "colour-breadth") {
     return interpolateTenantMessage(badge.count === 1 ? copy.colourBreadthOne : copy.colourBreadthMany, {
-      count: String(badge.count),
+      count: formatCount(badge.count, locale),
     });
   }
   if (badge.id === "variant-availability") {
     return interpolateTenantMessage(copy.variantsAvailable, {
-      available: String(badge.available),
-      total: String(badge.total),
+      available: formatCount(badge.available, locale),
+      total: formatCount(badge.total, locale),
     });
   }
   const rankCopy =
@@ -63,8 +103,9 @@ function badgeLabel(badge: CommercialCardBadge, copy: CommercialCardFaceCopy): s
         ? copy.colourCardRankOf
         : copy.colourCardRank;
   return interpolateTenantMessage(rankCopy, {
-    position: String(badge.position),
-    denominator: badge.denominator != null ? String(badge.denominator) : "",
+    ordinal: formatCommercialOrdinal(badge.position, locale),
+    position: formatCount(badge.position, locale),
+    denominator: badge.denominator != null ? formatCount(badge.denominator, locale) : "",
   });
 }
 
@@ -73,11 +114,13 @@ export function CommercialCardBadges({
   scoreV2 = null,
   pricing = null,
   copy,
+  locale = "en",
 }: {
   commercial?: CommercialReading | null;
   scoreV2?: CustomerScoreV2Reading | null;
   pricing?: CustomerPricingIntelligenceReading | null;
   copy: CommercialCardFaceCopy;
+  locale?: string;
 }) {
   const badges = commercialCardFaceBadges({ commercial, scoreV2, pricing });
   if (badges.length === 0) return null;
@@ -90,7 +133,7 @@ export function CommercialCardBadges({
           data-commercial-card-badge={badge.id}
           data-commercial-card-badge-kind={badge.kind}
         >
-          {badgeLabel(badge, copy)}
+          {badgeLabel(badge, copy, locale)}
         </li>
       ))}
     </ul>

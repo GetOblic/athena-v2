@@ -579,7 +579,7 @@ describe("historical score evolution", () => {
     assert.match(evolution, /#FF6600/);
     assert.match(evolution, /#94A3B8/);
     assert.match(evolution, /data-evolution-limitation/);
-    assert.match(evolution, /not stored when the products were first observed/i);
+    assert.match(evolution, /Scores are recalculated using Athena(?:'|&#x27;)s current scoring method/);
     assert.doesNotMatch(evolution, /Crossed the threshold|distinctVariationCount|colorPatternIds/);
   });
 });

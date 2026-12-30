@@ -21,8 +21,11 @@ export type CommercialCardBadge =
       current: string;
     }
   | { id: "price-restoration"; kind: "movement"; amount: string }
+  | { id: "price-increase"; kind: "movement"; prior: string; current: string }
   | { id: "position-improvement"; kind: "movement"; prior: number; position: number }
-  | { id: "assortment-expansion"; kind: "movement"; added: number }
+  | { id: "position-deterioration"; kind: "movement"; prior: number; position: number }
+  | { id: "assortment-expansion"; kind: "movement"; added: number; removed: number }
+  | { id: "assortment-contraction"; kind: "movement"; removed: number }
   | { id: "colour-breadth"; kind: "snapshot"; count: number }
   | { id: "variant-availability"; kind: "snapshot"; available: number; total: number }
   | {
@@ -114,6 +117,27 @@ function movementBadges(input: {
       kind: "movement",
       amount: money(input.pricing.restoration.restored),
     });
+  } else if (input.pricing?.increase && !input.pricing.reduction) {
+    badges.push({
+      id: "price-increase",
+      kind: "movement",
+      prior: money(input.pricing.increase.prior),
+      current: money(input.pricing.increase.current),
+    });
+  } else if (
+    !input.pricing?.reduction &&
+    input.commercial?.price.status === "comparable" &&
+    input.commercial.price.direction === "increased" &&
+    input.commercial.price.priorAmount &&
+    input.commercial.price.amount &&
+    input.commercial.price.origin === "observed"
+  ) {
+    badges.push({
+      id: "price-increase",
+      kind: "movement",
+      prior: `${input.commercial.price.priorAmount} ${input.commercial.price.currency ?? ""}`.trim(),
+      current: `${input.commercial.price.amount} ${input.commercial.price.currency ?? ""}`.trim(),
+    });
   }
   const popularity = uniqueFamilyPopularity(input.commercial);
   if (
@@ -130,15 +154,33 @@ function movementBadges(input: {
       position: popularity.position,
     });
   }
-  const added = input.commercial?.assortment.added;
   if (
-    input.scoreV2?.familyEligibility.A02.eligible &&
-    input.scoreV2.qualifiers.includes("ASSORTMENT_EXPANSION") &&
-    input.commercial?.assortment.status === "changed" &&
-    added != null &&
-    added > 0
+    input.scoreV2?.familyEligibility.C04.eligible &&
+    popularity &&
+    popularity.position != null &&
+    popularity.priorPosition != null &&
+    popularity.position > popularity.priorPosition
   ) {
-    badges.push({ id: "assortment-expansion", kind: "movement", added });
+    badges.push({
+      id: "position-deterioration",
+      kind: "movement",
+      prior: popularity.priorPosition,
+      position: popularity.position,
+    });
+  }
+  const colourAdded = input.commercial?.colourEvolution?.added;
+  const colourRemoved = input.commercial?.colourEvolution?.removed;
+  const colourQualified = input.commercial?.colourEvolution?.status === "qualified";
+  const scoreAllowsExpansion = input.scoreV2 ? input.scoreV2.familyEligibility.A02.eligible : true;
+  if (colourQualified && scoreAllowsExpansion && colourAdded != null && colourAdded > 0) {
+    badges.push({
+      id: "assortment-expansion",
+      kind: "movement",
+      added: colourAdded,
+      removed: colourRemoved != null && colourRemoved > 0 ? colourRemoved : 0,
+    });
+  } else if (colourQualified && colourRemoved != null && colourRemoved > 0) {
+    badges.push({ id: "assortment-contraction", kind: "movement", removed: colourRemoved });
   }
   return badges;
 }
@@ -152,6 +194,7 @@ function snapshotBadges(
   const breadth = commercial.breadth.colorCount;
   if (
     !used.has("assortment-expansion") &&
+    !used.has("assortment-contraction") &&
     (commercial.breadth.state === "observed" || commercial.breadth.state === "cached") &&
     breadth != null &&
     breadth >= 1
@@ -173,7 +216,7 @@ function snapshotBadges(
     });
   }
   const popularity = reportedPopularity(commercial);
-  if (!used.has("position-improvement") && popularity?.position != null) {
+  if (!used.has("position-improvement") && !used.has("position-deterioration") && popularity?.position != null) {
     badges.push({
       id: "popularity-rank",
       kind: "snapshot",

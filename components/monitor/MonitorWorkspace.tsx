@@ -8,6 +8,7 @@ import { HistoryAnalysisCard } from "@/components/monitor/HistoryAnalysisCard";
 import { historyActionBarVisible, HistorySelectionBar } from "@/components/monitor/HistorySelectionBar";
 import { IntelligenceNetworkPanel } from "@/components/monitor/IntelligenceNetworkPanel";
 import { IntelligenceResults } from "@/components/monitor/IntelligenceResults";
+import { MonitorAnalysisFeedback } from "@/components/monitor/MonitorAnalysisFeedback";
 import { IntelligenceLoadingPanel } from "@/components/monitor/MonitorPendingNotice";
 import { MarketEvolution, type CustomerMarketEvolution } from "@/components/monitor/MarketEvolution";
 import { MonitorContextHeader } from "@/components/monitor/MonitorContextHeader";
@@ -22,6 +23,7 @@ import {
 import { useBrowserAssistant } from "@/components/monitor/useBrowserAssistant";
 import { monitorRequiresBrowserAssistant } from "@/lib/monitor/browserAssistantRelevance";
 import { commercialModelsAnalyzed } from "@/lib/monitor/familyCounts";
+import { formatMonitorDateTime } from "@/lib/monitor/monitorDate";
 import { applyCategoryDiscoveryResult } from "@/lib/monitor/categoryDiscoveryUx";
 import {
   mergeCreatedMonitor,
@@ -1739,7 +1741,7 @@ export function MonitorWorkspace({
       executionScope: scopeTextsDiffer(configuredScope, executedScope) ? executedScope : null,
       status: latest ? statusLabel(copy, latest.status) : null,
       statusCode: latest?.status ?? null,
-      lastAnalysis: latest ? new Date(latest.completedAt ?? latest.createdAt).toLocaleString(locale) : null,
+      lastAnalysis: latest ? formatMonitorDateTime(latest.completedAt ?? latest.createdAt, locale) : null,
       modelsAnalyzed: figures.modelsAnalyzed,
       coverageLimited: figures.limited,
       collectedRetailers: figures.collectedRetailers,
@@ -2206,6 +2208,16 @@ export function MonitorWorkspace({
                     }
                     detectedOpportunities={selectedJob?.detectedOpportunities ?? null}
                   />
+                  {selectedJob &&
+                  (selectedJob.status === "completed" || selectedJob.status === "partial") &&
+                  !developmentCommercialQa() ? (
+                    <MonitorAnalysisFeedback
+                      key={selectedJob.id}
+                      jobId={selectedJob.id}
+                      copy={copy}
+                      reserveFloatingTasks={floatingTasks.length > 0}
+                    />
+                  ) : null}
                 </>
               ) : null}
             </section>
@@ -2245,7 +2257,7 @@ export function MonitorWorkspace({
                         <option value="">{copy.history.selectComparison}</option>
                         {evolutionChoices.map((job) => (
                           <option key={job.id} value={job.id}>
-                            {new Date(job.completedAt ?? job.createdAt).toLocaleString(locale)} · {statusLabel(copy, job.status)}
+                            {formatMonitorDateTime(job.completedAt ?? job.createdAt, locale)} · {statusLabel(copy, job.status)}
                           </option>
                         ))}
                       </select>
@@ -2290,10 +2302,13 @@ export function MonitorWorkspace({
               {monitorJobs.length === 0 ? (
                 <div className="rounded-[24px] border border-white/10 p-6">
                   <h2 className="text-lg font-semibold">{copy.states.emptyHistoryTitle}</h2>
-                  <p className="mt-2 text-sm text-white/55">{copy.states.emptyHistoryBody}</p>
+                  <p className="mt-2 text-sm text-white/55">{copy.history.supporting}</p>
                 </div>
               ) : (
                 <>
+                  <p className="mb-4 max-w-3xl text-sm leading-6 text-white/60" data-history-supporting>
+                    {copy.history.supporting}
+                  </p>
                   {historyActionBarVisible(location.section, historySelection.length) ? (
                     <HistorySelectionBar
                       copy={copy}

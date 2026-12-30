@@ -325,6 +325,11 @@ export function IntelligenceNetworkPanel({
                     <div>
                       <dt className="text-white/45">{showcase.analysis}</dt>
                       <dd className="mt-1 text-white/80">{automatic ? intelligence.automatic : intelligence.companionAnalysis}</dd>
+                      {automatic ? (
+                        <p className="mt-1 text-xs leading-5 text-white/55" data-automatic-method-note>
+                          {intelligence.automaticMethodNote}
+                        </p>
+                      ) : null}
                     </div>
                   </dl>
                   <button

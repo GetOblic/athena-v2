@@ -545,7 +545,7 @@ describe("family variant aggregation", () => {
     assert.equal(availability.observedColors, 1);
     assert.equal(availability.knownColors, 4);
     const text = availabilitySentences(readings[0]!.reading, getTenantMessages("en").monitor.commercial).join(" ");
-    assert.match(text, /All 5 observed variants available/);
+    assert.match(text, /All 5 observed product options available/);
     assert.match(text, /1 of 4/);
   });
 
@@ -704,7 +704,7 @@ describe("worth watching summary", () => {
     const incomplete = renderToStaticMarkup(
       createElement(IntelligenceResults, { ...view(["breal"]), popularityStates: ["incomplete"] }),
     );
-    assert.match(incomplete, /Position unavailable/);
+    assert.match(incomplete, /Popularity position unavailable/);
     assert.match(incomplete, /data-popularity-support="incomplete"/);
 
     const mixed = renderToStaticMarkup(

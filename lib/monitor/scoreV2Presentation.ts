@@ -9,6 +9,10 @@ import type { ScoreV2FamilyId, ScoreV2Qualifier, ScoreV2WithholdingReason } from
 
 export type ScoreV2PresentationCopy = {
   methodologyName: string;
+  bestsellerExplanation: string;
+  commercialSignalExplanation: string;
+  offerPurchasabilityExplanation: string;
+  coverageNote: string;
   commercialSignal: string;
   offerPurchasability: string;
   unavailable: string;

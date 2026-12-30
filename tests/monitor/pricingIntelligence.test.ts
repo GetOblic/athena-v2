@@ -523,7 +523,7 @@ describe("pricing intelligence customer presentation", () => {
       }),
     );
     assert.match(html, /data-pricing-intelligence/);
-    assert.match(html, /Returned to 79.00 EUR after an observed reduction/);
+    assert.match(html, /Returned to previous price: 79.00 EUR/);
     assert.doesNotMatch(html, /Reduced from 79.00 EUR to 59.00 EUR/);
     assert.doesNotMatch(html, /Full price observed/);
     assert.match(html, /Missing reference price is not full price/);

@@ -58,6 +58,8 @@ const SUPER_PRESENTATION_FILES = [
   "components/superAdmin/SuperAdminCreateAccountPanel.tsx",
   "components/superAdmin/SuperAdminSystemConfiguration.tsx",
   "components/superAdmin/SuperAdminFlashNotices.tsx",
+  "components/superAdmin/SuperAdminMonitorIntelligenceSection.tsx",
+  "lib/superAdmin/superAdminMonitorIntelligencePresentation.ts",
 ] as const;
 
 function sampleSubAccount(
@@ -161,7 +163,7 @@ describe("Super Admin dashboard presentation — information architecture", () =
   it("keeps four Super-only domains on /super with Overview as default", () => {
     assert.deepEqual(
       SUPER_ADMIN_DOMAIN_ITEMS.map((item) => item.id),
-      ["overview", "licensees", "athena-accounts", "system-configuration"],
+      ["overview", "licensees", "athena-accounts", "system-configuration", "monitor-intelligence"],
     );
     assert.equal(DEFAULT_SUPER_ADMIN_DOMAIN, "overview");
     const page = read("app/super/page.tsx");
@@ -181,6 +183,13 @@ describe("Super Admin dashboard presentation — information architecture", () =
       read("lib/superAdmin/superAdminDashboardView.ts"),
       /label: "System Configuration"/,
     );
+    assert.match(
+      read("lib/superAdmin/superAdminDashboardView.ts"),
+      /label: "Monitor Intelligence"/,
+    );
+    assert.match(client, /SuperAdminMonitorIntelligenceSection/);
+    assert.match(client, /domain === "monitor-intelligence"/);
+    assert.doesNotMatch(read("app/super/page.tsx"), /super\/monitor/);
   });
 
   it("joins Licensees by licenseeAccountId and keeps a zero-sub-account Licensee visible and manageable", () => {

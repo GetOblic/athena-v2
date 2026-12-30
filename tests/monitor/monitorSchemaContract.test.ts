@@ -27,6 +27,8 @@ const BROWSER_ENRICHMENT_NAME = "20261210191500_browser_observation_enrichment.s
 const SOURCE_IDENTITY_NAME = "20261211011000_extend_athena_monitor_sources_identity.sql";
 const VTEX_IDENTITY_NAME = "20261227170000_extend_athena_monitor_sources_identity_vtex.sql";
 const MANDS_IDENTITY_NAME = "20261227180000_extend_athena_monitor_sources_identity_mands_ssr.sql";
+const WEEKLY_PAYLOAD_NAME = "20261230143000_increase_weekly_payload_limit.sql";
+const FEEDBACK_NAME = "20261230220000_create_athena_monitor_analysis_feedback.sql";
 const MIGRATION = `supabase/migrations/${MIGRATION_NAME}`;
 const ORIGINAL_MIGRATION_SHA256 = "6a4865a833a5f62f95ba1bb5d5feafc9fb0105dd29ff705341f152c99b8d6529";
 
@@ -44,7 +46,7 @@ describe("Monitor schema source contract — not a PostgreSQL runtime test", () 
     assert.doesNotMatch(sql, /\bdblink\b/i);
     assert.equal(process.env.MONITOR_RUN_POSTGRES, undefined);
     const names = readdirSync(join(ROOT, "supabase/migrations")).filter((name) => name.endsWith(".sql"));
-    assert.equal(names.filter((name) => name.includes("athena_monitor")).length, 6);
+    assert.equal(names.filter((name) => name.includes("athena_monitor")).length, 7);
     assert.deepEqual(names.filter((name) => name > MIGRATION_NAME), [
       RECONCILE_NAME,
       COMPANION_NAME,
@@ -59,6 +61,8 @@ describe("Monitor schema source contract — not a PostgreSQL runtime test", () 
       SOURCE_IDENTITY_NAME,
       VTEX_IDENTITY_NAME,
       MANDS_IDENTITY_NAME,
+      WEEKLY_PAYLOAD_NAME,
+      FEEDBACK_NAME,
     ]);
     assert.equal(
       createHash("sha256").update(readFileSync(join(ROOT, MIGRATION))).digest("hex"),
@@ -272,5 +276,49 @@ describe("Monitor schema source contract — not a PostgreSQL runtime test", () 
     assert.doesNotMatch(sql, /organization_id/i);
     assert.doesNotMatch(sql, /^\s*execute\s+/im);
     assert.doesNotMatch(sql, /athena_monitors|athena_monitor_jobs|athena_monitor_observations|athena_monitor_discovery_coverage|athena_monitor_public_observations/);
+  });
+
+  it("adds private analysis feedback without changing existing Monitor tables", () => {
+    const sql = read(`supabase/migrations/${FEEDBACK_NAME}`);
+    const jobs = read(MIGRATION);
+    assert.match(jobs, /constraint athena_monitor_jobs_identity_key unique \(id, monitor_id, organization_id\)/);
+    assert.match(sql, /Do not apply this file from application code/i);
+    assert.match(sql, /to_regclass\('public\.athena_monitor_analysis_feedback'\) is not null/);
+    assert.match(sql, /refuse silent acceptance of an existing relation/);
+    assert.match(sql, /create table public\.athena_monitor_analysis_feedback/);
+    assert.doesNotMatch(sql, /create table if not exists public\.athena_monitor_analysis_feedback/);
+    assert.match(sql, /unique \(user_id, job_id\)/);
+    assert.match(
+      sql,
+      /foreign key \(job_id, monitor_id, organization_id\)\s+references public\.athena_monitor_jobs \(id, monitor_id, organization_id\)\s+on delete cascade/i,
+    );
+    assert.match(sql, /references public\.organizations\(id\) on delete cascade/);
+    assert.match(sql, /references auth\.users\(id\) on delete cascade/);
+    assert.match(sql, /rating in \('useful', 'not_quite'\)/);
+    assert.match(sql, /char_length\(comment\) between 1 and 2000/);
+    assert.match(sql, /comment = btrim\(comment\)/);
+    assert.equal(
+      sql.includes("comment !~ E'[\\\\x01-\\\\x08\\\\t\\\\x0B\\\\x0C\\\\x0E-\\\\x1F\\\\x7F-\\\\x9F]'"),
+      true,
+    );
+    assert.equal(sql.includes("x00"), false);
+    assert.match(sql, /athena_monitor_analysis_feedback_organization_created_idx/);
+    assert.match(sql, /athena_monitor_analysis_feedback_monitor_created_idx/);
+    assert.match(sql, /athena_monitor_analysis_feedback_job_idx/);
+    assert.match(sql, /athena_monitor_analysis_feedback_rating_created_idx/);
+    assert.match(sql, /athena_monitor_analysis_feedback_created_idx/);
+    assert.match(sql, /alter table public\.athena_monitor_analysis_feedback enable row level security/);
+    assert.match(sql, /revoke all on table public\.athena_monitor_analysis_feedback from public/);
+    assert.match(sql, /revoke all on table public\.athena_monitor_analysis_feedback from anon/);
+    assert.match(sql, /revoke all on table public\.athena_monitor_analysis_feedback from authenticated/);
+    assert.match(sql, /grant all on table public\.athena_monitor_analysis_feedback to service_role/);
+    assert.match(sql, /Cascading deletion removes historical feedback from later statistics/);
+    assert.doesNotMatch(sql, /\bcreate\s+(or replace\s+)?function\b/i);
+    assert.doesNotMatch(sql, /\bcreate\s+trigger\b/i);
+    assert.doesNotMatch(sql, /\bcreate\s+policy\b/i);
+    assert.doesNotMatch(sql, /\balter\s+table\s+(public\.)?athena_monitor_jobs\b/i);
+    assert.doesNotMatch(sql, /\balter\s+table\s+(public\.)?athena_monitors\b/i);
+    assert.doesNotMatch(sql, /\bdrop\s+table\b/i);
+    assert.doesNotMatch(sql, /postgres:\/\//i);
   });
 });

@@ -92,6 +92,70 @@ export type CommercialPriceChange = {
   origin: "observed" | "cached" | null;
 };
 
+export type CommercialColourEvolution = {
+  status: "qualified" | "withheld" | "initial";
+  added: number | null;
+  removed: number | null;
+  addedLabels?: string[];
+  removedLabels?: string[];
+};
+
+export type CommercialVariantBreadth = {
+  established: boolean;
+  count: number | null;
+};
+
+export type CommercialColourAvailability = {
+  /** Trustworthy source colour name. Absent when only an opaque identity exists. */
+  label: string | null;
+  observed: number;
+  available: number;
+  unavailable: number;
+  unknown: number;
+  conflicting: number;
+  coverage: "established" | "partial";
+  availableOfTotal: { available: number; total: number } | null;
+};
+
+export type CommercialVariantPersistence = {
+  unavailableCount: number;
+  observationCount: 3;
+  labels?: string[];
+};
+
+export type CommercialRepeatedAvailabilityCycles = {
+  variantCount: number;
+  observationCount: 3;
+  reversalCount: number;
+  labels?: string[];
+};
+
+export type CommercialSizeAvailability = {
+  label: string;
+  observed: number;
+  available: number;
+  unavailable: number;
+  unknown: number;
+  conflicting: number;
+  coverage: "established" | "partial";
+  availableOfTotal: { available: number; total: number } | null;
+};
+
+export type CommercialSizeEvolution = {
+  status: "qualified" | "withheld" | "initial";
+  addedSizes: number | null;
+  removedSizes: number | null;
+  addedVariants: number | null;
+  removedVariants: number | null;
+  changedAvailability: number | null;
+  changedLabels: number | null;
+};
+
+export type CommercialProminentRankingPersistence = {
+  observationCount: 3;
+  topQuartile: true;
+};
+
 /** Display fields copied from an existing extracted product. Never stored on a weekly row. */
 export type CommercialCatalog = {
   productName: string | null;
@@ -118,6 +182,19 @@ export type CommercialReading = {
   price: CommercialPriceChange;
   /** Existing Toscane extraction. Absent when no stored title or photograph exists. */
   catalog?: CommercialCatalog;
+  /** Qualified colour-set evolution. Absent on historical customer fixtures. */
+  colourEvolution?: CommercialColourEvolution;
+  /** Established distinct variant identities. Withheld when the universe is incomplete. */
+  variantBreadth?: CommercialVariantBreadth;
+  /** Colour-grouped storefront availability. Not confirmed inventory. */
+  colourAvailability?: CommercialColourAvailability[];
+  variantPersistence?: CommercialVariantPersistence | null;
+  repeatedAvailabilityCycles?: CommercialRepeatedAvailabilityCycles | null;
+  prominentRankingPersistence?: CommercialProminentRankingPersistence | null;
+  /** Named size-grouped storefront availability. Not confirmed inventory. */
+  sizeAvailability?: CommercialSizeAvailability[];
+  /** Qualified named size-range evolution. Absent on historical unlabelled rows. */
+  sizeEvolution?: CommercialSizeEvolution;
   /** Development visual QA only. Never set on a stored weekly reading. */
   qaFixture?: true;
 };

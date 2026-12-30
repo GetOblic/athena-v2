@@ -19,7 +19,7 @@ export const BESTSELLER_SCORE_TYPE = "BESTSELLER_SCORE";
 export const BESTSELLER_METHODOLOGY_VERSION = 1;
 
 export const BESTSELLER_INTELLIGENCE_DESCRIPTION =
-  "Identify products exhibiting strong commercial potential through Athena's proprietary assortment analysis.";
+  "Identify commercially interesting products using observed product ranges, prices, availability and retailer popularity positioning, where reliable information is available.";
 
 export const FUTURE_INTELLIGENCE_CAPABILITIES = [
   { id: "EMERGING_TREND_INTELLIGENCE", displayName: "Emerging Trend Intelligence" },

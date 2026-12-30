@@ -8,7 +8,7 @@ import type { CustomerPricingIntelligenceReading } from "@/lib/monitor/pricingIn
 import type { CustomerScoreV2Reading } from "@/lib/monitor/scoreV2Result";
 import { alsoWorthWatching, commercialExplanation, validatedPopularity, type PickEntry } from "@/lib/monitor/athenaPicks";
 import { watchingRecommendation } from "@/lib/monitor/commercialLanguage";
-import { commercialReadingCategory } from "@/lib/monitor/commercialFixtures";
+import { commercialQaFixtureProductName, commercialReadingCategory } from "@/lib/monitor/commercialFixtures";
 import { findCommercialReading, sameCommercialProduct } from "@/lib/monitor/commercialMatch";
 import { commercialJoinKey, type CommercialReading } from "@/lib/monitor/commercialIntelligence";
 import { popularityUnsupportedCopy, summarizeWorthWatching } from "@/lib/monitor/worthWatchingSummary";
@@ -25,6 +25,8 @@ import {
   type IntelligenceResultSource,
   type IntelligenceScoreDistribution,
 } from "@/lib/monitor/intelligenceResult";
+import { formatMonitorDateTime } from "@/lib/monitor/monitorDate";
+import { scoreV2IsStale } from "@/lib/monitor/scoreV2Presentation";
 import { interpolateTenantMessage } from "@/lib/tenantI18n/interpolate";
 import type { TenantMessages } from "@/lib/tenantI18n/types";
 import { monitorFieldClass, monitorFocus, monitorMotion, monitorSecondaryClass as secondaryClass } from "@/components/monitor/monitorInteraction";
@@ -40,17 +42,19 @@ function formatDisplayedExecution(value: string | null, locale: string): string 
   if (!value) return "—";
   const parsed = Date.parse(value);
   if (!Number.isFinite(parsed)) return "—";
-  return new Date(parsed).toLocaleString(locale);
+  return formatMonitorDateTime(value, locale) || "—";
 }
 
 function DisplayedIntelligenceContext({
   copy,
   locale,
   scope,
+  staleEvidence = false,
 }: {
   copy: TenantMessages["monitor"];
   locale: string;
   scope: ResultsScopeDescription;
+  staleEvidence?: boolean;
 }) {
   const view = copy.intelligence.resultsView;
   const incomplete = scope.status != null && INCOMPLETE_EXECUTION.has(scope.status);
@@ -124,6 +128,14 @@ function DisplayedIntelligenceContext({
           </dd>
         </div>
       </dl>
+      <p className="mt-3 max-w-3xl text-sm leading-6 text-white/60" data-analysis-date-note>
+        {copy.intelligence.analysisDateNote}
+      </p>
+      {scope.execution === "historical" || staleEvidence ? (
+        <p className="mt-2 max-w-3xl text-sm leading-6 text-white/60" data-historical-results-note>
+          {copy.intelligence.historicalResultsNote}
+        </p>
+      ) : null}
     </section>
   );
 }
@@ -153,11 +165,12 @@ type WatchingReading = CommercialReading & {
 
 function commercialOnlyCard(reading: WatchingReading, untitled: string): IntelligenceCardModel {
   const storedName = reading.catalog?.productName?.trim() || "";
+  const fixtureName = commercialQaFixtureProductName(reading);
   return {
     observationId: `commercial:${reading.productUrl}`,
     sourceId: reading.sourceId,
     retailer: reading.retailer,
-    productName: storedName || untitled,
+    productName: storedName || fixtureName || untitled,
     category: reading.catalog?.category || commercialReadingCategory(reading),
     priceAmount: reading.price.amount,
     currency: reading.price.currency,
@@ -275,11 +288,8 @@ export function IntelligenceResults({
       }))
     : [];
   const pickIds = new Set(picks.map((entry) => entry.result.observationId));
-  const fixtureReadings = commercialReadings.filter((reading) => {
-    if (reading.qaFixture !== true) return false;
-    return !results.some((card) => coversProduct(reading, card));
-  });
-  const watching = latest ? alsoWorthWatching([...analysisWatching, ...fixtureReadings]) : [];
+  const qaFixtureCards = commercialReadings.filter((reading) => reading.qaFixture === true);
+  const watching = latest ? alsoWorthWatching(analysisWatching) : [];
   const executionSummary = executionSourceIds
     ? summarizeWorthWatching({
         loading,
@@ -303,7 +313,10 @@ export function IntelligenceResults({
   const insufficientAcquisition =
     scope.status === "partial" && analyzedModels === 0 && results.length === 0;
   const listedCommercial = unmatchedCommercial.filter(
-    (reading) => reading.qaFixture === true && !watching.some((item) => sameCommercialProduct(reading, item)),
+    (reading) =>
+      reading.qaFixture === true &&
+      !qaFixtureCards.some((item) => sameCommercialProduct(reading, item)) &&
+      !watching.some((item) => sameCommercialProduct(reading, item)),
   );
   const categoryOptions = filterCategories
     .filter((item) => !website || item.sourceId === website)
@@ -367,7 +380,12 @@ export function IntelligenceResults({
   return (
     <section data-intelligence-results data-results-selection="ready" aria-busy={loading}>
       {monitorSelector}
-      <DisplayedIntelligenceContext copy={copy} locale={locale} scope={scope} />
+      <DisplayedIntelligenceContext
+        copy={copy}
+        locale={locale}
+        scope={scope}
+        staleEvidence={results.some((card) => card.scoreV2 != null && scoreV2IsStale(card.scoreV2))}
+      />
       {latest ? (
         <CommercialSummary
           copy={copy}
@@ -389,10 +407,51 @@ export function IntelligenceResults({
           }}
         />
       ) : null}
+      {qaFixtureCards.length > 0 ? (
+        <section
+          id="commercial-qa-fixtures"
+          className="mb-6 scroll-mt-24 rounded-[24px] border border-[#ff6600]/50 bg-[#ff6600]/[0.06] p-4"
+          data-commercial-qa-fixtures
+          data-qa-fixture-count={qaFixtureCards.length}
+        >
+          <p
+            className="inline-flex rounded-full border border-[#ff6600]/50 bg-[#ff6600]/10 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-[#ff6600]"
+            data-qa-fixture-group-label
+          >
+            {copy.commercial.qaFixture}
+            {" · "}
+            <span data-qa-fixture-count-label>{qaFixtureCards.length}</span>
+          </p>
+          <div className="mt-4 grid grid-cols-1 items-start gap-4 sm:grid-cols-2 xl:grid-cols-3" data-commercial-qa-fixture-list>
+            {qaFixtureCards.map((reading) => (
+              <IntelligenceProductCard
+                key={commercialJoinKey(reading.sourceId, reading.productUrl) ?? reading.productUrl}
+                card={commercialOnlyCard(reading, copy.commercial.catalogUntitled)}
+                copy={view}
+                locale={locale}
+                imageUnavailable={copy.states.imageUnavailable}
+                openProduct={copy.results.openProduct}
+                observedAt={copy.results.observedAt}
+                changeLabels={copy.changes}
+                commercial={reading}
+                commercialCopy={copy.commercial}
+                scoreV2Copy={copy.intelligence.scoreV2}
+                lifecycleCopy={copy.intelligence.lifecycle}
+                pricingCopy={copy.intelligence.pricing}
+                catalogueCopy={copy.intelligence.catalogue}
+                cardFaceCopy={copy.intelligence.cardFace}
+                explanations={copy.intelligence.explanations}
+                unscoredLabel={copy.evolution.noScore}
+              />
+            ))}
+          </div>
+        </section>
+      ) : null}
       {picks.length > 0 ? (
         <section id="athena-picks" className="mb-4 scroll-mt-24 rounded-[24px] border border-[#ff6600]/50 bg-white/[0.04] p-4" data-athena-picks data-picks-count={picks.length}>
           <h3 className="text-xl font-semibold text-white">{copy.commercial.picksTitle}</h3>
           <p className="mt-1 max-w-3xl text-sm leading-6 text-white/60">{copy.commercial.picksSupport}</p>
+          <p className="mt-1 max-w-3xl text-sm leading-6 text-white/55">{copy.commercial.picksIncluded}</p>
           <ol className="mt-4 space-y-2">
             {picks.map((entry, index) => (
               <PickRow
@@ -446,13 +505,10 @@ export function IntelligenceResults({
           {view.showAll}
         </button>
       </div>
+      <p className="mb-3 text-sm text-white/60" data-score-type-static>
+        {view.bestsellerScore}
+      </p>
       <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-        <label className="text-sm text-white/70">
-          {view.scoreType}
-          <select className={fieldClass} value="BESTSELLER_SCORE" aria-label={view.scoreType} onChange={() => undefined}>
-            <option value="BESTSELLER_SCORE">{view.bestsellerScore}</option>
-          </select>
-        </label>
         <label className="text-sm text-white/70">
           {view.intelligenceLevel}
           <select
@@ -544,7 +600,7 @@ export function IntelligenceResults({
           {view.resetFilters}
         </button>
       </div>
-      {!loading && results.length === 0 && listedCommercial.length === 0 && picks.length === 0 && watching.length === 0 ? (
+      {!loading && results.length === 0 && listedCommercial.length === 0 && qaFixtureCards.length === 0 && picks.length === 0 && watching.length === 0 ? (
         <div
           data-intelligence-empty
           data-intelligence-empty-kind={insufficientAcquisition ? "insufficient-acquisition" : "no-qualifying-opportunities"}
@@ -559,7 +615,7 @@ export function IntelligenceResults({
         </div>
       ) : null}
       {results.length > 0 || listedCommercial.length > 0 ? (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3" data-intelligence-list>
+        <div className="grid grid-cols-1 items-start gap-4 sm:grid-cols-2 xl:grid-cols-3" data-intelligence-list>
           {results.map((card) => (
             <IntelligenceProductCard
               key={card.observationId}
@@ -577,6 +633,7 @@ export function IntelligenceResults({
               pricingCopy={copy.intelligence.pricing}
               catalogueCopy={copy.intelligence.catalogue}
               cardFaceCopy={copy.intelligence.cardFace}
+              explanations={copy.intelligence.explanations}
               athenaPick={pickIds.has(card.observationId)}
               pickBadge={copy.commercial.pickBadge}
             />
@@ -598,6 +655,7 @@ export function IntelligenceResults({
               pricingCopy={copy.intelligence.pricing}
               catalogueCopy={copy.intelligence.catalogue}
               cardFaceCopy={copy.intelligence.cardFace}
+              explanations={copy.intelligence.explanations}
               unscoredLabel={copy.evolution.noScore}
             />
           ))}
@@ -612,6 +670,12 @@ export function IntelligenceResults({
           {copy.results.next}
         </button>
       </div>
+      {watching.length === 0 && watchingSummaryState !== "evaluated" && watchingSummaryState !== "loading" ? (
+        <section className="mt-10 border-t border-white/10 pt-8" data-also-worth-watching data-watching-unavailable="true">
+          <h3 id="worth-watching" className="scroll-mt-24 text-xl font-semibold text-white">{copy.commercial.watchingTitle}</h3>
+          <p className="mt-2 max-w-3xl text-sm leading-6 text-white/60">{copy.commercial.watchingUnavailable}</p>
+        </section>
+      ) : null}
       {watching.length > 0 ? (
         <section className="mt-10 border-t border-white/10 pt-8" data-also-worth-watching data-watching-count={watching.length}>
           <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -641,6 +705,7 @@ export function IntelligenceResults({
                   pricingCopy={copy.intelligence.pricing}
                   catalogueCopy={copy.intelligence.catalogue}
                   cardFaceCopy={copy.intelligence.cardFace}
+                  explanations={copy.intelligence.explanations}
                   unscoredLabel={copy.commercial.popularitySignal}
                   recommendation={recommendation}
                   watchingOrder={index + 1}
@@ -779,6 +844,11 @@ function CommercialSummary({
                   />
                 ) : null}
               </p>
+              {item.metric === "models" && modelsAnalyzed == null ? (
+                <p className="mt-1 text-[11px] leading-4 text-white/50" data-models-analyzed-unavailable>
+                  {copy.intelligence.modelsAnalyzedUnavailable}
+                </p>
+              ) : null}
             </>
           );
           const countAttr = item.count == null ? {} : { "data-summary-count": item.count };

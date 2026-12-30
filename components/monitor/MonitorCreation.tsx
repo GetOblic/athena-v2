@@ -377,6 +377,15 @@ export function MonitorCreation({
         })}
       </ol>
 
+      <p className="max-w-3xl text-sm leading-6 text-white/70" data-creation-step-guidance={step}>
+        {intelligence.stepGuidance[step]}
+      </p>
+      {draft.id ? (
+        <p className="max-w-3xl text-sm leading-6 text-white/60" data-save-configuration-note>
+          {intelligence.saveConfigurationNote}
+        </p>
+      ) : null}
+
       {step === "industry" ? (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {industries.map((industry) => {

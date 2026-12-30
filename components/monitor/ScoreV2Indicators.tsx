@@ -16,7 +16,9 @@ import {
   scoreV2WithheldSummary,
   type ScoreV2PresentationCopy,
 } from "@/lib/monitor/scoreV2Presentation";
+import { formatMonitorDateTime } from "@/lib/monitor/monitorDate";
 import { interpolateTenantMessage } from "@/lib/tenantI18n/interpolate";
+import { MonitorInfoDisclosure } from "@/components/monitor/MonitorInfoDisclosure";
 
 const COMMERCIAL_SIGNAL_COLOR = "#ff6600";
 const OFFER_COLOR = "#5eead4";
@@ -28,12 +30,18 @@ function observedLabel(reading: CustomerScoreV2Reading, locale: string, copy: Sc
   if (!acquiredAt) return null;
   const parsed = new Date(acquiredAt);
   if (Number.isNaN(parsed.getTime())) return null;
-  const date = parsed.toLocaleString(locale);
+  const date = formatMonitorDateTime(parsed, locale);
   const age =
     reading.currentFreshness.ageDays != null
-      ? ` · ${interpolateTenantMessage(copy.ageDays, { count: String(Math.round(reading.currentFreshness.ageDays)) })}`
+      ? interpolateTenantMessage(copy.ageDays, { count: String(Math.round(reading.currentFreshness.ageDays)) })
       : "";
-  return `${copy.observedOn} ${date}${age}`;
+  return [date, age].filter(Boolean).join(" · ");
+}
+
+function scoreExplanation(reading: CustomerScoreV2Reading, copy: ScoreV2PresentationCopy): string {
+  if (reading.published?.scoreType === "COMMERCIAL_SIGNAL_SCORE") return copy.commercialSignalExplanation;
+  if (reading.published?.scoreType === "OFFER_AND_PURCHASABILITY_SCORE") return copy.offerPurchasabilityExplanation;
+  return copy.bestsellerExplanation;
 }
 
 export function ScoreV2Indicators({
@@ -41,11 +49,15 @@ export function ScoreV2Indicators({
   copy,
   locale,
   compact = false,
+  infoLabel,
+  limitedCoverageNote,
 }: {
   reading: CustomerScoreV2Reading;
   copy: ScoreV2PresentationCopy;
   locale: string;
   compact?: boolean;
+  infoLabel?: string;
+  limitedCoverageNote?: string;
 }) {
   const published = reading.published;
   const ranked = published?.scoreType === "COMMERCIAL_SIGNAL_SCORE";
@@ -121,16 +133,15 @@ export function ScoreV2Indicators({
       )}
       <p className="mt-0.5 text-sm leading-5 text-white/80">{interpretation}</p>
       {published && freshness ? (
-        <p className="mt-1 text-xs leading-4 text-white/65">
-          <span className="text-white/45">{copy.freshness}: </span>
-          {stale ? `${copy.stale} · ` : ""}
-          {freshness}
+        <p className="mt-1 text-xs leading-4 text-white/65" data-score-v2-freshness>
+          {[stale ? copy.stale : copy.freshness, freshness].filter(Boolean).join(" · ")}
         </p>
       ) : null}
       <p className="mt-1 text-[11px] leading-4 text-white/45">{copy.notVerifiedSales}</p>
       <details className="mt-1 text-xs text-white/60" data-score-v2-details>
         <summary className="cursor-pointer text-white/70">{copy.details}</summary>
         <ul className="mt-2 space-y-1">
+          <li>{scoreExplanation(reading, copy)}</li>
           {published ? (
             <li>
               {copy.evidenceQuality}: {scoreV2QualityLabel(reading, copy)}
@@ -147,17 +158,27 @@ export function ScoreV2Indicators({
             </li>
           ) : null}
           <li>
-            {copy.methodology}: {copy.methodologyName} · v{reading.methodologyVersion} · {reading.methodologyRevision}
-          </li>
-          <li>
-            {copy.interpretationRevision}: {reading.interpretationRevision}
+            {copy.methodology}: {copy.methodologyName}
           </li>
           <li>
             {copy.profileQualification}: {scoreV2ProfileQualification(reading, copy)}
           </li>
           <li>
-            {copy.coverage}: {scoreV2CoverageLabel(reading)}
+            {infoLabel ? (
+              <MonitorInfoDisclosure label={infoLabel} heading={`${copy.coverage}: ${scoreV2CoverageLabel(reading)}`}>
+                {copy.coverageNote}
+              </MonitorInfoDisclosure>
+            ) : (
+              <>
+                {copy.coverage}: {scoreV2CoverageLabel(reading)}
+              </>
+            )}
           </li>
+          {limitedCoverageNote &&
+          Number.isFinite(reading.evidenceQuality.coverage) &&
+          reading.evidenceQuality.coverage < 1 ? (
+            <li>{limitedCoverageNote}</li>
+          ) : null}
           {withheldSignals.length > 0 ? <li>{copy.withheldSignalsPresent}</li> : null}
           {incomparable.length > 0 ? <li>{copy.incomparablePresent}</li> : null}
           {contradictory.length > 0 ? <li>{copy.contradictoryPresent}</li> : null}
